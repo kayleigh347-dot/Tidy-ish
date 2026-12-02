@@ -1,0 +1,7 @@
+/* Overall cleaning session: one shared header strip, independent of task timers. */
+.cleaning-clock-top{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px 8px;padding:4px 9px;border-top:1px solid var(--edge);background:var(--card);min-width:0}
+.cleaning-clock-top .cleaning-clock-readout{display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;min-width:0;font-size:.85rem}
+.cleaning-clock-top [data-cleaning-clock]{font-variant-numeric:tabular-nums;white-space:nowrap}
+.cleaning-clock-top .cleaning-clock-actions{display:flex;flex-wrap:wrap;gap:4px;min-width:0}
+.cleaning-clock-top .cleaning-clock-actions>button{min-height:44px;padding:5px 9px;white-space:normal}
+.top.cleaning-home-top .home-global{position:static;justify-content:flex-end;border-radius:0;min-width:0}

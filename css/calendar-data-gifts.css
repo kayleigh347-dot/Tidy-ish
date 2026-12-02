@@ -35,3 +35,17 @@
 .christmas-gifts .gift-row strong{min-width:0;overflow-wrap:anywhere}
 .christmas-gifts .gift-row button,.christmas-gifts>.row button,.christmas-gifts .gift-person-checkoff button{min-height:44px;max-width:100%;white-space:normal}
 .christmas-gifts>.row{flex-wrap:wrap}
+
+/* Bulk gift entry: two editable columns and a row removal control. */
+.gift-bulk-heading,.gift-bulk-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,6rem) 44px;align-items:center;gap:.35rem;min-width:0}
+.gift-bulk-heading{font-size:.85rem;margin:.25rem 0}
+.gift-bulk-row{margin:.35rem 0}
+/* Dictation inserts a sibling after the name input. Explicit placement keeps
+   the editable columns aligned before and after that dynamic insertion. */
+.gift-bulk-row>input,.gift-bulk-row>button{box-sizing:border-box;width:100%;min-width:0;min-height:44px;margin:0;padding:.4rem .35rem}
+.gift-bulk-row>input[name="bulk-title"]{grid-column:1;grid-row:1}
+.gift-bulk-row>input[name="bulk-price"]{grid-column:2;grid-row:1}
+.gift-bulk-row>button[data-action="gift-bulk-remove"]{grid-column:3;grid-row:1;font-size:1.3rem}
+.gift-bulk-row>.dictation-control{grid-column:1/-1;grid-row:2;min-width:0;margin:0}
+.gift-bulk-row>.dictation-control .dictation-status{min-width:0}
+.gift-bulk-grid>.wide{margin-top:.5rem;min-height:44px}

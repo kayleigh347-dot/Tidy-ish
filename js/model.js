@@ -70,8 +70,83 @@
   const phrase = mess => typeof globalThis.TidyMessPhrase?.messPhrase === 'function'
     ? (globalThis.TidyMessPhrase.messPhrase(mess) || 'only way is up')
     : (cleanPercent(mess)===100?'✨Spotless✨':cleanPercent(mess)===0?'only way is up':'Messy-ish');
+  // The cleaning clock is independent of task timers and household wins.
+  // Keep active intervals so a forgotten session can be clipped retrospectively.
+  const cleaningClockFormat=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+  function cleaningDay(ms){return ukCompletionDay(new Date(ms).toISOString());}
+  function cleaningWall(day,hour,minute=0){
+    const [y,m,d]=day.split('-').map(Number),nominal=Date.UTC(y,m-1,d,hour,minute);
+    // These requested wall-clock times are outside the UK DST transition hour.
+    const p=Object.fromEntries(cleaningClockFormat.formatToParts(new Date(nominal)).map(x=>[x.type,x.value]));
+    const displayed=Date.UTC(+p.year,+p.month-1,+p.day,+p.hour,+p.minute);
+    return nominal-(displayed-nominal);
+  }
+  function validateCleaningSessions(rows){
+    const instant=x=>Number.isSafeInteger(x)&&x>=0&&x<=8640000000000000;
+    const fail=()=>{throw Error('Invalid saved cleaning clock; original saved data preserved.');};
+    if(!Array.isArray(rows))fail();
+    const ids=new Set();let open=0;
+    for(const row of rows){
+      if(!isObject(row)||typeof row.id!=='string'||!row.id||ids.has(row.id)||!instant(row.startedAt)||!['running','paused','finished'].includes(row.state)||!Array.isArray(row.intervals))fail();
+      ids.add(row.id);if(row.state!=='finished'&&++open>1)fail();
+      let previous=row.startedAt;
+      for(let i=0;i<row.intervals.length;i++){
+        const span=row.intervals[i];if(!isObject(span)||!instant(span.start)||span.start<previous)fail();
+        if(span.end===null){if(row.state!=='running'||i!==row.intervals.length-1)fail();}
+        else{if(!instant(span.end)||span.end<span.start)fail();previous=span.end;}
+      }
+      if(!row.intervals.length||row.intervals[0].start!==row.startedAt||(row.intervals.at(-1).end===null)!==(row.state==='running'))fail();
+      if(row.state==='finished'){
+        if(!instant(row.finishedAt)||row.finishedAt<previous||!['normal','forgotten','forgotten-late'].includes(row.finishKind))fail();
+      }else if(row.finishedAt!==null||row.finishKind!==null)fail();
+    }
+  }
+  function cleaningActive(b){return b.features.cleaningSessions.find(row=>row.state!=='finished')||null;}
+  // Cleaning days run from 03:00 UK to the next 03:00. Manual clock-outs
+  // still allocate actual worked intervals to calendar days.
+  function cleaningSessionDay(row){
+    const day=cleaningDay(row.startedAt);
+    return row.startedAt<cleaningWall(day,3)?plus(day,-1):day;
+  }
+  function cleaningDeadline(row){return cleaningWall(plus(cleaningSessionDay(row),1),3);}
+  function cleaningElapsed(row,now=Date.now(),from=0,to=Infinity){
+    if(!row)return 0;
+    if(row.finishKind==='forgotten-late')return 900000;
+    const endLimit=row.finishKind==='forgotten'?Math.min(to,cleaningWall(cleaningSessionDay(row),18,30)):to;
+    return row.intervals.reduce((sum,span)=>sum+Math.max(0,Math.min(span.end===null?now:span.end,endLimit)-Math.max(span.start,from)),0);
+  }
+  function cleaningExpire(b,now=Date.now()){
+    const row=cleaningActive(b);if(!row||now<cleaningDeadline(row))return false;
+    const deadline=cleaningDeadline(row),last=row.intervals.at(-1);
+    if(last.end===null)last.end=Math.max(last.start,deadline);
+    row.state='finished';row.finishedAt=deadline;
+    row.finishKind=row.startedAt>cleaningWall(cleaningSessionDay(row),18,30)?'forgotten-late':'forgotten';
+    return true;
+  }
+  function cleaningAction(b,action,now=Date.now()){
+    if(!Number.isSafeInteger(now)||now<0||now>8640000000000000)throw Error('Invalid cleaning clock time.');
+    cleaningExpire(b,now);const row=cleaningActive(b);
+    if(action==='start'){
+      if(row)throw Error('A cleaning session is already open.');
+      b.features.cleaningSessions.push({id:uid(),startedAt:now,state:'running',intervals:[{start:now,end:null}],finishedAt:null,finishKind:null});return;
+    }
+    if(!row)throw Error('No active cleaning session.');
+    const last=row.intervals.at(-1),time=Math.max(now,last.end===null?last.start:last.end);
+    if(action==='pause'&&row.state==='running'){last.end=time;row.state='paused';}
+    else if(action==='resume'&&row.state==='paused'){row.intervals.push({start:time,end:null});row.state='running';}
+    else if(action==='finish'){
+      if(last.end===null)last.end=time;
+      row.state='finished';row.finishedAt=time;row.finishKind='normal';
+    }else throw Error('This cleaning clock action is unavailable.');
+  }
+  function cleaningDailyMs(b,day){
+    if(!parseDay(day))throw Error('Choose a valid cleaning date.');
+    const from=cleaningWall(day,0),to=cleaningWall(plus(day,1),0);
+    return (b.features.cleaningSessions||[]).filter(row=>row.state==='finished').reduce((sum,row)=>sum+(row.finishKind==='forgotten-late'?(cleaningSessionDay(row)===day?900000:0):cleaningElapsed(row,row.finishedAt,from,to)),0);
+  }
   function features() {
     return {
+      cleaningSessions:[],
       items:[],wins:[],completionSummaries:[],templates:[],hiddenTemplates:[],hiddenCustomLibraryIds:[],
       laundry:[{slot:1,route:'',step:0,selected:false}],laundryCycleVersion:1,customLaundryCycles:[],customLaundryLoads:[],careDefinitions:[],
       wash:'Put a load on',railTransfer:'Put out washing',dryerTransfer:'Put in dryer',
@@ -421,6 +496,7 @@
     if(typeof f==='string') {try{f=JSON.parse(f);}catch{throw Error('Invalid saved feature data. Original saved data preserved.');}}
     if(f!==undefined&&!isObject(f))throw Error('Invalid saved feature data. Original saved data preserved.');
     b.features={...features(),...f};
+    validateCleaningSessions(b.features.cleaningSessions);
     // Older boards represented the two drying choices as separate empty loads.
     // Fold only that untouched built-in pair into one wash cycle; retain active,
     // edited, or undoable loads so no household progress is discarded.
@@ -720,6 +796,7 @@
   function doing(b){const withheld=new Set(b.features.focusSessions.filter(s=>(s.resetIds||[]).some(id=>b.tasks.some(t=>t.id===id&&!t.done))).flatMap(s=>s.taskIds||[]));return b.doingOrder.map(id=>b.tasks.find(t=>t.id===id&&t.doing&&!paused(t)&&!withheld.has(id))).filter(Boolean);}
   function move(b,id,to,doingView=false){const list=doingView?b.doingOrder:b.tasks.map(t=>t.id);const from=list.indexOf(id),target=to==='first'?0:to==='last'?list.length-1:list.indexOf(to);if(from<0||target<0)return;list.splice(from,1);list.splice(target,0,id);if(doingView)b.doingOrder=list;else b.tasks=list.map(id=>b.tasks.find(t=>t.id===id));}
   return {id:ID,uid,clone,date,plus,months,board,features,task,child,reconcileChildren,normalize,paused,time,repeat,next,
+    cleaningActive,cleaningAction,cleaningExpire,cleaningDeadline,cleaningElapsed,cleaningDailyMs,
     taskCompletionTime,taskCompletionExpiresAt,isTaskCompletionVisible,orderTaskList,orderChildList,nextTaskCompletionExpiry,
     add,select,finish,reactivate,completeChild,refresh,messLeaves,messBreakdown,mess,householdMess,cleanPercent,phrase,calibrate,occurrences,
     saveCustomCycle,removeCustomCycle,startCustomLoad,completeCustomStep,undoCustomStep,customLaundryNeedsAttention,customLaundryReminderDue,

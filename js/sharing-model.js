@@ -118,7 +118,7 @@ function importRaw(raw){validateRaw(raw);const b=M.board(),defaults=b.rooms;b.ro
  }
  b.features.sideTabs=C(raw.sideTabs||[]);const uniform=settings.find(r=>r.id==='tidy-html-uniform-state');if(uniform?.state)Object.assign(b.features,C(uniform.state));if(Object.keys(SEASONAL_CONTENT).some(k=>b.features[k]!==undefined))M.normalize(b);return b;
 }
-function snapshot(b){const copy=C(b);delete copy.features.browserSync;delete copy.features.householdSync;delete copy.features.importSources;copy.tasks.forEach(t=>{t.image='';t.startedAt=0;t.children.forEach(c=>c.startedAt=0)});return copy;}
+function snapshot(b){const copy=C(b);delete copy.features.browserSync;delete copy.features.householdSync;delete copy.features.importSources;delete copy.features.cleaningSessions;copy.tasks.forEach(t=>{t.image='';t.startedAt=0;t.children.forEach(c=>c.startedAt=0)});return copy;}
 function completionState(prior,wins,ids,existingUndo,nextDue,doingNow,fallbackAt){
  const currentWins=(ids?.length?(wins||[]).filter(w=>ids.includes(w.id)):(wins||[]).slice(-1)),latest=currentWins.at(-1),isNew=!!latest&&latest.id!==prior?.completionUndo?.winId;
  if(isNew)return {completedAt:latest.at||fallbackAt,completionUndo:{winId:latest.id,previous:{nextDue:nextDue||null,doingNow:!!doingNow}}};
