@@ -5,7 +5,7 @@ const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition;
 const controls=new WeakMap();
 let session=null;
 function eligible(el){
- return el instanceof HTMLElement&&!el.closest('[inert]')&&!el.disabled&&!el.readOnly&&(
+ return el instanceof HTMLElement&&!el.closest('[inert]')&&!el.disabled&&!el.readOnly&&el.id!=='quest-search'&&el.getAttribute('name')!=='voiceTitle'&&(
   el.tagName==='TEXTAREA'||(el.tagName==='INPUT'&&['text','search','email','url','tel'].includes(el.type))||
   (el.isContentEditable&&!el.parentElement?.isContentEditable));
 }
@@ -25,7 +25,7 @@ function cleanRepeatedTranscript(value){
 function finish(s,commit=true){
  if(session!==s)return;
  session=null;
- s.button.textContent='🎤 Speak';s.button.setAttribute('aria-pressed','false');s.button.setAttribute('aria-label',s.control.label);
+ s.button.textContent='🎤';s.button.setAttribute('aria-pressed','false');s.button.setAttribute('aria-label',s.control.label);
  const el=s.target;
  if(commit&&s.words.length&&el.isConnected&&eligible(el)&&value(el)===s.original){
   let text=cleanRepeatedTranscript(s.words.join(' '));
@@ -57,7 +57,7 @@ function start(target,control){
  if(target.isContentEditable){const selection=window.getSelection();if(selection?.rangeCount&&target.contains(selection.getRangeAt(0).commonAncestorContainer))range=selection.getRangeAt(0).cloneRange();else{range=document.createRange();range.selectNodeContents(target);range.collapse(false);}}
  const s={target,control,button:control.button,original,start:target.selectionStart??original.length,end:target.selectionEnd??original.length,range,words:[],finalResults:[],interimResults:[],recognition:new Recognition()};
  session=s;s.recognition.lang=document.documentElement.lang==='en'?'en-GB':document.documentElement.lang||'en-GB';s.recognition.continuous=true;s.recognition.interimResults=true;
- s.button.textContent='■ Stop';s.button.setAttribute('aria-pressed','true');s.button.setAttribute('aria-label','Stop dictation and add spoken text');
+ s.button.textContent='■';s.button.setAttribute('aria-pressed','true');s.button.setAttribute('aria-label','Stop dictation and add spoken text');
  announce(control,'Allow microphone access, then speak. Press Stop when finished. Your browser may process speech online.');
  s.recognition.onresult=e=>{
   if(session!==s)return;
@@ -83,11 +83,13 @@ function scan(){
  document.querySelectorAll('input,textarea,[contenteditable]').forEach(el=>{
   if(!eligible(el)||controls.has(el))return;
   const row=document.createElement('span');row.className='dictation-control';
-  const button=document.createElement('button');button.type='button';button.className='dictation-button';button.textContent='🎤 Speak';button.setAttribute('aria-pressed','false');
+  const button=document.createElement('button');button.type='button';button.className='dictation-button';button.textContent='🎤';button.setAttribute('aria-pressed','false');
   const label=el.getAttribute('aria-label')||el.labels?.[0]?.childNodes[0]?.textContent?.trim()||el.getAttribute('placeholder')||el.name||'this field';
   button.setAttribute('aria-label','Speak into '+label);
   const status=document.createElement('span');status.className='dictation-status';status.setAttribute('role','status');status.setAttribute('aria-live','polite');
-  row.append(button,status);el.after(row);const control={button,status,label:button.getAttribute('aria-label')};controls.set(el,control);
+  row.append(button,status);el.after(row);
+  const field=document.createElement('span');field.className='dictation-field';el.before(field);field.append(el,row);
+  const control={button,status,label:button.getAttribute('aria-label')};controls.set(el,control);
   // Keep the field's caret, including touch selection, when pressing its button.
   button.addEventListener('pointerdown',e=>e.preventDefault());
   button.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();start(el,control);});

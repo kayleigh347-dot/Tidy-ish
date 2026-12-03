@@ -11,7 +11,7 @@ function setup(now=Date.now(),options={}){
  const board=M.board(),values=new Map(),dialogs=[],completedReturns=[],returnLinks=[];let counter=0,leaveForLaterCalls=0,returnTargetValue='';
  delete require.cache[require.resolve('../js/quest-focus-ui.js')];
  const UI=require('../js/quest-focus-ui.js');
- const api={board:()=>board,room:()=> 'kitchen',date:()=>DAY,notice:()=>{},render:()=>{},storage:{getItem:k=>values.get(k)||null,setItem:(k,v)=>values.set(k,v)},memberId:()=> 'audit-member',makeId:()=>`audit-${++counter}`,dialog:(title,body)=>dialogs.push({title,body}),closeDialog:()=>{},editor:()=>({querySelector:selector=>selector==='#quest-return-target'?{value:returnTargetValue}:null,querySelectorAll:()=>[]}),returnTasks:()=>options.returnTasks||[],returnTarget:id=>(options.returnTargets||[]).find(t=>t.id===id||t._sharedId===id)||null,linkableQuests:()=>options.linkableQuests||[],setReturnQuestLink:(id,targetId)=>{const task=options.returnTasks?.find(t=>t.id===id);if(task){if(targetId)task.clearWayQuestId=targetId;else delete task.clearWayQuestId;}returnLinks.push([id,targetId]);return true;},completeReturn:id=>completedReturns.push(id),roomOverview:(_board,_id,scope)=>`<p data-overview-scope="${scope}"></p>`,isTaskCompletionVisible:task=>M.isTaskCompletionVisible(board,task,now),taskCompletionTime:task=>M.taskCompletionTime(board,task),renderFocusTask:(task,pos,done)=>`<article class="task ordinary-focus-card ${done?'done':''}" data-focus-task-id="${task.id}">${task.title}</article>`,leave:()=>{},leaveForLater:()=>{leaveForLaterCalls++;},openFocus:()=>{}};
+ const api={board:()=>board,room:()=> 'kitchen',date:()=>DAY,notice:()=>{},render:()=>{},storage:{getItem:k=>values.get(k)||null,setItem:(k,v)=>values.set(k,v)},memberId:()=> 'audit-member',makeId:()=>`audit-${++counter}`,dialog:(title,body)=>dialogs.push({title,body}),closeDialog:()=>{options.onClose?.();},editor:()=>({querySelector:selector=>selector==='#quest-return-target'?{value:returnTargetValue}:null,querySelectorAll:()=>[]}),returnTasks:()=>options.returnTasks||[],returnTarget:id=>(options.returnTargets||[]).find(t=>t.id===id||t._sharedId===id)||null,linkableQuests:()=>options.linkableQuests||[],setReturnQuestLink:(id,targetId)=>{const task=options.returnTasks?.find(t=>t.id===id);if(task){if(targetId)task.clearWayQuestId=targetId;else delete task.clearWayQuestId;}returnLinks.push([id,targetId]);return true;},completeReturn:id=>completedReturns.push(id),roomOverview:(_board,_id,scope)=>`<p data-overview-scope="${scope}"></p>`,isTaskCompletionVisible:task=>M.isTaskCompletionVisible(board,task,now),taskCompletionTime:task=>M.taskCompletionTime(board,task),renderFocusTask:(task,pos,done)=>`<article class="task ordinary-focus-card ${done?'done':''}" data-focus-task-id="${task.id}">${task.title}</article>`,leave:()=>{},leaveForLater:()=>{leaveForLaterCalls++;},openFocus:()=>{},showClearWay:options.showClearWay};
  UI.init(api);return {board,UI,dialogs,values,completedReturns,returnLinks,selectReturnQuest:value=>{returnTargetValue=value;},leaveForLaterCalls:()=>leaveForLaterCalls};
 }
 const click=(UI,action,id='')=>UI.handle({dataset:{action,id,direction:'-1'}});
@@ -277,8 +277,8 @@ test('shared dialog and Focus selection controls expose accessible names',()=>{
 test('Focus assets use refreshed cache versions',()=>{
  const html=require('node:fs').readFileSync(require('node:path').join(__dirname,'../index.html'),'utf8');
  assert.match(html,/css\/quest-focus\.css\?v=[^"]+-clearway-links1"/);
- assert.match(html,/js\/quest-focus-ui\.js\?v=[^"]+-clearway-links1"/);
- assert.match(html,/js\/app\.js\?v=[^"]+-clearway-links1-movemain1-dragchildline2-cleaningclock1-giftbulk1-cleaningclocktop1"/);
+ assert.match(html,/js\/quest-focus-ui\.js\?v=[^"]+-clearway-links1-clearwayrecovery1"/);
+ assert.match(html,/js\/app\.js\?v=[^"]+-clearway-links1-movemain1-dragchildline2-cleaningclock1-giftbulk1-cleaningclocktop1-quickfinish1-sleighbells1-clearwayrecovery1"/);
  assert.match(html,/js\/sharing-model\.js\?v=[^"]+-clearway-links1-cleaningclock1"/);
 });
 
@@ -287,4 +287,27 @@ test('active Focus removes the old Options disclosure while keeping compact subt
  assert.match(app,/function focusTaskCard\([\s\S]*?childrenHtml\(t,'',0,true\)/);
  assert.match(app,/const actions=compactFocus\s*\?button\('⋯','child-menu'/);
  assert.match(app,/'child-menu':el=>[\s\S]*button\('Task Data','data-open-task'/);
+});
+
+test('Clear the Way recovery routes to the same room after closing the dialog, without touching task data',()=>{
+ for(const action of ['quest-fresh-load','quest-fresh-overwrite']){
+  const events=[];
+  const {board,UI,dialogs,values}=setup(Date.now(),{onClose:()=>events.push('closed'),showClearWay:room=>events.push(room)});
+  const task=M.task({id:'recovery-existing-task',title:'Keep existing task',room:'kitchen'});
+  board.tasks.push(task);
+  UI.enter(board,'kitchen','clear');click(UI,'quest-begin-clear');
+  const before=JSON.stringify(board),saved=JSON.stringify(UI.get()),savedStorage=[...values.entries()];
+  UI.enter(board,'kitchen','clear');assert.match(dialogs.at(-1).body,/Resume Clear the Way/);
+  click(UI,action);
+  assert.deepEqual(events,['closed','kitchen']);
+  assert.equal(JSON.stringify(board),before);
+  if(action==='quest-fresh-load'){
+   assert.equal(JSON.stringify(UI.get()),saved);
+   assert.deepEqual([...values.entries()],savedStorage);
+  }else{
+   assert.equal(UI.get().phase,'clear-choose');
+   assert.deepEqual(UI.get().clearQuests,[]);
+   assert.ok(UI.get().steps.length>0);
+  }
+ }
 });

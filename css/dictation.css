@@ -1,5 +1,11 @@
-.dictation-control{display:flex;align-items:center;flex-wrap:wrap;gap:.4rem;margin:.3rem 0 .65rem;max-width:100%;font-size:.85rem;font-weight:normal}
-.dictation-control .dictation-button{width:auto;min-height:44px;min-width:88px;padding:.4rem .75rem;font:inherit;cursor:pointer}
+.dictation-field{display:grid;grid-template-columns:minmax(0,1fr) 44px;align-items:center;gap:.25rem;min-width:0;max-width:100%;width:100%;flex:1 1 auto}
+.dictation-field>:first-child{box-sizing:border-box;min-width:0;max-width:100%;width:100%;margin:0}
+.dictation-control{display:contents;font-size:.85rem;font-weight:normal}
+.dictation-control .dictation-button{box-sizing:border-box;width:44px;min-width:44px;max-width:44px;height:44px;min-height:44px;margin:0;padding:0;font:inherit;font-size:1rem;cursor:pointer;grid-column:2;grid-row:1}
 .dictation-button[aria-pressed="true"]{outline:2px solid currentColor;outline-offset:2px}
-.dictation-status{flex:1 1 180px;overflow-wrap:anywhere;line-height:1.35}
+.dictation-status{grid-column:1/-1;min-width:0;overflow-wrap:anywhere;line-height:1.35}
 .dictation-status:empty{display:none}
+/* The existing gift-entry name column contains the field and its mic together. */
+.gift-bulk-row>.dictation-field{grid-column:1;grid-row:1}
+.gift-bulk-row>.dictation-field>input{min-height:44px;padding:.4rem .35rem}
+.gift-bulk-grid:has(.dictation-field) :is(.gift-bulk-heading,.gift-bulk-row){grid-template-columns:minmax(0,1fr) minmax(0,4rem) 44px}
