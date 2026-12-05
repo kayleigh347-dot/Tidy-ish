@@ -2,10 +2,12 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const M=require('../js/model.js');
 const Shared=require('../js/sharing-model.js');
+const TIME=require('../js/quest-time-core.js');
+const TD=require('../js/task-data.js');
 const t=s=>Date.parse(s);
 const min=n=>n*60000;
 const day='2026-12-01',start=t(day+'T14:00:00Z'),deadline=t('2026-12-02T03:00:00Z');
-const act=(b,a,now)=>M.cleaningAction(b,a,now);
+const act=(b,a,now,options)=>M.cleaningAction(b,a,now,options);
 test('normal clock-out excludes paused time and preserves task records across reload',()=>{
  let b=M.board();const before=M.clone(b);act(b,'start',start);act(b,'pause',start+min(10));
  b=M.normalize(JSON.parse(JSON.stringify(b)));assert.equal(M.cleaningActive(b).state,'paused');
@@ -45,6 +47,22 @@ test('independent task timer and cleaning clock do not change one another',()=>{
  const b=M.board();const task=M.task({title:'Clean bath',room:'bathroom'});b.tasks.push(task);task.startedAt=start;task.elapsed=1234;
  const before=M.clone(b.tasks);act(b,'start',start);act(b,'pause',start+min(3));act(b,'finish',start+min(4));
  assert.deepEqual(b.tasks,before);assert.deepEqual(b.features.wins,[]);assert.deepEqual(b.features.questTimings,[]);
+});
+test('20 entered minutes plus 40 clocked-in minutes stays 60 when a 15-minute task timer overlaps',()=>{
+ const b=M.board(),task=M.task({title:'Clean bath',room:'bathroom'});b.tasks.push(task);
+ const clockIn=start+min(20),taskEnd=clockIn+min(25),clockOut=clockIn+min(40),owner=TIME.ownerOf(b);
+ act(b,'start',clockIn,{alreadySpentMs:min(20)});
+ assert.equal(M.cleaningElapsed(M.cleaningActive(b),clockIn),min(20));
+ b.features.questTimings.push({id:'task-attempt',taskId:task.id,taskTitle:task.title,owner,kind:'valid',durationMs:min(15),at:new Date(taskEnd).toISOString(),room:task.room,completionWinIds:[]});
+ act(b,'finish',clockOut);
+ assert.equal(M.cleaningDailyMs(b,day),min(60));
+ assert.equal(TIME.average(b.features.questTimings,task.id,owner),15);
+ const credits=TD.selectTimeCredits(b,{owner});assert.equal(credits.length,1);assert.equal(credits[0].durationMs,min(15));
+});
+test('manual cleaning time cannot begin before the current 03:00 cleaning day and rejection preserves data',()=>{
+ const b=M.board(),before=M.clone(b);
+ assert.throws(()=>act(b,'start',start,{alreadySpentMs:min(12*60)}),/current cleaning day/);
+ assert.deepEqual(b,before);
 });
 test('cleaning data is not projected or retained in household snapshot; accept preserves it',()=>{
  const b=M.board();const raw={tasks:[],side:[],rooms:[],wins:[],settings:[],homeless:[],sideTabs:[]};

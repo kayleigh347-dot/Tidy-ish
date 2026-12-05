@@ -108,6 +108,10 @@
     const day=cleaningDay(row.startedAt);
     return row.startedAt<cleaningWall(day,3)?plus(day,-1):day;
   }
+  function cleaningWindowStart(now){
+    const day=cleaningDay(now),boundary=cleaningWall(day,3);
+    return now>=boundary?boundary:cleaningWall(plus(day,-1),3);
+  }
   function cleaningDeadline(row){return cleaningWall(plus(cleaningSessionDay(row),1),3);}
   function cleaningElapsed(row,now=Date.now(),from=0,to=Infinity){
     if(!row)return 0;
@@ -123,12 +127,16 @@
     row.finishKind=row.startedAt>cleaningWall(cleaningSessionDay(row),18,30)?'forgotten-late':'forgotten';
     return true;
   }
-  function cleaningAction(b,action,now=Date.now()){
+  function cleaningAction(b,action,now=Date.now(),options={}){
     if(!Number.isSafeInteger(now)||now<0||now>8640000000000000)throw Error('Invalid cleaning clock time.');
+    const alreadySpentMs=options?.alreadySpentMs??0;
+    if(!Number.isSafeInteger(alreadySpentMs)||alreadySpentMs<0)throw Error('Enter a valid amount of cleaning time already spent.');
+    const startedAt=now-alreadySpentMs;
+    if(action==='start'&&(!Number.isSafeInteger(startedAt)||startedAt<0||startedAt<cleaningWindowStart(now)))throw Error('Already spent time must be within the current cleaning day.');
     cleaningExpire(b,now);const row=cleaningActive(b);
     if(action==='start'){
       if(row)throw Error('A cleaning session is already open.');
-      b.features.cleaningSessions.push({id:uid(),startedAt:now,state:'running',intervals:[{start:now,end:null}],finishedAt:null,finishKind:null});return;
+      b.features.cleaningSessions.push({id:uid(),startedAt,state:'running',intervals:[{start:startedAt,end:null}],finishedAt:null,finishKind:null});return;
     }
     if(!row)throw Error('No active cleaning session.');
     const last=row.intervals.at(-1),time=Math.max(now,last.end===null?last.start:last.end);

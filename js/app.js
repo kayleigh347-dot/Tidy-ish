@@ -301,10 +301,17 @@ function expireCleaningClock(now){
  try{const next=M.clone(board);if(!M.cleaningExpire(next,now))return false;persist(next);cleaningFailedExpiry='';notice('Forgotten cleaning session saved.');return true;}
  catch(error){cleaningFailedExpiry=row.id;notice(error.message||'Could not save cleaning time. Reload to retry.');return false;}
 }
-function actCleaningClock(action){
+function startCleaningClock(){
+ dialog('Clock in',`<p>Enter any cleaning time already spent since the start of this cleaning day (03:00 UK). It will be included in this cleaning clock.</p><p class="small">Task timers still record task time for personal estimates and Task Data. Time from an overlapping task timer is not added again to cleaning time.</p>${field('Minutes already spent','alreadySpentMinutes','0','number','id="cleaning-elapsed-minutes" inputmode="decimal" min="0" step="0.1"')}`,fd=>{
+  if(editor.querySelector('#cleaning-elapsed-minutes')?.validity?.badInput)throw Error('Enter elapsed time in minutes as a non-negative number.');
+  const alreadySpentMs=TIME.elapsedMinutesToMs(fd.get('alreadySpentMinutes'));
+  actCleaningClock('start',alreadySpentMs);closeDialog(true);
+ },{saveLabel:'Clock in'});
+}
+function actCleaningClock(action,alreadySpentMs=0){
  const now=Date.now(),row=M.cleaningActive(board);
  if(row&&now>=M.cleaningDeadline(row)){cleaningFailedExpiry='';if(expireCleaningClock(now))render();return;}
- const next=M.clone(board);M.cleaningAction(next,action,now);persist(next);cleaningFailedExpiry='';render();
+ const next=M.clone(board);M.cleaningAction(next,action,now,{alreadySpentMs});persist(next);cleaningFailedExpiry='';render();
 }
 function totalPoints(){return F().wins.reduce((n,w)=>n+(w.points??1),0)+F().completionSummaries.reduce((n,w)=>n+w.count,0)+(F().taskDataArchives||[]).filter(a=>a.kind==='completion').reduce((n,a)=>n+(Number(a.points)||0),0);}
 function roomScene(r){const m=M.mess(board,r),state=m>=100?3:m>=5/14*100?2:m>0?1:0,key=houseKey(r)==='storage'?'craft':houseKey(r),suffix=['spotless','clean','messy','disaster'][state];const known=['craft','cats','print','penny','hall','bathroom','master','living','kitchen','entrance'].includes(key);const catArt={spotless:'tidyish-catroom-spotless-open-trays.png',clean:'tidyish-catroom-clean-open-trays.png',messy:'tidyish-catroom-messy-open-trays.png',disaster:'tidyish-catroom-disaster-open-trays.png'};const file=key==='cats'?`room-art/${catArt[suffix]}`:known?`room-art/room-${key==='hall'?'main-landing':key}-${suffix}.${key==='penny'&&state===0?'jpg':'png'}`:r.art;const staticLiving=key==='living',guardianArt=staticLiving?asset(`sprites/living-room/still-${suffix}.png`):asset(`sprites/${key}-states.webp`),christmas=typeof seasonalTheme!=='undefined'&&seasonalTheme?.resolve(board,M.date(),seasonalDisplay)?.key==='christmas',tree=christmas&&['living','master','penny','bathroom'].includes(key)?`<img class="seasonal-room-tree seasonal-room-tree-${key}" src="${asset('seasonal/christmas/tree.webp')}" alt="" aria-hidden="true" loading="lazy">`:'';return `<div class="room-scene"><img src="${asset(file)}" alt="${esc(r.name)} · ${esc(M.phrase(m))}" loading="lazy">${tree}${known?button('<span class="guardian-speech" aria-hidden="true"></span>','creature-react',r.id,`guardian guardian-tap${staticLiving?' guardian-static':''}${christmas?' christmas-costume':''}`,`data-state="${state}" style="background-image:url('${guardianArt}')" aria-label="Tap ${esc(r.name)} creature for a reaction to the room's mess level"`):''}</div>${meter(r)}`;}
@@ -1541,7 +1548,7 @@ function handlePlaceAction(el){
  }
 }
 const actions={
- 'cleaning-start':()=>actCleaningClock('start'),
+ 'cleaning-start':startCleaningClock,
  'cleaning-pause':()=>actCleaningClock('pause'),
  'cleaning-resume':()=>actCleaningClock('resume'),
  'cleaning-finish':()=>actCleaningClock('finish'),

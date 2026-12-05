@@ -6,3 +6,20 @@ const start=Date.parse('2026-12-01T14:00:00Z');
 function fixture(){const board=M.board(),ctx={M,TIME,board,Date:class extends Date{static now(){return start+120000;}},esc:x=>String(x??''),button:(text,action,id,cls,extra='')=>`<button data-action="${action}" ${extra}>${text}</button>`,card:(body,cls)=>`<section class="${cls}">${body}</section>`};vm.runInNewContext(source.slice(source.indexOf('function cleaningClockPanel('),source.indexOf('let cleaningFailedExpiry=')),ctx);return ctx;}
 test('shared header strip is absent when idle, running and paused controls use the same active session, and finishing removes it',()=>{const c=fixture();assert.equal(c.cleaningClockTop(),'');M.cleaningAction(c.board,'start',start);let h=c.cleaningClockTop();assert.match(h,/data-cleaning-top/);assert.match(h,/data-cleaning-clock>02:00/);assert.match(h,/data-action="cleaning-pause"/);assert.match(h,/data-action="cleaning-finish"/);assert.match(c.cleaningClockPanel(),/data-cleaning-clock>02:00/);M.cleaningAction(c.board,'pause',start+60000);h=c.cleaningClockTop();assert.match(h,/Cleaning · Paused/);assert.match(h,/data-cleaning-clock>01:00/);assert.match(h,/data-action="cleaning-resume"/);assert.doesNotMatch(h,/data-action="cleaning-pause"/);M.cleaningAction(c.board,'finish',start+120000);assert.equal(c.cleaningClockTop(),'');});
 test('shared header is rendered on Home and every non-Home route; all displayed cleaning clocks update and expiry clears the strip without closing a dialog',()=>{const render=source.slice(source.indexOf('function render(){'),source.indexOf('function dialog('));assert.match(render,/const cleaningTop=cleaningClockTop\(\)/);assert.match(render,/route==='home'\?\(cleaningTop\?/);assert.match(render,/\$\{pageHeading\(title\)\}\$\{cleaningTop\}/);assert.match(source,/document\.querySelectorAll\('\[data-cleaning-clock\]'\)\.forEach/);assert.match(source,/if\(expireCleaningClock\(now\)\)\{if\(!editor.open\)\{render\(\);return;\}/);assert.match(source,/homeTop\.outerHTML=globals\(true\)/);assert.match(css,/\.cleaning-clock-top\{[^}]*flex-wrap:wrap/);assert.match(css,/\.cleaning-clock-actions>button\{[^}]*min-height:44px/);assert.match(html,/css\/cleaning-clock\.css\?v=20261202-cleaningclocktop1/);});
+test('clock-in dialog records already spent time in the independent cleaning session',()=>{
+ const begin=source.indexOf('function startCleaningClock('),end=source.indexOf('\nfunction actCleaningClock(',begin);
+ assert.ok(begin>=0&&end>begin,'clock-in dialog helper exists');
+ const now=start+20*60000,board=M.board(),log={},ctx={M,TIME,board,
+  Date:class extends Date{static now(){return now;}},
+  field:(label,name,value,type,extra='')=>`<label>${label}<input name="${name}" type="${type}" value="${value}" ${extra}></label>`,
+  dialog:(title,body,onSave,options)=>Object.assign(log,{title,body,onSave,options}),
+  actCleaningClock:(action,alreadySpentMs)=>M.cleaningAction(board,action,now,{alreadySpentMs}),
+  editor:{querySelector:()=>null},
+  closeDialog:value=>log.closed=value
+ };
+ vm.runInNewContext(source.slice(begin,end),ctx);ctx.startCleaningClock();
+ assert.equal(log.title,'Clock in');assert.match(log.body,/Minutes already spent/);assert.match(log.body,/task timers/i);assert.equal(log.options.saveLabel,'Clock in');
+ log.onSave({get:name=>name==='alreadySpentMinutes'?'20':''});
+ assert.equal(M.cleaningActive(board).startedAt,start);assert.equal(M.cleaningElapsed(M.cleaningActive(board),now),20*60000);assert.equal(log.closed,true);
+ assert.match(source,/['"]cleaning-start['"]\s*:\s*(?:\(\)=>)?startCleaningClock/);
+});
