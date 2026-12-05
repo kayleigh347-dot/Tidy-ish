@@ -10,6 +10,7 @@ let dataRange='month',dataRangeStart='',dataRangeEnd='',dataMember='all',dataTas
 let christmasGiftId='',christmasPerson='all';
 let activityLoadPromise=null,activityLoadAttempted=false,activityLoadError='',pendingActivityDate='';
 let libraryQuery='',libraryRoom='all',libraryKind='all',libraryPriority='all',libraryTag='',libraryTab='saved',roomSavedSort='name';
+let roomSavedSelection=new Set(),roomSavedSelectionRoom='';
 let dataMeterView='clean',daybookDate='',dailyLogViewState=null,dailyLogPageInstance=null,dailyLogLaundryInstances=[];
 const dailyLogSnapshotListeners=new WeakMap();
 function activityReady(){return !!(window.TidyActivityData&&window.TidyActivityCalendar&&window.TidyActivityHost);}
@@ -190,6 +191,7 @@ function navigate(next,id,view){
  const christmasRoute=['christmas-gifts','christmas-wrap'].includes(next);
  if(route===next&&(!id||id===(christmasRoute?christmasGiftId:roomId))&&(nextSettings?nextSettings===settingsTab:!view||view===libraryTab))return;
  if(route==='focus'&&next!=='focus'||route==='doing-focus'&&next!=='doing-focus')cancelFocusBreakTimer();
+ clearRoomSavedSelection();
  const depth=rememberBackState();
  if(nextSettings)settingsTab=nextSettings;
  if(next==='library'&&['saved','custom','occasional','seasonal'].includes(view))libraryTab=view;
@@ -211,6 +213,7 @@ window.addEventListener('popstate',event=>{
   try{window.history.pushState({tidyishBack:backState((previous.depth||0)+1)},'',window.location.href);}catch{}
   return;
  }
+ clearRoomSavedSelection();
  const destinationRoute=['manage','backup'].includes(previous.route)?'settings':previous.route;if(route==='focus'&&destinationRoute!=='focus'||route==='doing-focus'&&destinationRoute!=='doing-focus')cancelFocusBreakTimer();route=destinationRoute;roomId=previous.roomId||roomId;
  if(['christmas-gifts','christmas-wrap'].includes(route)){christmasGiftId=previous.christmasGiftId||'';christmasPerson=previous.christmasPerson||'all';}
  settingsTab=previous.route==='backup'?'backup':validSettingsTab(previous.settingsTab)?previous.settingsTab:'backup';
@@ -333,8 +336,10 @@ function childrenHtml(t,parent='',depth=0,compactFocus=false){
  }).join('');
 }
 function roomSavedTasks(r){
+ if(roomSavedSelectionRoom!==r.id){roomSavedSelection.clear();roomSavedSelectionRoom=r.id;}
  if(!L?.roomSavedRows)return '<p class="empty">Saved tasks are unavailable. Your existing tasks are unchanged.</p>';
  const rows=L.roomSavedRows(board,r.id,roomSavedSort),groups=new Map();
+ const visibleIds=new Set(rows.map(t=>t.id));for(const id of roomSavedSelection)if(!visibleIds.has(id))roomSavedSelection.delete(id);
  for(const t of rows){
   const type=String(t.taskType||'other');
   if(!groups.has(type))groups.set(type,[]);
@@ -343,9 +348,48 @@ function roomSavedTasks(r){
  const typeLabels={cleaning:'Cleaning',organising:'Organising',maintenance:'Maintenance',other:'Other'};
  let pos=0;
  const sortedGroups=[...groups].sort(([a],[b])=>a==='other'?1:b==='other'?-1:a.localeCompare(b,'en-GB'));
- const contents=sortedGroups.map(([type,items])=>'<section class="room-saved-group"><h3>'+esc(typeLabels[type]||type.charAt(0).toUpperCase()+type.slice(1))+'</h3>'+items.map(t=>'<div class="room-saved-row room-saved-colour-'+D.palette(pos++)+'">'+button('<span>'+esc(t.title)+'</span>','activate-template',t.id,'room-saved-title','aria-label="Choose '+esc(t.title)+'"')+button('🔧','edit-template',t.id,'ghost room-saved-edit','aria-label="Edit reusable task '+esc(t.title)+'"')+'</div>').join('')+'</section>').join('');
+ const contents=sortedGroups.map(([type,items])=>'<section class="room-saved-group"><h3>'+esc(typeLabels[type]||type.charAt(0).toUpperCase()+type.slice(1))+'</h3>'+items.map(t=>{
+  const selected=roomSavedSelection.has(t.id);
+  return '<div class="room-saved-row room-saved-colour-'+D.palette(pos++)+'">'+button(selected?'✓':'□','room-saved-select',t.id,'ghost room-saved-select','aria-pressed="'+selected+'" aria-label="'+(selected?'Deselect ':'Select ')+esc(t.title)+'"')+button('<span>'+esc(t.title)+'</span>','activate-template',t.id,'room-saved-title','aria-label="Choose '+esc(t.title)+'"')+button('🔧','edit-template',t.id,'ghost room-saved-edit','aria-label="Edit reusable task '+esc(t.title)+'"')+'</div>';
+ }).join('')+'</section>').join('');
  const sortBar='<div class="room-saved-sort" role="group" aria-label="Sort saved tasks">'+[['name','Name'],['frequency','Most completed']].map(([id,label])=>button(label,'room-saved-sort',id,roomSavedSort===id?'active':'ghost','aria-pressed="'+(roomSavedSort===id)+'"')).join('')+'</div>';
- return '<section class="room-saved-view" aria-label="Saved tasks for '+esc(r.name)+'"><h2>Saved tasks</h2>'+sortBar+'<p class="small">Most completed uses linked whole-task records only; partial, archived and unlinked history is not counted.</p>'+(rows.length?'<p class="small">Tap a name to choose it, or the spanner to edit.</p>'+contents:'<p class="empty">No saved tasks for this room yet.</p>')+'</section>';
+ const bulkActions=roomSavedSelection.size?'<div class="room-saved-bulk-actions" role="group" aria-label="Bulk actions for saved tasks"><span class="small room-saved-selection-count" aria-live="polite">'+roomSavedSelection.size+' selected</span>'+button('Add to tasks','room-saved-add-selected','','primary','aria-label="Add selected tasks to '+esc(r.name)+'"')+button('Edit mess impact','room-saved-edit-mess-impact','','ghost')+'</div>':'';
+ return '<section class="room-saved-view" aria-label="Saved tasks for '+esc(r.name)+'"><h2>Saved tasks</h2>'+sortBar+'<p class="small">Most completed uses linked whole-task records only; partial, archived and unlinked history is not counted.</p>'+(rows.length?'<p class="small">Select tasks for bulk actions. Tap a name to choose and add one task, or the spanner to edit.</p>'+contents:'<p class="empty">No saved tasks for this room yet.</p>')+bulkActions+'</section>';
+}
+function clearRoomSavedSelection(){roomSavedSelection.clear();roomSavedSelectionRoom='';}
+function selectedRoomSavedIds(){return route==='room'&&tab==='saved'&&roomSavedSelectionRoom===roomId?[...roomSavedSelection]:[];}
+function toggleRoomSavedSelection(id){
+ if(route!=='room'||tab!=='saved')return;
+ if(roomSavedSelectionRoom!==roomId){clearRoomSavedSelection();roomSavedSelectionRoom=roomId;}
+ const t=F().templates.find(x=>x.id===id&&x.room===roomId&&!F().hiddenTemplates.includes(x.id));
+ if(!t)return;
+ if(roomSavedSelection.has(id))roomSavedSelection.delete(id);else roomSavedSelection.add(id);
+ render();
+}
+function addSelectedRoomSavedTasks(){
+ const ids=selectedRoomSavedIds(),target=room(roomId);if(!ids.length||!target)return;
+ const ok=change(b=>{
+  const hidden=new Set(b.features.hiddenTemplates||[]),available=new Set((b.features.templates||[]).filter(t=>t.room===roomId&&!hidden.has(t.id)).map(t=>t.id));
+  if(ids.some(id=>!available.has(id)))throw Error('A selected saved task is no longer available. No tasks were added.');
+  for(const id of ids)try{L.activateSaved(b,id,[roomId],false,M);}catch(error){throw Error('Nothing was added. '+error.message);}
+ },{redraw:false});
+ if(!ok)return;
+ clearRoomSavedSelection();render();notice('Added '+ids.length+' selected saved task'+(ids.length===1?'':'s')+' to '+target.name+'.');
+}
+function editSelectedRoomSavedMessImpact(){
+ const ids=selectedRoomSavedIds();if(!ids.length)return;
+ const count=ids.length,choices=['none','tiny','small','normal','big'];
+ const selected=new Set(ids),current=F().templates.filter(t=>selected.has(t.id)&&t.room===roomId&&!F().hiddenTemplates.includes(t.id)),values=new Set(current.map(t=>t.messImpact).filter(x=>choices.includes(x))),initial=current.length===ids.length&&values.size===1?[...values][0]:'';
+ const options=[['','Choose mess impact'],...choices.map(x=>[x,x])];
+ dialog('Edit mess impact · '+count+' saved task'+(count===1?'':'s'),'<p>Choose one value for all selected tasks. This changes saved definitions only; existing tasks, timing, completion history and points stay unchanged.</p>'+select('Mess impact','messImpact',options,initial),fd=>{
+  const value=String(fd.get('messImpact')||'');if(!choices.includes(value))throw Error('Choose a mess impact to apply.');
+  if(!change(b=>{
+   const selected=new Set(ids),hidden=new Set(b.features.hiddenTemplates||[]),templates=(b.features.templates||[]).filter(t=>selected.has(t.id)&&t.room===roomId&&!hidden.has(t.id));
+   if(templates.length!==ids.length)throw Error('A selected saved task is no longer available. Nothing was changed.');
+   for(const t of templates)t.messImpact=value;
+  },{redraw:false}))return;
+  clearRoomSavedSelection();closeDialog(true);render();notice('Updated mess impact for '+count+' saved task'+(count===1?'':'s')+'.');
+ },{saveLabel:'Update mess impact'});
 }
 function roomPage(){const r=room(roomId);if(!r)return '<p class="empty">Choose a room from House.</p>';return `${r.id==='bathroom'?'<section class="room-preview-bathroom">':''}<div class="row spread"><h1>${esc(r.name)}</h1>${button('◎ Focus!','focus',r.id)}</div>${roomScene(r)}${whatDoIReadOnly(r.id)}${button('Clear the Way','clearway',r.id,'ghost clear-way-entry')}${tabs([['tasks','Tasks'],['side','Side tasks'],['homeless','Homeless'],['saved','Saved tasks']],tab,'room-tab','nested room-saved-tabs')}${tab==='side'?tabs(sideChoices(),sideTab,'side-tab','nested'):''}${tab==='homeless'?homelessPage(r):tab==='saved'?roomSavedTasks(r):`${taskToolbar()}${taskList(visibleTasks())}`}${detail('Room options',button('Adjust mess level','calibrate',r.id)+button('Occasional jobs','navigate','schedule','ghost'))}${r.id==='bathroom'?'</section>':''}`;}
 function focusRoomOverview(id,scope='room'){
@@ -1661,7 +1705,12 @@ const actions={
  'data-more':()=>{dataVisible+=12;render()},'data-orphan-more':()=>{dataOrphanVisible+=12;render()},
  extra:()=>dialog('Extra rooms',rooms().filter(r=>!positions[houseKey(r)]).map(r=>button(esc(r.name),'dialog-room',r.id,'wide')).join('')||'<p>No extra rooms</p>'),
  'all-rooms':()=>dialog('All rooms',rooms().map(r=>button(esc(r.name),'dialog-room',r.id,'wide')).join('')),
- 'dialog-room':el=>{closeDialog(true);navigate('room',el.dataset.id)},'room-tab':el=>{tab=el.dataset.id;search='';rememberBackState();render()},'room-saved-sort':el=>{if(route==='room'&&tab==='saved'&&['name','frequency'].includes(el.dataset.id)){roomSavedSort=el.dataset.id;render();}},'doing-tab':el=>{doingTab=el.dataset.id;search='';render()},'side-tab':el=>{sideTab=el.dataset.id;render()},
+ 'dialog-room':el=>{closeDialog(true);navigate('room',el.dataset.id)},
+ 'room-saved-select':el=>toggleRoomSavedSelection(el.dataset.id),
+ 'room-saved-add-selected':()=>addSelectedRoomSavedTasks(),
+ 'room-saved-edit-mess-impact':()=>editSelectedRoomSavedMessImpact(),
+ 'room-tab':el=>{if(el.dataset.id!=='saved')clearRoomSavedSelection();tab=el.dataset.id;search='';rememberBackState();render()},
+ 'room-saved-sort':el=>{if(route==='room'&&tab==='saved'&&['name','frequency'].includes(el.dataset.id)){roomSavedSort=el.dataset.id;render();}},'doing-tab':el=>{doingTab=el.dataset.id;search='';render()},'side-tab':el=>{sideTab=el.dataset.id;render()},
  view:()=>{detailed=!detailed;render()},'set-doing-view':el=>{doingDetailed=el.dataset.id==='detailed';try{localStorage.setItem(DOING_VIEW_KEY,doingDetailed?'detailed':'compact')}catch{}render()},'task-menu':el=>{const t=task(el.dataset.id);if(!t)return;dialog('Task actions · '+t.title,`<div class="doing-menu-grid">${button('✎ Edit task','edit-task',t.id)}${!t.side?button('Move to Side Task','move-side-quest',t.id,'ghost'):!mainTaskMoveBlocker(board,t)?button('Move to main task','move-main-task',t.id,'ghost'):''}${button('＋ Add subtask','add-child',t.id)}${button(stopwatch+' Timer','timer',t.id)}${button('Task Data','data-open-task',t.id)}${button('Save reusable','save-template',t.id)}${t.done&&!t.side&&!t.scheduleMakerManaged&&!t.tidyScheduleV3?button('Do again','library-reactivate',t.id,'ghost'):''}${button(t.paused?'Resume task':'Pause task','pause-task',t.id)}${button('Delete task','delete-task',t.id)}</div>${t.notes?`<p>${esc(t.notes).replace(/\n/g,'<br>')}</p>`:''}${t.tools?`<p class="small">Tools: ${esc(t.tools).replace(/\n/g,', ')}</p>`:''}${t.image?`<img class="attachment" src="${safeImage(t.image)}" alt="Task attachment">`:''}`)},search:()=>{uiSearch=!uiSearch;if(!uiSearch)search='';render();$('#task-search')?.focus()},
  'add-task':()=>taskEditor(),'task-title-suggestion-use':el=>useTaskTitleSuggestion(el),'task-title-suggestion-dismiss':()=>dismissTaskTitleSuggestion(),'photo-task-import':()=>openPhotoTaskImport(),'photo-task-read':()=>readPhotoTaskList(),'edit-task':el=>taskEditor(task(el.dataset.id)),'move-side-quest':el=>{const t=task(el.dataset.id);if(!t||t.side)return;confirmDialog('Move to Side Task?',`Move “${t.title}” out of room tasks and into Side Tasks? Its room, subtasks and history stay attached.`,()=>{const ok=change(b=>{const moved=b.tasks.find(x=>x.id===el.dataset.id);if(moved){moved.side=true;moved.sideKind='organisation';}});if(ok)notice('Moved to Side Tasks');return ok;},'Move')},expand:el=>{const id=el.dataset.id;openTasks.has(id)?openTasks.delete(id):openTasks.add(id);render()},
  'move-main-task':moveToMainTask,
