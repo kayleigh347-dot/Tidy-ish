@@ -40,8 +40,8 @@ test('Focus picker follows the approved top and bottom controls and only shows R
  const {board,UI,dialogs}=setup(),task=M.task({id:'focus-audit-quest',title:'Audit Quest',room:'kitchen'});board.tasks.push(task);UI.enter(board,'kitchen','focus');
  let html=UI.content(board);assert.match(html,/class="quest-picker-header"/);assert.match(html,/data-action="quest-plan"/);assert.match(html,/class="quest-title">Add Tasks/);assert.doesNotMatch(html,/data-action="quest-reload"/);
  UI.pick(task.id);html=UI.content(board);assert.match(html,/data-action="quest-reload"/);assert.match(html,/data-action="quest-exit"/);assert.match(html,/data-action="quest-go"/);
- const header=html.match(/<nav class="quest-picker-header"[^>]*>(.*?)<\/nav>/)?.[1]||'';for(const action of ['quest-exit','quest-add-task','quest-reload','quest-go'])assert.match(header,new RegExp(`data-action="${action}"`));assert.match(header,/Add Some Tasks/);assert.match(header,/Add Tasks/);assert.match(header,/Let&#39;s Get Tidy-ish/);assert.doesNotMatch(header,/Plan for me/);assert.match(html,/<div class="quest-picker-bottom">[\s\S]*?Plan for me[\s\S]*?Let&#39;s Get Tidy-ish/);
- click(UI,'quest-go');assert.equal(dialogs.at(-1).title,'Start Task?');assert.match(dialogs.at(-1).body,/Re-pick/);assert.match(dialogs.at(-1).body,/Task Accepted/);click(UI,'quest-repick');
+ const header=html.match(/<nav class="quest-picker-header"[^>]*>(.*?)<\/nav>/)?.[1]||'';for(const action of ['quest-exit','quest-reload','quest-go'])assert.match(header,new RegExp(`data-action="${action}"`));assert.doesNotMatch(header,/data-action="quest-add-task"|Add Some Tasks/);assert.equal((html.match(/data-action="quest-add-task"/g)||[]).length,1);assert.match(html,/data-action="quest-add-task"[^>]*>\+ Add a Task<\/button>/);assert.match(header,/Add Tasks/);assert.match(header,/Let&#39;s Get Tidy-ish/);assert.doesNotMatch(header,/Plan for me/);assert.match(html,/<div class="quest-picker-bottom">[\s\S]*?Plan for me[\s\S]*?Let&#39;s Get Tidy-ish/);
+ click(UI,'quest-go');assert.equal(dialogs.at(-1).title,'Start Task?');assert.match(dialogs.at(-1).body,/Re-pick/);assert.match(dialogs.at(-1).body,/data-action="quest-accepted"[^>]*>Start Focus<\/button>/);assert.doesNotMatch(dialogs.at(-1).body,/Task Accepted/);click(UI,'quest-repick');
  const css=require('node:fs').readFileSync(require('node:path').join(__dirname,'../css/quest-focus.css'),'utf8');assert.match(css,/\.quest-picker-header\{display:grid;grid-template-columns:/);
 });
 
@@ -276,8 +276,8 @@ test('shared dialog and Focus selection controls expose accessible names',()=>{
 
 test('Focus assets use refreshed cache versions',()=>{
  const html=require('node:fs').readFileSync(require('node:path').join(__dirname,'../index.html'),'utf8');
- assert.match(html,/css\/quest-focus\.css\?v=[^"]+-clearway-links1"/);
- assert.match(html,/js\/quest-focus-ui\.js\?v=[^"]+-clearway-links1-clearwayrecovery1"/);
+ assert.match(html,/css\/quest-focus\.css\?v=[^"]+-clearway-links1-focuscontrols1"/);
+ assert.match(html,/js\/quest-focus-ui\.js\?v=[^"]+-clearway-links1-clearwayrecovery1-focuscontrols1"/);
  assert.match(html,/js\/app\.js\?v=[^"]+-clearway-links1-movemain1-dragchildline2-cleaningclock1-giftbulk1-cleaningclocktop1-quickfinish1-sleighbells1-clearwayrecovery1"/);
  assert.match(html,/js\/sharing-model\.js\?v=[^"]+-clearway-links1-cleaningclock1"/);
 });

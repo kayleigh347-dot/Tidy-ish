@@ -90,7 +90,7 @@
 .quest-time-panel [data-task-alarm-actions][hidden]{display:none!important}
 
 /* Step 01 audit fixes: compact grouped controls, editable routine heading and Focus-only card order. */
-.quest-focus .quest-picker-header{display:grid;grid-template-columns:auto auto minmax(55px,1fr) auto auto;align-items:center;gap:4px;margin:4px 0 7px}
+.quest-focus .quest-picker-header{display:grid;grid-template-columns:auto minmax(55px,1fr) auto auto;align-items:center;gap:4px;margin:4px 0 7px}
 .quest-focus .quest-picker-header>.quest-btn{min-width:0;min-height:44px;padding:4px 4px;font-size:.68rem;line-height:1.05;white-space:normal}
 .quest-focus .quest-picker-header .quest-title{margin:0;max-width:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:.9rem}
 .quest-focus .quest-header-gap{width:1px}
@@ -126,7 +126,7 @@
  .quest-focus .quest-picker-bottom .quest-btn{padding:5px 3px;font-size:.66rem}
 }
 @media(max-width:350px){
- .quest-focus .quest-picker-header{grid-template-columns:auto auto minmax(38px,1fr) auto auto;gap:2px}
+ .quest-focus .quest-picker-header{grid-template-columns:auto minmax(38px,1fr) auto auto;gap:2px}
  .quest-focus .quest-picker-header>.quest-btn{min-height:34px;padding:3px;font-size:.61rem}
  .quest-focus .quest-picker-header .quest-title{font-size:.7rem}
 }
