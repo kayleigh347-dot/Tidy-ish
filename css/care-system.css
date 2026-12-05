@@ -41,6 +41,8 @@
 .fresh-house-selections{max-width:100%;margin:10px 0}.fresh-house-choice-scroll{display:grid;max-height:260px;overflow:auto;gap:6px;padding:10px}.fresh-house-task-choice{display:flex;align-items:center;gap:8px;padding:5px;border-radius:8px;background:rgba(255,255,255,.05)}
 
 /* Daily Routines: compact care and repeatable task grid. */
+.new-grind-page > .tabs > button[data-action="open-grind"]{color:#fff}
+.new-grind-page > .tabs > button[data-action="open-grind"].active{background:#396d7e}
 .new-grind-page .compact-care-list{gap:6px;padding:6px 0}
 .compact-care-card{gap:4px;padding:8px 10px;border-radius:12px;min-width:0}
 .compact-care-card strong{font-size:.94rem;overflow-wrap:anywhere;flex:1 1 120px}
