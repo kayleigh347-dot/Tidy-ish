@@ -49,3 +49,12 @@
 .gift-bulk-row>.dictation-control{grid-column:1/-1;grid-row:2;min-width:0;margin:0}
 .gift-bulk-row>.dictation-control .dictation-status{min-width:0}
 .gift-bulk-grid>.wide{margin-top:.5rem;min-height:44px}
+
+/* Screenshot import review stays usable in the narrow modal on phones. */
+.gift-order-import-items{max-height:42dvh;overflow:auto;overscroll-behavior:contain}
+.gift-order-import-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(6rem,7rem);gap:.25rem .5rem;align-items:start;padding:.4rem 0;border-bottom:1px solid #3c2b55}
+.gift-order-import-row>.gift-order-include{grid-column:1/-1;display:flex;align-items:center;gap:.45rem;min-height:40px;font-size:.8rem}
+.gift-order-import-row>.field{min-width:0;margin:0;font-size:.76rem}
+.gift-order-import-row>p{grid-column:1/-1;margin:.1rem 0;font-size:.75rem}
+.gift-order-import [data-action="gift-order-read"]{min-height:44px}
+@media(max-width:350px){.gift-order-import-row{grid-template-columns:minmax(0,1fr) minmax(5.5rem,6.5rem);gap:.25rem}}

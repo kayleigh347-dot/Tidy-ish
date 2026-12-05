@@ -770,7 +770,7 @@ function giftTrackerPage(){
  const person=trackers.find(p=>p.id===giftPersonTab),checkoffPeople=people.filter(p=>p.tracker===false);
  const checkoffRow=p=>{const check=occasion=>{const active=!!p.checkoffs?.[occasion];return button(`${active?'✓':'○'} ${occasion==='christmas'?'Christmas':'Birthday'}`,'gift-checkoff-toggle',p.id+'|'+occasion,'gift-checkoff',`aria-pressed="${active}"`)};return `<div class="gift-person-checkoff"><strong>${esc(p.name)}</strong><div class="row">${giftView==='all'?`${check('christmas')}${check('birthday')}`:check(giftView)}</div></div>`};
  const trackerRow=p=>`<div class="gift-person-checkoff"><strong>${esc(p.name)}</strong>${button('Tracker ›','gift-person-view',p.id,'ghost')}</div>`;
- if(!person){const rows=[...trackers.map(trackerRow),...checkoffPeople.map(checkoffRow)].join('')||'<p>No people added yet.</p>';return `<section class="task-data-page gift-tracker">${tabs(personTabs,'all','gift-person-view','nested')}${tabs([['christmas','Christmas'],['birthday','Birthdays'],['all','All occasions']],giftView,'gift-occasion','nested')}<div class="row spread"><h2>All people</h2><div class="row">${button('＋ Add people','gift-checkoff-people-add','','ghost')}${button('＋ Add person with tracker','gift-person-add','','primary')}</div></div>${card(rows)}${christmasGiftLinks()}</section>`;}
+ if(!person){const rows=[...trackers.map(trackerRow),...checkoffPeople.map(checkoffRow)].join('')||'<p>No people added yet.</p>';return `<section class="task-data-page gift-tracker">${tabs(personTabs,'all','gift-person-view','nested')}${tabs([['christmas','Christmas'],['birthday','Birthdays'],['all','All occasions']],giftView,'gift-occasion','nested')}<div class="row spread"><h2>All people</h2><div class="row">${button('＋ Add people','gift-checkoff-people-add','','ghost')}${button('＋ Add person with tracker','gift-person-add','','primary')}${trackers.length?button('Import order screenshot','gift-order-import',giftView==='birthday'?'birthday':'christmas','ghost'):''}</div></div>${card(rows)}${christmasGiftLinks()}</section>`;}
  const eventGifts=gifts.filter(g=>(giftView==='all'||g.occasion===giftView)&&giftForPerson(g,person));
  const waiting=g=>g.status==='bought'&&g.receiptStatus==='ordered',noWrap=g=>g.status==='bought'&&g.noWrapping===true&&!waiting(g),needs=g=>g.status==='bought'&&!waiting(g)&&!noWrap(g);
  const giftTabs=[['needs-wrap','Needs wrapped'],['wrapped','Wrapped'],...(eventGifts.some(waiting)?[['awaiting-receipt','Awaiting receipt']]:[]),...(eventGifts.some(noWrap)?[['no-wrapping','No wrapping needed']]:[])];
@@ -778,7 +778,7 @@ function giftTrackerPage(){
  const shown=eventGifts.filter(g=>giftStatusTab==='wrapped'?g.status==='wrapped':giftStatusTab==='awaiting-receipt'?waiting(g):giftStatusTab==='no-wrapping'?noWrap(g):needs(g));
  const rows=shown.map(g=>{const price=Number(g.price??g.spent??g.budget)||0,wrapped=g.status==='wrapped';return `<article class="data-completion gift-row"><strong>${esc(g.title)}</strong><span>£${price.toFixed(2)}</span><div class="row">${waiting(g)?button('Mark received','gift-receive',g.id,'ghost'):noWrap(g)?'':button(wrapped?'Needs wrapping':'Mark wrapped','gift-wrap-toggle',g.id,'ghost')}${button('Edit','gift-edit',g.id,'ghost')}${button('Delete','gift-delete',g.id,'ghost')}</div></article>`}).join('')||`<p class="small">${giftStatusTab==='wrapped'?'No wrapped gifts yet.':giftStatusTab==='awaiting-receipt'?'No gifts awaiting receipt.':giftStatusTab==='no-wrapping'?'No gifts in this category.':'No gifts need wrapping.'}</p>`;
  const oldIdeas=gifts.filter(g=>g.status==='idea'&&giftForPerson(g,person)),ideaCount=(person.ideas||[]).length+oldIdeas.length;
- return `<section class="task-data-page gift-tracker">${tabs(personTabs,giftPersonTab,'gift-person-view','nested')}${tabs([['christmas','Christmas'],['birthday','Birthdays'],['all','All occasions']],giftView,'gift-occasion','nested')}<div class="row spread"><h2>${esc(person.name)}</h2><div class="row">${button('Ideas','gift-ideas',person.id,'ghost')}${button('＋ Add gift','gift-add',(giftView==='birthday'?'birthday':'christmas')+'|'+person.id,'primary')}${button('Add multiple','gift-bulk-add',(giftView==='birthday'?'birthday':'christmas')+'|'+person.id,'ghost')}</div></div>${tabs(giftTabs,giftStatusTab,'gift-status-tab','nested')}${card(rows)}${ideaCount?`<div class="gift-ideas-summary"><strong>${ideaCount} ideas</strong>${button('Open ideas','gift-ideas',person.id,'ghost')}</div>`:''}${button('Occasional & seasonal calendar','navigate','calendar','ghost wide')}</section>`;
+ return `<section class="task-data-page gift-tracker">${tabs(personTabs,giftPersonTab,'gift-person-view','nested')}${tabs([['christmas','Christmas'],['birthday','Birthdays'],['all','All occasions']],giftView,'gift-occasion','nested')}<div class="row spread"><h2>${esc(person.name)}</h2><div class="row">${button('Ideas','gift-ideas',person.id,'ghost')}${button('＋ Add gift','gift-add',(giftView==='birthday'?'birthday':'christmas')+'|'+person.id,'primary')}${button('Add multiple','gift-bulk-add',(giftView==='birthday'?'birthday':'christmas')+'|'+person.id,'ghost')}${button('Import order screenshot','gift-order-import',giftView==='birthday'?'birthday':'christmas','ghost')}</div></div>${tabs(giftTabs,giftStatusTab,'gift-status-tab','nested')}${card(rows)}${ideaCount?`<div class="gift-ideas-summary"><strong>${ideaCount} ideas</strong>${button('Open ideas','gift-ideas',person.id,'ghost')}</div>`:''}${button('Occasional & seasonal calendar','navigate','calendar','ghost wide')}</section>`;
 }
 function christmasLinked(id){return (board.features.occasionOccurrences||[]).some(o=>(o.giftIds||[]).includes(id)&&SW?.christmasContext?.(board,o.id));}
 function christmasGiftLinks(){return (board.features.occasionOccurrences||[]).filter(o=>SW?.christmasContext?.(board,o.id)).map(o=>button('Christmas · '+esc(dateLabel(o.eventDate)),'christmas-gift-open',o.id,'wide ghost')).join('');}
@@ -832,6 +832,110 @@ function storeGeneralGiftRows(b,selected,recipient,rows,existing=null){
  if(existing){const i=b.features.gifts.findIndex(x=>x.id===existing.id);if(i<0)throw Error('Gift no longer exists.');b.features.gifts[i]=rows[0];}else b.features.gifts.push(...rows);
  if(!saved){saved={id:M.uid(),name:recipient,tracker:true,ideas:[],checkoffs:{}};b.features.giftPeople.push(saved);}else saved.tracker=true;
  for(const row of rows)row.recipientId=saved.id;
+}
+function parseGiftOrderText(text){
+ const pricePattern=/£\s*((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?)/g;
+ const noise=/^(?:your order|order\s*(?:#|no\.?|number|date|details|summary|total)|delivery(?:\s+(?:charge|fee|cost|estimate|date))?|shipping(?:\s+(?:charge|fee|cost))?|postage(?:\s+(?:charge|fee|cost))?|subtotal|grand total|total to pay|amount paid|tax|vat|discount|voucher|promotion|promo|payment method|arrives on|delivered on|order placed|track package|gift card (?:balance|applied|used))\b/i;
+ const chargeWords=new Set(['delivery','shipping','postage','subtotal','tax','vat','discount','voucher','promotion','promo']),chargePhrases=['grand total','order total','total to pay','amount paid','payment method'];
+ const rows=[],seen=new Set();let pending='';
+ const clean=value=>String(value||'').replace(/^\s*(?:(?:[-*•●▪◦‣])\s*|\d{1,3}[.)]\s*)/,'').replace(/(?:^|\s)(?:qty|quantity)\s*[:x]?\s*\d+\s*$/i,'').replace(/\s+[x×]\s*\d+\s*$/i,'').replace(/\s+/g,' ').trim();
+ const add=(title,price='')=>{
+  title=clean(title).slice(0,160);if(!/[A-Za-z]/.test(title))return;
+  const key=title.toLocaleLowerCase().replace(/[^a-z0-9]+/g,' ').trim()+'|'+price;
+  if(seen.has(key))return;seen.add(key);rows.push({title,price});
+ };
+ for(const raw of String(text||'').split(/\r?\n/)){
+  const line=raw.replace(/\s+/g,' ').trim();if(!line)continue;const lower=line.toLocaleLowerCase(),words=lower.split(/[^a-z0-9]+/);
+  if(noise.test(line)||words.some(word=>chargeWords.has(word))||chargePhrases.some(term=>lower.includes(term))){if(pending)add(pending,'');pending='';continue;}
+  const matches=[...line.matchAll(pricePattern)];
+  if(matches.length){
+   const title=clean(line.replace(pricePattern,' '));
+   const price=matches.length===1?Number(matches[0][1].replace(/,/g,'')).toFixed(2):'';
+   if(/[A-Za-z]/.test(title)){add(title,price);pending='';}
+   else if(pending){add(pending,'');pending='';}
+   continue;
+  }
+  const title=clean(line);if(!/[A-Za-z]/.test(title))continue;
+  if(pending)add(pending,'');pending=title;
+ }
+ if(pending)add(pending,'');
+ return rows.slice(0,50);
+}
+function renderGiftOrderImportRows(state){
+ const target=editor.querySelector('[data-gift-order-items]');if(!target)return;
+ target.innerHTML=state.rows.map((row,index)=>'<div class="gift-order-import-row">'+
+  '<label class="gift-order-include"><input type="checkbox" name="gift-order-include" value="'+index+'" checked><span>Include</span></label>'+
+  '<label class="field">Gift name<input type="text" name="gift-order-title-'+index+'" maxlength="160" value="'+esc(row.title)+'"></label>'+
+  '<label class="field">Price (£)<input type="number" name="gift-order-price-'+index+'" min="0" step="0.01" inputmode="decimal" placeholder="Enter price" value="'+esc(row.price)+'"></label>'+
+  (row.price?'':'<p class="small">Price not detected. Enter it or deselect this item.</p>')+
+ '</div>').join('');
+}
+function openGiftOrderImport(defaultView='christmas'){
+ const people=giftPeopleWithLegacy().filter(person=>person.tracker!==false);
+ if(!people.length)return notice('Add a person with a gift tracker first.');
+ const preferred=people.find(person=>person.id===giftPersonTab),recipient=preferred||people[0],state={file:null,read:false,url:'',rows:[]};giftOrderImportState=state;
+ const body='<div class="photo-task-import gift-order-import">'+
+  '<p class="small">Choose an order screenshot. Text is read on this device; the reader and English data download on first use. The photo is not uploaded or stored. Review each item before adding.</p>'+
+  '<div class="columns">'+select('Recipient','gift-order-recipient',people.map(person=>[person.id,person.name]),recipient.id)+select('Occasion','gift-order-occasion',[['christmas','Christmas'],['birthday','Birthday']],defaultView==='birthday'?'birthday':'christmas')+'</div>'+
+  '<label class="field">Order screenshot<input id="gift-order-file" type="file" accept="image/*" capture="environment"></label>'+
+  '<img id="gift-order-preview" class="photo-task-preview" alt="Selected order screenshot" hidden>'+
+  '<div class="row">'+button('Read screenshot','gift-order-read','','ghost')+'</div>'+
+  '<p id="gift-order-status" class="small" role="status" aria-live="polite">Choose a screenshot, then read its text.</p>'+
+  '<div class="gift-order-import-items" data-gift-order-items></div>'+
+  '<p class="small">Enter a price where none was read. Delivery charges and order totals are not imported. Only selected gifts are added.</p></div>';
+ dialog('Import order screenshot',body,(fd)=>{
+  if(!state.read)throw Error('Read the order screenshot before adding gifts.');
+  const selected=giftPeopleWithLegacy().find(person=>person.id===String(fd.get('gift-order-recipient')||'')&&person.tracker!==false);
+  if(!selected)throw Error('Choose an available gift recipient.');
+  const occasion=String(fd.get('gift-order-occasion')||'');if(!['christmas','birthday'].includes(occasion))throw Error('Choose Christmas or Birthday.');
+  const indices=[...new Set(fd.getAll('gift-order-include').map(Number))];if(!indices.length)throw Error('Select at least one gift.');
+  const chosen=indices.map(index=>{
+   if(!Number.isInteger(index)||index<0||index>=state.rows.length)throw Error('The detected gift list changed. Read the screenshot again.');
+   const title=String(fd.get('gift-order-title-'+index)||'').trim(),raw=String(fd.get('gift-order-price-'+index)||'').trim(),price=Number(raw);
+   if(!title||title.length>160||!raw||!/^(?:\d+(?:\.\d{0,2})?|\.\d{1,2})$/.test(raw)||!Number.isFinite(price)||price<0||!Number.isSafeInteger(Math.round(price*100)))throw Error('Enter a gift name and valid individual price for each selected item.');
+   return {title,price};
+  });
+  const normalizeTitle=value=>String(value||'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+  const recipientName=selected.name.trim().toLocaleLowerCase(),sameRecipient=gift=>gift.occasion===occasion&&(gift.recipientId===selected.id||String(gift.recipient||'').trim().toLocaleLowerCase()===recipientName);
+  const signature=(title,price)=>normalizeTitle(title)+'|'+Math.round(price*100),known=new Set((board.features.gifts||[]).filter(sameRecipient).map(gift=>signature(gift.title,Number(gift.price??gift.spent??gift.budget)||0)));
+  const rows=[],now=new Date().toISOString();let skipped=0;
+  for(const item of chosen){const key=signature(item.title,item.price);if(known.has(key)){skipped++;continue;}known.add(key);rows.push({...generalGiftRecord(null,occasion,selected.name,item.title,item.price,now),status:'bought',receiptStatus:'received',noWrapping:false});}
+  if(!rows.length){closeDialog(true);notice('No new gifts added; the selected items are already in this tracker.');return;}
+  const prior={person:giftPersonTab,view:giftView,status:giftStatusTab};
+  if(change(b=>storeGeneralGiftRows(b,selected,selected.name,rows))){
+   const savedPerson=board.features.giftPeople.find(person=>person.id===selected.id||person.name.toLocaleLowerCase()===recipientName);
+   giftPersonTab=savedPerson?.id||'all';giftView=occasion;giftStatusTab='needs-wrap';render();closeDialog(true);
+   notice(rows.length+' gift'+(rows.length===1?'':'s')+' added to Needs wrapped'+(skipped?'; '+skipped+' duplicate'+(skipped===1?' was':'s were')+' skipped':'' )+'.');
+  }else{giftPersonTab=prior.person;giftView=prior.view;giftStatusTab=prior.status;}
+ },{saveLabel:'Add selected gifts'});
+ const fileInput=editor.querySelector('#gift-order-file'),preview=editor.querySelector('#gift-order-preview'),status=editor.querySelector('#gift-order-status');
+ fileInput?.addEventListener('change',event=>{
+  const file=event.target.files?.[0]||null;state.file=file;state.read=false;state.rows=[];
+  if(state.url)URL.revokeObjectURL(state.url);state.url='';
+  if(preview){preview.hidden=!file;preview.removeAttribute('src');if(file){state.url=URL.createObjectURL(file);preview.src=state.url;}}
+  const items=editor.querySelector('[data-gift-order-items]');if(items)items.innerHTML='';
+  if(status)status.textContent=file?'Screenshot ready. Select “Read screenshot”.':'Choose a screenshot, then read its text.';
+ });
+ dialogCleanup=()=>{if(state.url)URL.revokeObjectURL(state.url);if(giftOrderImportState===state)giftOrderImportState=null;};
+}
+async function readGiftOrderScreenshot(){
+ const state=giftOrderImportState,input=editor.querySelector('#gift-order-file'),status=editor.querySelector('#gift-order-status'),buttonEl=editor.querySelector('[data-action="gift-order-read"]');
+ const say=text=>{if(status)status.textContent=text};if(!state)return;
+ const file=input?.files?.[0];if(!file){say('Choose an order screenshot first.');return;}
+ if(!/^image\/(?:jpeg|png|webp|heic|heif|gif|bmp|tiff?)$/i.test(file.type||'')){say('Choose a screenshot in JPEG, PNG, WebP or HEIC format.');return;}
+ if(file.size>15*1024*1024){say('Choose a screenshot smaller than 15 MB.');return;}
+ if(!window.TidyPhotoTaskOCR){say('The on-device text reader is unavailable.');return;}
+ state.file=file;state.read=false;if(buttonEl)buttonEl.disabled=true;if(input)input.disabled=true;
+ try{
+  say('Loading the on-device text reader…');
+  const text=await window.TidyPhotoTaskOCR.read(file,message=>say(message));
+  if(giftOrderImportState!==state)return;
+  state.rows=parseGiftOrderText(text);if(!state.rows.length)throw Error('No gift names were detected. Try a clearer screenshot or add gifts manually.');
+  state.read=true;renderGiftOrderImportRows(state);
+  const missing=state.rows.filter(row=>!row.price).length;
+  say(state.rows.length+' item'+(state.rows.length===1?'':'s')+' detected. '+(missing?missing+' need a price entered. ':'')+'Review names and prices, deselect anything to skip, then add.');
+ }catch(error){if(giftOrderImportState===state)say(location.protocol==='file:'?'Photo reading needs the app opened from localhost or its HTTPS address; this file:// copy blocks the OCR worker.':error.message||'Could not read this screenshot. Try another image.');}
+ finally{if(buttonEl)buttonEl.disabled=false;if(input)input.disabled=false;}
 }
 function giftBulkRow(){
  return `<div class="gift-bulk-row" role="group" aria-label="Gift row"><input name="bulk-title" type="text" maxlength="160" aria-label="Gift name" placeholder="Gift name"><input name="bulk-price" type="number" min="0" step="0.01" inputmode="decimal" aria-label="Price in pounds" placeholder="0.00">${button('×','gift-bulk-remove','','ghost','aria-label="Remove gift row"')}</div>`;
@@ -1119,6 +1223,7 @@ function taskEditorTabs(selected){
  return `<div class="tabs add-task-tabs" role="tablist" aria-label="Choose how to add a task">${entries.map(([id,label])=>button(esc(label),'task-editor-tab',id,id===selected?'active':'',`role="tab" aria-selected="${id===selected}"`)).join('')}</div>`;
 }
 let photoImportState=null;
+let giftOrderImportState=null;
 function openPhotoTaskImport(){
  const defaultRoom=['room','focus','clearway','doing-focus'].includes(route)?roomId:rooms()[0]?.id||'';
  const side=route==='side'||route==='room'&&tab==='side';
@@ -1491,6 +1596,8 @@ const actions={
  'christmas-receive':el=>christmasApply('receive',{id:el.dataset.id}),
  'christmas-wrap-toggle':el=>christmasApply('wrap',{id:el.dataset.id}),
  'gift-person-view':el=>{giftPersonTab=el.dataset.id;render()},
+ 'gift-order-import':el=>openGiftOrderImport(el.dataset.id||'christmas'),
+ 'gift-order-read':readGiftOrderScreenshot,
  'gift-occasion':el=>{if(!['christmas','birthday','all'].includes(el.dataset.id))return;giftView=el.dataset.id;render()},
  'gift-status-tab':el=>{if(!['needs-wrap','wrapped','awaiting-receipt','no-wrapping'].includes(el.dataset.id))return;giftStatusTab=el.dataset.id;render()},
  'gift-checkoff-people-add':giftCheckoffPeopleDialog,'gift-people-manage':giftCheckoffPeopleDialog,'gift-person-add':()=>giftPersonEditor(),
