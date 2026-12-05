@@ -149,5 +149,5 @@ test('Laundry quiet hours silence both load types, cancel pending sound and pres
  assert.equal(race.spoken.length,0);assert.equal(race.jobs.size,0);assert.equal(race.alarm.queued(),0);
  assert.equal(race.played.length,2);assert.equal(race.played[1].played,true);
  race.alarm.stop();
- assert.match(fs.readFileSync(require('node:path').join(__dirname,'..','index.html'),'utf8'),/js\/app\.js\?v=[^"]+-littleoftencompact1-laundryquiet1-focusterminology1"/);
+ assert.match(fs.readFileSync(require('node:path').join(__dirname,'..','index.html'),'utf8'),/js\/app\.js\?v=[^"]+-littleoftencompact1-laundryquiet1-focusterminology1-seasonalhomedone1"/);
 });

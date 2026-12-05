@@ -22,6 +22,27 @@ test('Christmas Home gives a large accessible countdown, festive styling, active
  assert.match(html,/data-action="seasonal-open"/);assert.match(html,/class="seasonal-christmas-icon" aria-hidden="true"/);
  assert.match(html,/class="seasonal-christmas-ornaments" src="assets\/seasonal\/christmas\/home-ornaments\.svg" alt="" aria-hidden="true"/);
  assert.equal(JSON.stringify(board),prior,'Home render is read-only');
+ // Exercise the real completion state, not a separate mock display list.
+ // Both festive and neutral occasions use the same read-only row ordering.
+ for(const b of [board,SW.reconcile(event('birthday','2026-12-10'),'2026-11-25').board]){
+  const today='2026-11-25',group=SW.activeGroups(b,today)[0],first=group.tasks[0],second=group.tasks[1];
+  assert.ok(first&&second&&!first.done&&!second.done);
+  M.finish(b,first.id,true);
+  const reconciled=SW.reconcile(b,today).board,completedSnapshot=JSON.stringify(reconciled);
+  const after=render(reconciled,today);
+  const crossed='<s>'+htmlEscape(first.title)+'</s><span class="small">Completed</span>';
+  assert.ok(after.includes(crossed),'completed task remains crossed out and labelled');
+  assert.ok(after.indexOf('<span>'+htmlEscape(second.title)+'</span>')>=0);
+  assert.ok(after.indexOf(crossed)>after.indexOf('<span>'+htmlEscape(second.title)+'</span>'),'completed task moves after pending tasks');
+  assert.equal(after.split(crossed).length,2,'one completed row');
+  assert.ok(!after.includes('aria-label="Complete '+htmlEscape(first.title)+'"'),'no repeat completion button');
+  assert.ok(after.includes('aria-label="Complete '+htmlEscape(second.title)+'"'),'pending task still has its original action');
+  assert.equal(JSON.stringify(reconciled),completedSnapshot,'render never changes completion history or task state');
+  for(const pending of SW.activeGroups(reconciled,today)[0].tasks.filter(t=>!t.done))M.finish(reconciled,pending.id,true);
+  const allDone=render(reconciled,today);
+  assert.ok(allDone.includes(crossed),'all-completed occasion keeps its rows');
+  assert.doesNotMatch(allDone,/data-action="seasonal-home-complete"|No pending (Christmas|Seasonal) tasks today/);
+ }
 });
 test('occasion-specific celebrations: Christmas day is Today, and countdown displays singular day',()=>{
  const board=SW.reconcile(event('christmas','2026-12-25'),'2026-12-24').board;
