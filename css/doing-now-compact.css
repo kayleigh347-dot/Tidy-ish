@@ -166,3 +166,11 @@
 @media(max-width:350px){
   #app .doing-board .task.doing-task.has-subtasks .doing-subtask-count{top:4px;right:5px}
 }
+
+/* Compact single-line leaves: keep the natural title wrap and all option/side hit areas. */
+#app .doing-board .task.doing-task:not(.has-subtasks):not(.done):not(:has(> .doing-meta)){
+ padding-block:2px;
+}
+#app .doing-board .task.doing-task:not(.has-subtasks):not(.done):not(:has(> .doing-meta)) .doing-task-title{
+ min-height:28px;
+}

@@ -87,3 +87,11 @@
  #app .task.compact-task-card > .room-task-main > :is(.select-task,.room-complete){font-size:.66rem}
  #app .task.compact-task-card .compact-task-actions .room-task-menu{font-size:.88rem}
 }
+
+/* Compact single-line leaves: keep the natural title wrap and all option/side hit areas. */
+#app .task.compact-task-card:not(.has-subtasks):not(.done):not(:has(> .task-meta)){
+ padding-block:2px;
+}
+#app .task.compact-task-card:not(.has-subtasks):not(.done):not(:has(> .task-meta)) .compact-task-center > .task-title{
+ min-height:28px;
+}
