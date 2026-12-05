@@ -12,6 +12,12 @@ const SEASONAL_CONTENT={seasonalNotes:'tidy-seasonal-note:',seasonalGiftHistory:
 const seasonalKeys=['occasionTemplates','occasionOccurrences','occasionPlans','updatedAt'];
 const CUSTOM_LAUNDRY_PREFIX='tidy-custom-laundry-load:';
 const isCustomLaundryRow=row=>typeof row?.id==='string'&&row.id.startsWith(CUSTOM_LAUNDRY_PREFIX);
+const ownerAccount=owner=>{const key=String(owner||''),split=key.indexOf('|member:');return split<0?key:key.slice(0,split);};
+const privateTimeOwner=row=>row?.id?.startsWith('tidy-timing:')?row.timing?.owner:row?.id?.startsWith('tidy-taskdata-archive:')&&row.archive?.kind==='attempt'?row.archive.owner:'';
+const isPrivateTimeSetting=row=>row?.id?.startsWith('tidy-timing:')||row?.id?.startsWith('tidy-taskdata-archive:')&&row.archive?.kind==='attempt';
+const isOwnedPrivateOwner=(owner,account)=>!!account&&account!=='local'&&ownerAccount(owner)===account;
+const isOwnedPrivateTime=(row,account)=>isOwnedPrivateOwner(privateTimeOwner(row),account);
+function mergeById(local=[],incoming=[]){const rows=new Map((local||[]).filter(row=>row?.id).map(row=>[row.id,C(row)]));for(const row of incoming||[])if(row?.id)rows.set(row.id,C(row));return [...rows.values()];}
 function customLaundryComparable(row){if(!isCustomLaundryRow(row))return row;const copy=C(row);if(copy.data?.load){delete copy.data.load.lastReminderAt;if(copy.data.load.undo)delete copy.data.load.undo.lastReminderAt;}return copy;}
 const sameCustomLaundry=(a,b)=>equal(customLaundryComparable(a),customLaundryComparable(b));
 function readCustomLaundryLoad(row){
@@ -288,5 +294,50 @@ function reconcile(base,current,incoming){
 }
 async function synchronize(snapshot,load,save,check=()=>{}){const state=snapshot.features.browserSync;if(!state)throw Error('Choose a household first.');const outgoingPayload=outgoing(snapshot,state);for(let attempt=0;attempt<3;attempt++){const remote=await load(state.house);if(remote.account!==state.account||remote.house!==state.house)throw Error('Account or household changed. Saved work was preserved.');const combined=merge(state.base,outgoingPayload,remote.payload,state.choices||{},state.initial,state.pendingUndos||[]);if(combined.conflicts.length)return {conflicts:combined.conflicts};const accepted=accept(snapshot,combined.payload,state);await check();if(equal(combined.payload,remote.payload)||await save(remote,combined.payload,state.account))return {accepted,payload:combined.payload,conflicts:[]};}throw Error('Another device is updating this house. Changes remain saved in this browser; syncing did not complete.');}
 
-const api={assertSeasonalMerge,reconcile,synchronize,equal,stable,validateRaw,importRaw,snapshot,project,outgoing,merge,accept,transition,collections};root.TidySharedModel=api;if(typeof module!=='undefined')module.exports=api;
+function importRawPrivate(raw,account=''){
+ const b=importRaw(raw);
+ b.features.questTimings=(b.features.questTimings||[]).filter(row=>isOwnedPrivateTime({id:'tidy-timing:'+row.id,timing:row},account));
+ b.features.taskDataArchives=(b.features.taskDataArchives||[]).filter(archive=>archive.kind==='completion'||isOwnedPrivateTime({id:'tidy-taskdata-archive:'+archive.id,archive},account));
+ return b;
+}
+function projectPrivate(b,raw,account){
+ const out=project(b,raw,account),settings=new Map((out.settings||[]).filter(row=>!isPrivateTimeSetting(row)).map(row=>[row.id,C(row)]));
+ // New attempts stay local. Existing shared rows are held byte-for-byte until
+ // their owner has a verified recovery path and stale-client re-upload is safe.
+ for(const row of raw?.settings||[])if(isPrivateTimeSetting(row))settings.set(row.id,C(row));
+ out.settings=[...settings.values()];return out;
+}
+function outgoingPrivate(b,state){
+ const out=outgoing(b,state),settings=new Map((out.settings||[]).filter(row=>!isPrivateTimeSetting(row)).map(row=>[row.id,C(row)]));
+ for(const row of state.base?.settings||[])if(isPrivateTimeSetting(row))settings.set(row.id,C(row));
+ out.settings=[...settings.values()];return out;
+}
+function acceptPrivate(current,payload,state){
+ const next=accept(current,payload,state),incoming=importRawPrivate(payload,state.account);
+ const ownedTimings=rows=>rows.filter(row=>isOwnedPrivateTime({id:'tidy-timing:'+row.id,timing:row},state.account));
+ const ownedArchives=rows=>rows.filter(row=>row.kind==='completion'||isOwnedPrivateTime({id:'tidy-taskdata-archive:'+row.id,archive:row},state.account));
+ next.features.questTimings=mergeById(ownedTimings(incoming.features.questTimings),ownedTimings(current.features.questTimings));
+ next.features.taskDataArchives=mergeById(ownedArchives(incoming.features.taskDataArchives),ownedArchives(current.features.taskDataArchives));
+ return next;
+}
+function transitionPrivate(before,next){
+ transition(before,next);const state=next.features.browserSync;if(!state)return;
+ const timings=new Map((next.features.questTimings||[]).map(row=>[row.id,row]));
+ for(const row of before.features.questTimings||[])if(!timings.has(row.id))timings.set(row.id,C(row));
+ next.features.questTimings=[...timings.values()];
+ const removedById=new Map((before.features.questTimings||[]).map(row=>['tidy-timing:'+row.id,row]));
+ state.pendingUndos=(state.pendingUndos||[]).map(undo=>({...undo,settingIds:(undo.settingIds||[]).filter(id=>!removedById.has(id))}));
+}
+async function synchronizePrivate(snapshot,load,save,check=()=>{}){
+ const state=snapshot.features.browserSync;if(!state)throw Error('Choose a household first.');const outgoingPayload=outgoingPrivate(snapshot,state);
+ const privateSettingIds=new Set([...(state.base?.settings||[]).filter(isPrivateTimeSetting).map(row=>row.id),...(snapshot.features.questTimings||[]).map(row=>'tidy-timing:'+row.id),...(snapshot.features.taskDataArchives||[]).filter(row=>row.kind==='attempt').map(row=>'tidy-taskdata-archive:'+row.id)]);
+ const pendingUndos=(state.pendingUndos||[]).map(undo=>({...undo,settingIds:(undo.settingIds||[]).filter(id=>!privateSettingIds.has(id))}));
+ for(let attempt=0;attempt<3;attempt++){
+  const remote=await load(state.house);if(remote.account!==state.account||remote.house!==state.house)throw Error('Account or household changed. Saved work was preserved.');
+  const combined=merge(state.base,outgoingPayload,remote.payload,state.choices||{},state.initial,pendingUndos);if(combined.conflicts.length)return {conflicts:combined.conflicts};
+  const accepted=acceptPrivate(snapshot,combined.payload,state);await check();if(equal(combined.payload,remote.payload)||await save(remote,combined.payload,state.account))return {accepted,payload:combined.payload,conflicts:[]};
+ }
+ throw Error('Another device is updating this house. Changes remain saved in this browser; syncing did not complete.');
+}
+const api={assertSeasonalMerge,reconcile,synchronize:synchronizePrivate,equal,stable,validateRaw,importRaw:importRawPrivate,snapshot,project:projectPrivate,outgoing:outgoingPrivate,merge,accept:acceptPrivate,transition:transitionPrivate,collections};root.TidySharedModel=api;if(typeof module!=='undefined')module.exports=api;
 })(typeof window==='undefined'?globalThis:window);

@@ -5,22 +5,22 @@ const path = require('node:path');
 const source = fs.readFileSync(path.join(__dirname, '../js/app.js'), 'utf8');
 const css = fs.readFileSync(path.join(__dirname, '../css/task-data-completed-rows.css'), 'utf8');
 const html = fs.readFileSync(path.join(__dirname, '../index.html'), 'utf8');
-const start = source.indexOf('function dataCompletionRow(');
-const end = source.indexOf('\nfunction editDataCompletion(', start);
+const start = source.indexOf('function dataCompletionRowRebuild(');
+const end = source.indexOf('\nfunction taskDataTaskDetail(', start);
 const renderer = source.slice(start, end);
 
-test('each completion gets one compact row, not separate title/details/button blocks', () => {
+test('each completion gets one compact row with grouped record actions', () => {
  assert.ok(start >= 0 && end > start);
- assert.match(renderer, /data-completion data-completion-record/);
+ assert.match(renderer, /article class="data-completion data-completion-record"/);
  assert.match(renderer, /data-completion-line/);
  assert.match(renderer, /data-completion-meta/);
- assert.doesNotMatch(renderer, /Edit completion','data-edit-completion'/);
+ assert.match(renderer, /data-record-actions/);
+ assert.match(renderer, /button\('Edit','data-edit-completion'/);
 });
-test('spanner action is right-aligned, accessible, and uses the existing editor action', () => {
- assert.match(renderer, /🔧/u);
- assert.match(renderer, /'data-edit-completion'/);
+test('edit action is right-aligned, accessible, and uses the existing editor action', () => {
+ assert.match(renderer, /button\('Edit','data-edit-completion'/);
  assert.match(renderer, /aria-label="Edit completion:/);
- assert.match(css, /grid-template-columns:\s*minmax\(0, 1fr\) 44px/);
+ assert.match(css, /grid-template-columns:\s*minmax\(0, 1fr\) minmax\(44px, auto\)/);
  assert.match(css, /justify-self:\s*end/);
  assert.match(css, /min-height:\s*44px/);
 });

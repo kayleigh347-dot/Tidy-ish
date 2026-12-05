@@ -20,7 +20,7 @@ function fixture(initialBoard,{online=false}={}){
 }
 function syncState(board,base){return {account:'owner',house:'house',kind:'legacy',base,native:S.snapshot(board),initial:false,hidden:[],choices:{},conflicts:[],retired:[]};}
 
-test('a nested child Undo marker targets only the removed win and preserves a concurrently completed sibling',async()=>{
+test('a nested child Undo targets one shared win while timer detail stays local',async()=>{
  const original=M.board(),earlier=M.task({id:'nested-undo-earlier-task',title:'File the mail'}),task=M.task({id:'child-undo-parent',title:'Reset the room',children:[M.child({id:'child-undo-a',title:'Wipe the shelf'}),M.child({id:'child-undo-grandchild',parentId:'child-undo-a',title:'Dust the books'}),M.child({id:'child-undo-b',title:'Put the books back'})]});M.add(original,earlier);M.finish(original,earlier.id,true);const earlierWin=original.tasks[0]._completionIds[0];original.features.questTimings.push({id:'nested-undo-earlier-timing',taskId:earlier.id,owner:'owner',kind:'valid',durationMs:25000,at:'2026-11-27T09:10:00.000Z',completionWinIds:[earlierWin]});M.add(original,task);
  const base=S.project(original,{},'owner'),local=M.clone(original);local.features.browserSync=syncState(local,base);
  M.completeChild(local,task.id,'child-undo-grandchild',true);
@@ -29,7 +29,7 @@ test('a nested child Undo marker targets only the removed win and preserves a co
  const remote=S.project(remoteDevice,acknowledgedCandidate,'owner');
  const completed=M.clone(local),undone=M.clone(local);M.completeChild(undone,task.id,'child-undo-grandchild',false);S.transition(completed,undone);
  assert.deepEqual(undone.features.browserSync.pendingUndos[0].winIds,[targetWin]);
- assert.deepEqual(undone.features.browserSync.pendingUndos[0].settingIds,['tidy-timing:nested-undo-target-timing']);
+ assert.deepEqual(undone.features.browserSync.pendingUndos[0].settingIds,[]);
  const result=await S.synchronize(undone,async house=>({house,account:'owner',payload:remote}),async()=>true);
  assert.equal(result.conflicts.length,0);
  const rows=new Map(result.payload.tasks.map(row=>[row.id,row]));
@@ -38,7 +38,8 @@ test('a nested child Undo marker targets only the removed win and preserves a co
  assert.equal(rows.get('child-undo-grandchild').done,false,'the undone nested child is restored to incomplete');
  assert.equal(rows.get('child-undo-b').done,true,'the sibling completion remains intact');
  assert.deepEqual(result.payload.wins.map(row=>row.id),[earlierWin,siblingWin]);
- assert.deepEqual(S.importRaw(result.payload).features.questTimings.map(row=>row.id),['nested-undo-earlier-timing','nested-undo-sibling-timing']);
+ assert.deepEqual(result.payload.settings.filter(row=>row.id.startsWith('tidy-timing:')),[]);
+ assert.deepEqual(result.accepted.features.questTimings.map(row=>row.id),['nested-undo-earlier-timing','nested-undo-target-timing']);
 });
 
 test('parent Undo synchronizes its exact wins and preserves an earlier subtask completion and timing',async()=>{
@@ -51,7 +52,7 @@ test('parent Undo synchronizes its exact wins and preserves an earlier subtask c
  const marker=board.features.browserSync.pendingUndos[0];
  assert.deepEqual(marker.winIds,removedWins);
  assert.equal(marker.winIds.includes(keptWin),false,'the pre-existing subtask win is not marked for removal');
- assert.deepEqual(marker.settingIds,['tidy-timing:parent-undo-target-timing']);
+ assert.deepEqual(marker.settingIds,[]);
  assert.equal(board.features.wins.some(row=>row.id===keptWin),true,'the earlier completion remains in local history');
  assert.equal(board.tasks[0].children[0].done,true,'Undo restores the completed subtask state');
  assert.equal(board.tasks[0].children[1].done,false);
@@ -62,7 +63,8 @@ test('parent Undo synchronizes its exact wins and preserves an earlier subtask c
  assert.equal(rows.get('parent-undo-kept').done,true);
  assert.equal(rows.get('parent-undo-new').done,false);
  assert.deepEqual(result.payload.wins.map(row=>row.id),[keptWin]);
- assert.deepEqual(S.importRaw(result.payload).features.questTimings.map(row=>row.id),['parent-undo-earlier-timing']);
+ assert.deepEqual(result.payload.settings.filter(row=>row.id.startsWith('tidy-timing:')),[]);
+ assert.deepEqual(result.accepted.features.questTimings.map(row=>row.id),['parent-undo-earlier-timing','parent-undo-target-timing']);
 });
 
 test('ordinary reactivation keeps completion history and does not create an Undo marker',()=>{
@@ -125,7 +127,7 @@ test('household list, board read and board save errors identify their stage',asy
  assert.match(save.api.panel(),/Sync error: shared board save failed/);
 });
 
-test('stale Undo does not remove a remote re-completion win',async()=>{
+test('stale Undo keeps the remote re-completion and leaves each timer record local',async()=>{
  const original=M.board(),task=M.task({id:'sync-undo-task',title:'Clean the counter',children:[M.child({id:'sync-undo-child',title:'Wipe the counter'})]});M.add(original,task);
  const originalRaw=S.project(original,{},'owner');
  const timing=(b,id,durationMs)=>b.features.questTimings.push({id,taskId:task.id,owner:'owner',kind:'valid',durationMs,at:`2026-11-27T07:00:${id.endsWith('new')?'02':'01'}.000Z`,completionWinIds:b.tasks[0]._completionIds.slice()});
@@ -142,7 +144,8 @@ test('stale Undo does not remove a remote re-completion win',async()=>{
  assert.equal(undone.payload.wins.length,1);
  assert.equal(undone.payload.wins[0].id,second.payload.wins[0].id);
  assert.equal(undone.payload.wins[0].points,second.payload.wins[0].points);
- assert.deepEqual(S.importRaw(undone.payload).features.questTimings.map(x=>x.id),['timing-new']);
+ assert.deepEqual(undone.payload.settings.filter(row=>row.id.startsWith('tidy-timing:')),[]);
+ assert.deepEqual(second.accepted.features.questTimings.map(row=>row.id),['timing-new']);
  const mergedTask=undone.payload.tasks.find(t=>t.id===task.id),mergedChild=undone.payload.tasks.find(t=>t.id==='sync-undo-child');
  assert.equal(mergedTask.done,true);
  assert.equal(mergedTask.completionUndo.winId,second.payload.tasks.find(t=>t.id===task.id).completionUndo.winId);
@@ -205,7 +208,8 @@ test('stale Undo preserves a newer completion for a simple task',async()=>{
  assert.equal(merged.completionUndo.winId,recompleted.payload.tasks.find(row=>row.id===task.id).completionUndo.winId);
  assert.equal(staleUndo.payload.wins.length,1);
  assert.equal(staleUndo.payload.wins[0].id,recompleted.payload.wins[0].id);
- assert.deepEqual(S.importRaw(staleUndo.payload).features.questTimings.map(row=>row.id),['simple-new-timing']);
+ assert.deepEqual(staleUndo.payload.settings.filter(row=>row.id.startsWith('tidy-timing:')),[]);
+ assert.deepEqual(recompleted.accepted.features.questTimings.map(row=>row.id),['simple-new-timing']);
 });
 
 test('lost save acknowledgement keeps newer local edits, unrelated household additions and one completion',async()=>{
@@ -226,7 +230,8 @@ test('lost save acknowledgement keeps newer local edits, unrelated household add
  assert.equal(retry.payload.tasks.find(row=>row.id===task.id).notes,'Fold towels before lunch');
  assert.equal(retry.payload.tasks.some(row=>row.id==='lost-ack-remote-addition'),true);
  assert.deepEqual(retry.payload.wins.filter(row=>row.taskId===task.id).map(row=>row.id),[completionId]);
- assert.deepEqual(S.importRaw(retry.payload).features.questTimings.map(row=>row.id),['lost-ack-edit-timing']);
+ assert.deepEqual(retry.payload.settings.filter(row=>row.id.startsWith('tidy-timing:')),[]);
+ assert.deepEqual(retry.accepted.features.questTimings.map(row=>row.id),['lost-ack-edit-timing']);
  assert.equal(saves,2,'one accepted save and one retry save');
 });
 
@@ -256,9 +261,9 @@ test('lost acknowledgement Undo removes only its own win when a newer remote com
  const save=async(_record,payload)=>{remote=M.clone(payload);revision++;if(loseResponse){loseResponse=false;throw new TypeError('Failed to fetch after server commit');}return true;};
  await assert.rejects(S.synchronize(local,load,save),/Failed to fetch after server commit/);
  const completed=M.clone(local),undone=M.clone(local);M.finish(undone,task.id,false);S.transition(completed,undone);
- const newerDevice=S.importRaw(M.clone(remote)),oldWin=M.clone(remote.wins.find(row=>originalWinIds.includes(row.id))),oldTiming=M.clone(newerDevice.features.questTimings[0]);
+ const newerDevice=S.importRaw(M.clone(remote),'owner'),oldWin=M.clone(remote.wins.find(row=>originalWinIds.includes(row.id)));
  M.finish(newerDevice,task.id,false);M.finish(newerDevice,task.id,true);
- newerDevice.features.wins.push(oldWin);newerDevice.features.questTimings.push(oldTiming);
+ newerDevice.features.wins.push(oldWin);
  const newerWinId=newerDevice.tasks.find(row=>row.id===task.id)._completionIds[0];
  newerDevice.features.questTimings.push({id:'lost-ack-new-timing',taskId:task.id,owner:'owner',kind:'valid',durationMs:55000,at:'2026-11-27T09:03:00.000Z',completionWinIds:[newerWinId]});
  remote=S.project(newerDevice,remote,'owner');revision++;
@@ -266,7 +271,8 @@ test('lost acknowledgement Undo removes only its own win when a newer remote com
  assert.equal(retry.payload.tasks.find(row=>row.id===task.id).done,true);
  assert.equal(retry.payload.tasks.find(row=>row.id===task.id).completionUndo.winId,newerWinId);
  assert.deepEqual(retry.payload.wins.filter(row=>row.taskId===task.id).map(row=>row.id),[newerWinId]);
- assert.deepEqual(S.importRaw(retry.payload).features.questTimings.map(row=>row.id),['lost-ack-new-timing']);
+ assert.deepEqual(retry.payload.settings.filter(row=>row.id.startsWith('tidy-timing:')),[]);
+ assert.deepEqual(retry.accepted.features.questTimings.map(row=>row.id),['lost-ack-old-timing']);
 });
 
 test('remote-row deletion safeguard still stops an unconfirmed disappearance',()=>{

@@ -1,0 +1,10 @@
+# Task Data visual rebuild plan
+
+1. Inspect the published Task Data state, route state, existing completion correction/Undo actions, and asset cache references. Keep the worktree based on `origin/main` and scoped to Task Data.
+2. Add a pure query/aggregation API in `js/task-data.js` for effective UK completion dates, room/member/task filters, date buckets, room mix, recorded member counts, matching supporting records, and stable task-time credits from timing IDs plus unlinked saved-time rows. Preserve existing helper contracts used elsewhere.
+3. Replace Task Data’s crowded navigation and summary-first layout with Overview, History, and Task Times destinations. Use accessible inline SVG/canvas-free charts with tap targets; reuse existing completion mutation handlers.
+4. Add responsive styles in a Task Data scoped stylesheet and update cache references in `index.html`.
+5. Enforce personal timing rows at the `sharing-model.js` serialize/import/accept boundaries and task-history export. Stop serializing new private attempts and attempt archives; preserve every existing shared legacy row unchanged, including pending Undo. Do not retire rows until durable owner recovery and stale-client re-upload protection are verified. Keep completion duration counted once, never combine parent timer minutes with linked attempts, and keep cleaning-clock data separate.
+6. Add event-specific Undo for a completion, keeping its task state and all unrelated history safe. Group older one-offs visually only, preserving all underlying task, completion, timer, date, point, and ID records.
+7. Run only focused existing Task Data and sharing checks plus the smallest relevant syntax/layout smoke check. Do not run the full suite unless a focused failure shows cross-cutting risk. Do not change an assertion merely to make a failure disappear.
+8. Review the final diff against the documented scope, update Lyra with findings and focused-check results, then publish from the clean feature branch to the existing GitHub Pages source only after confirming current remote `main` still matches the worktree base.
