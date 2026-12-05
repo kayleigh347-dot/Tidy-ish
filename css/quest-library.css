@@ -48,3 +48,26 @@
 .seasonal-row{min-width:0}
 .seasonal-row .management-copy{overflow-wrap:anywhere}
 .seasonal-row .management-actions button{min-height:44px}
+
+/* Room-specific saved tasks: compact text accents, not full task cards. */
+.room-saved-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px}
+.room-saved-tabs>button{min-width:0;padding-inline:5px 10px;white-space:normal;overflow-wrap:anywhere}
+.room-saved-view{min-width:0;max-width:100%;margin:8px 0 16px}
+.room-saved-view h2{font-size:1.05rem;margin:8px 0;color:var(--gold)}
+.room-saved-view h3{font-size:.95rem;color:#e5d9ee;margin:10px 0 2px}
+.room-saved-view .small{margin:4px 0;line-height:1.35}
+.room-saved-sort{display:flex;flex-wrap:wrap;gap:5px}
+.room-saved-sort button{min-height:44px;padding:5px 10px}
+.room-saved-sort button.active{background:var(--eucalyptus);color:#fff;box-shadow:inset 0 -3px var(--gold)}
+.room-saved-row{display:flex;align-items:center;gap:4px;min-width:0}
+.room-saved-row .room-saved-title{flex:0 1 auto;min-width:0;max-width:calc(100% - 48px);min-height:44px;text-align:left;background:transparent;border:0;padding:4px 0;color:#f7f4fc;white-space:normal;overflow-wrap:anywhere}
+.room-saved-title>span{padding:3px 6px;border-radius:6px;background:var(--saved-row-colour);box-decoration-break:clone;-webkit-box-decoration-break:clone;line-height:1.65}
+.room-saved-row .room-saved-edit{flex:0 0 44px;width:44px;min-height:44px;padding:3px;border-radius:9px}
+.room-saved-colour-0{--saved-row-colour:#493059}
+.room-saved-colour-1{--saved-row-colour:#234f57}
+.room-saved-colour-2{--saved-row-colour:#303b6c}
+.room-saved-colour-3{--saved-row-colour:#65334f}
+.room-saved-colour-4{--saved-row-colour:#2e5946}
+.room-saved-colour-5{--saved-row-colour:#51406d}
+.room-saved-colour-6{--saved-row-colour:#67412c}
+.room-saved-colour-7{--saved-row-colour:#294a66}

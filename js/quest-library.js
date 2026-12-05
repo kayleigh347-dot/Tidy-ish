@@ -209,6 +209,28 @@ function libraryRows(board,options={}){
  const saved=(board.features?.templates||[]).map(t=>decorate(t,'template')).filter(t=>matchesLibrary(t,opts)).sort(sort);
  return {custom,saved};
 }
+// Room Quick Add: rank only attributable whole-task events, never matching titles or counting leaves as task completions.
+function roomSavedRows(board,room,sort='name'){
+ const saved=libraryRows(board,{room}).saved.filter(t=>!t.hidden&&t.room===room);
+ const counts=new Map(saved.map(t=>[t.id,0])),claims=new Map(),seen=new Set();
+ const claim=(taskId,templateId)=>{
+  if(typeof taskId!=='string'||!taskId||typeof templateId!=='string'||!templateId)return;
+  if(!claims.has(taskId))claims.set(taskId,new Set());
+  claims.get(taskId).add(templateId);
+ };
+ for(const t of board.features?.templates||[])claim(t.sourceTaskId,t.id);
+ for(const t of board.tasks||[])claim(t.id,t.templateId);
+ for(const win of board.features?.wins||[]){
+  if(!win||!win.id||seen.has(win.id)||win.room!==room||!win.taskId||win.rootId!==win.taskId||win.aggregate||win._laundry||win._kind&&!['task','side'].includes(win._kind))continue;
+  seen.add(win.id);
+  const linked=new Set(claims.get(win.taskId)||[]);
+  if(win.templateId)linked.add(win.templateId);
+  if(linked.size!==1)continue;
+  const id=linked.values().next().value;
+  if(counts.has(id))counts.set(id,counts.get(id)+1);
+ }
+ return saved.map(t=>({...t,recordedCompletions:counts.get(t.id)})).sort((a,b)=>(sort==='frequency'?b.recordedCompletions-a.recordedCompletions:0)||a.title.localeCompare(b.title,'en-GB')||a.id.localeCompare(b.id));
+}
 function hideCustom(board,id,now=Date.now()){
  if(!libraryRows(board,{now}).custom.some(t=>t.id===id))throw Error('This custom library entry is no longer available.');
  board.features.hiddenCustomLibraryIds=[...new Set([...(board.features.hiddenCustomLibraryIds||[]),id])];
@@ -255,5 +277,5 @@ function activateSaved(board,id,selectedRooms,doing,M){
   else {const duplicate=findDuplicateTask(board,t.title,room,!!t.side);if(duplicate)throw Error('A task with this title already exists in this room. Choose or edit that task instead.');M.add(board,M.templateCopy(t,room,doing));}
  }
 }
-return Object.freeze({catalogue,availableTags,suggestion,addSuggestion,kindAllowed,scoring,matchSavedTask,autocompleteSavedTasks,isDoLaterTask,selectDoLaterTask,draftFromSavedTask,findDuplicateTask,hasActiveDuplicate,isCustomTask,linkedTemplate,libraryRows,hideCustom,saveCustom,saveFromTask,removeSaved,activateSaved,SUGGESTIONS});
+return Object.freeze({catalogue,availableTags,suggestion,addSuggestion,kindAllowed,scoring,matchSavedTask,autocompleteSavedTasks,isDoLaterTask,selectDoLaterTask,draftFromSavedTask,findDuplicateTask,hasActiveDuplicate,isCustomTask,linkedTemplate,libraryRows,roomSavedRows,hideCustom,saveCustom,saveFromTask,removeSaved,activateSaved,SUGGESTIONS});
 });
