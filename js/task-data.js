@@ -12,13 +12,31 @@
     ? globalThis.TidyQuestTime : (typeof module === 'object' && module.exports ? require('./quest-time-core.js') : null);
   const learnedMs = row => timing()?.learningDuration(row) ?? null;
   const isLearned = row => timing()?.valid(row) === true;
-  const dateKey = date => [date.getFullYear(), String(date.getMonth()+1).padStart(2,'0'), String(date.getDate()).padStart(2,'0')].join('-');
   function validDay(day){
     if(typeof day!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(day))return false;
     const parsed=new Date(day+'T12:00:00.000Z');
     return Number.isFinite(parsed.getTime())&&parsed.toISOString().slice(0,10)===day;
   }
   const ukDay=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',year:'numeric',month:'2-digit',day:'2-digit'});
+  function eventDay(value){
+    if(validDay(value))return value;
+    const at=Date.parse(value||'');if(!Number.isFinite(at))return '';
+    const parts=Object.fromEntries(ukDay.formatToParts(new Date(at)).map(part=>[part.type,part.value]));
+    return `${parts.year}-${parts.month}-${parts.day}`;
+  }
+  function todayDay(value=Date.now()){
+    const at=value instanceof Date?value.getTime():typeof value==='number'?value:Date.parse(value);
+    return Number.isFinite(at)?eventDay(new Date(at).toISOString()):'';
+  }
+  function plusDay(day,amount){
+    if(!validDay(day)||!Number.isInteger(Number(amount)))throw Error('Choose a valid Task Data date.');
+    const date=new Date(`${day}T12:00:00.000Z`);date.setUTCDate(date.getUTCDate()+Number(amount));return date.toISOString().slice(0,10);
+  }
+  function plusMonths(day,amount){
+    if(!validDay(day)||!Number.isInteger(Number(amount)))throw Error('Choose a valid Task Data date.');
+    const date=new Date(`${day}T12:00:00.000Z`),dayOfMonth=date.getUTCDate();date.setUTCDate(1);date.setUTCMonth(date.getUTCMonth()+Number(amount));
+    const last=new Date(Date.UTC(date.getUTCFullYear(),date.getUTCMonth()+1,0,12)).getUTCDate();date.setUTCDate(Math.min(dayOfMonth,last));return date.toISOString().slice(0,10);
+  }
   function completionDay(win){
     if(validDay(win?._dailyLogCorrectedDate))return win._dailyLogCorrectedDate;
     const at=Date.parse(win?.at||'');
@@ -27,11 +45,65 @@
     return parts.year+'-'+parts.month+'-'+parts.day;
   }
   function descendants(root,start){const found=new Set([start]);for(let i=0;i<(root?.children||[]).length;i++)for(const c of root.children)if(found.has(c.parentId))found.add(c.id);return found;}
-  function periodOf(value){const at=Date.parse(value||'');if(!Number.isFinite(at))return 'Undated';const d=new Date(at);return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;}
+  function taskFamily(board,id){
+    if(!id||id==='all')return null;
+    const root=(board?.tasks||[]).find(task=>task.id===id||task.children?.some(child=>child.id===id));
+    if(!root)return new Set([id]);
+    return descendants(root,id);
+  }
+  function creditedPerson(win){return String(win?.person||'').trim()||String(win?._actor||'').trim()||'Unattributed';}
+  function selectCompletionRows(board,{fromDay='',toDayExclusive='',roomId='all',memberId='all',taskId='all',includeUndated=false}={}){
+    if(fromDay&&!validDay(fromDay)||toDayExclusive&&!validDay(toDayExclusive))throw Error('Choose a valid Task Data date range.');
+    const family=taskFamily(board,taskId);
+    return (board?.features?.wins||[]).filter(win=>{
+      if(!win||typeof win!=='object')return false;
+      if(roomId!=='all'&&(win.room||'general')!==roomId)return false;
+      if(memberId!=='all'&&creditedPerson(win)!==memberId)return false;
+      if(family&&!family.has(win.taskId)&&!(family.size&&family.has(win.rootId)))return false;
+      const day=completionDay(win);
+      if(!day)return includeUndated&&!fromDay&&!toDayExclusive;
+      return (!fromDay||day>=fromDay)&&(!toDayExclusive||day<toDayExclusive);
+    }).slice().sort((a,b)=>completionDay(b).localeCompare(completionDay(a))||(Date.parse(b.at||'')||0)-(Date.parse(a.at||'')||0));
+  }
+  function ownerAccount(owner){const key=String(owner||''),split=key.indexOf('|member:');return split<0?key:key.slice(0,split);}
+  function sameOwner(recordOwner,owner){
+    if(!recordOwner||!owner)return false;
+    const account=ownerAccount(owner);
+    return account==='local'?recordOwner===owner:ownerAccount(recordOwner)===account;
+  }
+  function isOwnerWin(win,owner){
+    if(!owner)return false;
+    const account=ownerAccount(owner);if(account!=='local')return win?._actor===account;
+    const key=String(owner),member=key.includes('|member:')?key.slice(key.indexOf('|member:')+8):'';
+    return !!member&&String(win?.person||'').trim()===member;
+  }
+  function selectTimeCredits(board,{fromDay='',toDayExclusive='',roomId='all',taskId='all',owner='',includeUndated=true}={}){
+    if(fromDay&&!validDay(fromDay)||toDayExclusive&&!validDay(toDayExclusive))throw Error('Choose a valid Task Data date range.');
+    if(!owner)return [];
+    const family=taskFamily(board,taskId),wins=board?.features?.wins||[],timings=board?.features?.questTimings||[],linkedWins=new Set();
+    for(const row of timings)if(sameOwner(row?.owner,owner))for(const id of Array.isArray(row?.completionWinIds)?row.completionWinIds:[])linkedWins.add(id);
+    const inRange=day=>day?(!fromDay||day>=fromDay)&&(!toDayExclusive||day<toDayExclusive):includeUndated&&!fromDay&&!toDayExclusive;
+    const inTask=id=>!family||family.has(id);
+    const inRoom=(record,linked)=>roomId==='all'||(record.room||linked?.room||'general')===roomId;
+    const credits=[];
+    for(const row of timings){
+      const duration=Number(row?.durationMs);if(!row?.id||!Number.isFinite(duration)||duration<=0||row.kind==='no-time'||!sameOwner(row.owner,owner)||!inTask(row.taskId))continue;
+      const day=eventDay(row.at),linked=wins.find(win=>(row.completionWinIds||[]).includes(win.id));
+      if(!inRange(day)||!inRoom(row,linked))continue;
+      credits.push({id:`timing:${row.id}`,source:'attempt',taskId:row.taskId,day,durationMs:duration,minutes:duration/60000,measured:true,owner:row.owner||'',kind:row.kind||'valid',record:row});
+    }
+    for(const win of wins){
+      const duration=Number(win?.minutes)*60000;if(!win?.id||linkedWins.has(win.id)||!Number.isFinite(duration)||duration<=0||!inTask(win.taskId)||!isOwnerWin(win,owner))continue;
+      const day=completionDay(win);if(!inRange(day)||!inRoom(win,null))continue;
+      credits.push({id:`completion:${win.id}`,source:'completion',taskId:win.taskId,day,durationMs:duration,minutes:duration/60000,measured:win.measured===true,owner:owner||'',kind:win.measured?'measured':'recorded',record:win});
+    }
+    return credits.sort((a,b)=>String(b.day).localeCompare(String(a.day))||a.id.localeCompare(b.id));
+  }
+  function periodOf(value,type='completion'){const day=type==='attempt'?eventDay(value?.at):completionDay(value);return day?day.slice(0,7):'Undated';}
   function ensurePeriod(map,period){if(!map.has(period))map.set(period,{period,count:0,points:0,validCount:0,excludedCount:0,notedCount:0,kinds:{}});return map.get(period);}
   function summarizePeriods(rows,archives,type){
     const groups=new Map();
-    for(const row of rows){const g=ensurePeriod(groups,periodOf(row.at));g.count++;if(type==='completion')g.points+=Number.isFinite(Number(row.points))?Number(row.points):1;else{g.kinds[row.kind]=(g.kinds[row.kind]||0)+1;if(isLearned(row))g.validCount++;if(row.excludedFromLearning)g.excludedCount++;if(row.note)g.notedCount++;}}
+    for(const row of rows){const g=ensurePeriod(groups,periodOf(row,type));g.count++;if(type==='completion')g.points+=Number.isFinite(Number(row.points))?Number(row.points):1;else{g.kinds[row.kind]=(g.kinds[row.kind]||0)+1;if(isLearned(row))g.validCount++;if(row.excludedFromLearning)g.excludedCount++;if(row.note)g.notedCount++;}}
     for(const row of archives){const period=row.period||'Undated',g=ensurePeriod(groups,period),count=Math.max(0,Number(row.count)||0);g.count+=count;if(type==='completion')g.points+=Number(row.points)||0;else{const kind=row.attemptKind||'unknown';g.kinds[kind]=(g.kinds[kind]||0)+count;g.validCount+=Number(row.validCount??(kind==='valid'&&!row.excludedFromLearning?count:0))||0;if(row.excludedFromLearning)g.excludedCount+=count;g.notedCount+=Number(row.noteCount)||0;}}
     return [...groups.values()].sort((a,b)=>b.period.localeCompare(a.period));
   }
@@ -40,38 +112,28 @@
     const roomId = typeof opts.roomId === 'string' ? opts.roomId : 'all';
     const now = opts.now instanceof Date ? new Date(opts.now.getTime()) : new Date(opts.now === undefined ? Date.now() : opts.now);
     if (!Number.isFinite(now.getTime())) throw Error('Invalid Task Data reference date.');
-    const days = period === 'all' ? null : Number(period);
-    const cutoff = days === null ? null : new Date(now.getFullYear(), now.getMonth(), now.getDate() - days + 1);
-    const all = Array.isArray(board?.features?.wins) ? board.features.wins : [];
-    const filtered=[];let undated=0;
-    for (const w of all) {
-      if (!w || typeof w !== 'object') continue;
-      const winRoom = w.room || 'general';if (roomId !== 'all' && winRoom !== roomId) continue;
-      const timestamp = typeof w.at === 'string' && w.at.trim() ? Date.parse(w.at) : NaN;
-      if (!Number.isFinite(timestamp)) {if (cutoff === null) {filtered.push(w);undated++;}continue;}
-      if (cutoff !== null && (timestamp < cutoff.getTime() || timestamp > now.getTime())) continue;
-      filtered.push(w);
-    }
+    const today=todayDay(now),days=period==='all'?null:Number(period),fromDay=days===null?'':plusDay(today,-days+1),toDayExclusive=plusDay(today,1);
+    const filtered=selectCompletionRows(board,{fromDay,toDayExclusive:period==='all'?'':toDayExclusive,roomId,includeUndated:period==='all'});
+    const undated=period==='all'?filtered.filter(win=>!completionDay(win)).length:0;
     const archives=(Array.isArray(board?.features?.taskDataArchives)?board.features.taskDataArchives:[]).filter(x=>x?.kind==='completion'&&(roomId==='all'||(x.room||'general')===roomId));
-    const byRoom=new Map();let points=0,minutes=0;
-    for (const w of filtered) {const id=w.room||'general',row=byRoom.get(id)||{id,count:0};row.count++;byRoom.set(id,row);const p=Number(w.points),m=Number(w.minutes);if(Number.isFinite(p)&&p>0)points+=p;if(Number.isFinite(m)&&m>0)minutes+=m;}
-    if(period==='all')for(const a of archives){const id=a.room||'general',row=byRoom.get(id)||{id,count:0};row.count+=Number(a.count)||0;byRoom.set(id,row);points+=Number(a.points)||0;minutes+=Number(a.minutes)||0;}
+    const byRoom=new Map();let points=0;
+    for (const w of filtered) {const id=w.room||'general',row=byRoom.get(id)||{id,count:0};row.count++;byRoom.set(id,row);const p=Number(w.points);if(Number.isFinite(p)&&p>0)points+=p;}
+    if(period==='all')for(const a of archives){const id=a.room||'general',row=byRoom.get(id)||{id,count:0};row.count+=Number(a.count)||0;byRoom.set(id,row);points+=Number(a.points)||0;}
+    const minutes=opts.owner?selectTimeCredits(board,{fromDay,toDayExclusive:period==='all'?'':toDayExclusive,roomId,owner:opts.owner}).reduce((total,row)=>total+row.minutes,0):null;
     const entries=[...byRoom.values()].sort((a,b)=>b.count-a.count||a.id.localeCompare(b.id));
     const sorted=filtered.slice().sort((a,b)=>(Date.parse(b.at||'')||0)-(Date.parse(a.at||'')||0));
-    const lastSeven=Array.from({length:7},(_,i)=>{const day=new Date(now.getFullYear(),now.getMonth(),now.getDate()-(6-i));return {day:dateKey(day),count:0};});
-    const daily=new Map(lastSeven.map(row=>[row.day,row]));for(const w of filtered){const at=typeof w.at==='string'?new Date(w.at):new Date(NaN);if(!Number.isFinite(at.getTime())||at.getTime()>now.getTime())continue;const record=daily.get(dateKey(at));if(record)record.count++;}
+    const lastSeven=Array.from({length:7},(_,i)=>({day:plusDay(today,i-6),count:0}));
+    const daily=new Map(lastSeven.map(row=>[row.day,row]));for(const w of filtered){const day=completionDay(w),record=daily.get(day);if(record)record.count++;}
     let legacyArchive=0;for(const x of (Array.isArray(board?.features?.completionSummaries)?board.features.completionSummaries:[])){const count=Number(x?.count);if(Number.isFinite(count)&&count>0)legacyArchive+=count;}
     const archivedCount=archives.reduce((n,x)=>n+(Number(x.count)||0),0);
     return {period,roomId,count:filtered.length+(period==='all'?archivedCount:0),points,minutes,entries,wins:sorted,trend:lastSeven,undated,archiveCount:legacyArchive,archivedCount};
   }
-  function summarizeDay(board,{day,roomId='all'}={}){
+  function summarizeDay(board,{day,roomId='all',owner=''}={}){
     if(!validDay(day))throw Error('Choose a valid Task Data date.');
-    const wins=(board?.features?.wins||[]).filter(w=>w&&
-      (roomId==='all'||(w.room||'general')===roomId)&&completionDay(w)===day)
-      .sort((a,b)=>(Date.parse(b.at||'')||0)-(Date.parse(a.at||'')||0));
+    const wins=selectCompletionRows(board,{fromDay:day,toDayExclusive:plusDay(day,1),roomId});
     return {day,roomId,wins,count:wins.length,
       points:wins.reduce((n,w)=>n+Math.max(0,Number(w.points)||0),0),
-      minutes:wins.reduce((n,w)=>n+Math.max(0,Number(w.minutes)||0),0)};
+      minutes:owner?selectTimeCredits(board,{fromDay:day,toDayExclusive:plusDay(day,1),roomId,owner}).reduce((n,row)=>n+row.minutes,0):null};
   }
   function editCompletion(board,id,{title,person,date}={},core){
     const wins=board?.features?.wins,win=Array.isArray(wins)?wins.find(w=>w?.id===id):null;
@@ -96,12 +158,13 @@
     const family=isChild?descendants(task,id):new Set(task?[task.id,...task.children.map(c=>c.id)]:[id]);
     const wins=(board.features?.wins||[]).filter(w=>family.has(w.taskId)||(!isChild&&w.rootId===rootId)).sort((a,b)=>(Date.parse(b.at||'')||0)-(Date.parse(a.at||'')||0));
     // Each timer estimate belongs to the exact Task ID, never a sibling subtask.
-    const attempts=(board.features?.questTimings||[]).filter(r=>r.taskId===id).sort((a,b)=>(Date.parse(b.at||'')||0)-(Date.parse(a.at||'')||0));
-    const archives=(board.features?.taskDataArchives||[]).filter(a=>family.has(a.taskId)||(!isChild&&a.rootId===rootId));
-    const completionArchives=archives.filter(a=>a.kind==='completion');
-    const attemptArchives=archives.filter(a=>a.kind==='attempt'&&a.taskId===id);
+    const attempts=(board.features?.questTimings||[]).filter(r=>r.taskId===id&&sameOwner(r.owner,owner)).sort((a,b)=>(Date.parse(b.at||'')||0)-(Date.parse(a.at||'')||0));
+    const allArchives=(board.features?.taskDataArchives||[]).filter(a=>family.has(a.taskId)||(!isChild&&a.rootId===rootId));
+    const completionArchives=allArchives.filter(a=>a.kind==='completion');
+    const attemptArchives=allArchives.filter(a=>a.kind==='attempt'&&a.taskId===id&&sameOwner(a.owner,owner));
+    const archives=[...completionArchives,...attemptArchives];
     const valid=attempts.filter(isLearned);
-    const mine=owner?valid.filter(r=>r.owner===owner):valid;
+    const mine=valid;
     const fastest=mine.length?Math.min(...mine.map(learnedMs)):null;
     const fastestRow=mine.find(r=>learnedMs(r)===fastest);
     const slowest=mine.length?Math.max(...mine.map(learnedMs)):null;
@@ -117,7 +180,7 @@
     const archiveAttemptCount=attemptArchives.reduce((n,a)=>n+(Number(a.count)||0),0);
     const archivedValid=attemptArchives.reduce((n,a)=>n+(Number(a.validCount??(a.attemptKind==='valid'&&!a.excludedFromLearning?a.count:0))||0),0);
     const lastDone=wins[0]?.at||null;
-    return {taskId:id,title:(isChild?task.children.find(c=>c.id===id)?.title:task?.title)||wins[0]?.title||'Unknown task',count:wins.length+archiveCompletionCount,points:wins.reduce((n,w)=>n+(Number(w.points)||0),0)+completionArchives.reduce((n,a)=>n+(Number(a.points)||0),0),lastDone,wins,attempts,visibleAttempts,olderWinPeriods,olderAttemptPeriods,archives,validCount:valid.length+archivedValid,attemptCount:attempts.length+archiveAttemptCount,fastestMs:fastest,slowestMs:slowest,averageMs:weight?Math.round(weighted/weight):null};
+    return {taskId:id,title:(isChild?task.children.find(c=>c.id===id)?.title:task?.title)||wins[0]?.title||attempts[0]?.taskTitle||'Unknown task',count:wins.length+archiveCompletionCount,points:wins.reduce((n,w)=>n+(Number(w.points)||0),0)+completionArchives.reduce((n,a)=>n+(Number(a.points)||0),0),lastDone,wins,attempts,visibleAttempts,olderWinPeriods,olderAttemptPeriods,archives,validCount:valid.length+archivedValid,attemptCount:attempts.length+archiveAttemptCount,fastestMs:fastest,slowestMs:slowest,averageMs:weight?Math.round(weighted/weight):null};
   }
   function attemptTitle(board,record){
     const saved=String(record?.taskTitle||record?.title||'').trim();if(saved)return saved;
@@ -163,5 +226,5 @@
     board.features.wins=board.features.wins.filter(w=>!removedWinSet.has(w));board.features.questTimings=board.features.questTimings.filter(r=>!removedAttemptSet.has(r));
     return {winsRemoved:removedWins.length,attemptsRemoved:removedAttempts.length,pointsPreserved:removedWins.reduce((n,w)=>n+(Number.isFinite(Number(w.points))?Number(w.points):1),0)};
   }
-  return Object.freeze({summarize,summarizeDay,validDay,completionDay,editCompletion,perQuest,attemptTitle,planArchive,applyArchive});
+  return Object.freeze({summarize,summarizeDay,validDay,completionDay,eventDay,todayDay,plusDay,plusMonths,selectCompletionRows,selectTimeCredits,creditedPerson,ownerAccount,sameOwner,editCompletion,perQuest,attemptTitle,planArchive,applyArchive});
 });

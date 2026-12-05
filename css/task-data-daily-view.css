@@ -1,4 +1,4 @@
-/* Task Data daily landing/navigation only. No completed-row or history styling changes. */
+/* Task Data visual rebuild and narrow-screen layouts. */
 .task-data-daily-view .task-data-daily-heading { margin: 0 0 12px; }
 .task-data-daily-view .task-data-daily-heading h2 { margin: 0 0 4px; }
 .task-data-daily-view .task-data-daily-heading p { margin: 0; }
@@ -8,6 +8,65 @@
   align-items: end;
   gap: 8px;
   margin: 0 0 10px;
+}
+.task-data-rebuild { box-sizing: border-box; width: 100%; max-width: 100%; min-width: 0; }
+.task-data-rebuild .tabs { display: flex; flex-wrap: wrap; gap: 6px; max-width: 100%; }
+.task-data-rebuild .tabs button,
+.task-data-rebuild button,
+.data-chart-legend button,
+.data-member-bar-row { min-height: 44px; }
+.data-page-heading h2, .data-task-heading h2 { margin: 2px 0 8px; }
+.data-page-heading p, .data-task-heading p { margin: 0; }
+.data-filter-details { min-width: 0; margin: 8px 0; border: 1px solid color-mix(in srgb, currentColor 16%, transparent); border-radius: 10px; background: color-mix(in srgb, var(--panel, #edf2ef) 72%, transparent); }
+.data-filter-details > summary { display: flex; align-items: center; min-height: 44px; padding: 0 12px; font-weight: 600; cursor: pointer; }
+.data-filter-details[open] > summary { border-bottom: 1px solid color-mix(in srgb, currentColor 14%, transparent); }
+.data-filter-details > .data-filter-grid { margin: 0; padding: 10px; }
+.data-filter-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; min-width: 0; margin: 10px 0; }
+.data-filter-grid .field { min-width: 0; margin: 0; }
+.data-filter-grid input, .data-filter-grid select, .task-data-rebuild input[type="search"] { box-sizing: border-box; width: 100%; min-width: 0; min-height: 44px; font-size: 1rem; }
+.data-chart-heading h3 { margin: 0 0 4px; }
+.data-chart-heading p { margin: 0 0 10px; }
+.data-visual-card { min-width: 0; overflow: hidden; }
+.data-chart-scroll { display: flex; align-items: end; gap: 6px; max-width: 100%; min-height: 150px; padding: 8px 2px 10px; overflow-x: auto; overscroll-behavior-x: contain; }
+.data-chart-point { display: grid; flex: 0 0 58px; grid-template-rows: 88px auto auto; align-items: end; justify-items: center; gap: 4px; min-width: 0; min-height: 132px; padding: 5px 3px; border: 0; background: transparent; color: inherit; }
+.data-chart-point > span:last-child { max-width: 58px; overflow: hidden; font-size: .75rem; text-overflow: ellipsis; white-space: nowrap; }
+.data-chart-bar-track { display: flex; align-items: end; justify-content: center; width: 24px; height: 86px; border-radius: 8px; background: color-mix(in srgb, var(--panel, #edf2ef) 80%, transparent); }
+.data-chart-bar-fill { display: block; width: 24px; min-height: 2px; border-radius: 8px; background: #408469; }
+.data-donut-layout { display: grid; grid-template-columns: minmax(110px, 160px) minmax(0, 1fr); align-items: center; gap: 12px; }
+.data-donut { display: block; width: min(100%, 160px); height: auto; margin: auto; }
+.data-donut text { fill: currentColor; font-size: 10px; }
+.data-donut-segment { pointer-events: none; }
+.data-donut-slice { cursor: pointer; pointer-events: stroke; }
+.data-donut-slice:focus-visible { filter: drop-shadow(0 0 3px currentColor); }
+.data-chart-legend { display: grid; gap: 2px; min-width: 0; }
+.data-chart-legend button { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; align-items: center; gap: 8px; width: 100%; text-align: left; }
+.data-legend-dot { width: 12px; height: 12px; border-radius: 50%; background: var(--legend); }
+.data-member-chart { display: grid; gap: 8px; min-width: 0; }
+.data-member-bar-row { display: grid; grid-template-columns: minmax(72px, 1fr) minmax(80px, 3fr) auto; align-items: center; gap: 8px; width: 100%; text-align: left; }
+.data-member-bar-row > span:first-child { overflow: hidden; text-overflow: ellipsis; }
+.data-member-track { display: block; height: 14px; overflow: hidden; border-radius: 10px; background: #e8eeeb; }
+.data-member-track > span { display: block; height: 100%; border-radius: inherit; background: #408469; }
+.data-selection-note { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.data-record-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.data-task-family { display: grid; gap: 6px; margin: 4px 0 12px; }
+.data-task-children { display: grid; gap: 6px; margin-inline-start: clamp(10px, 4vw, 28px); padding-inline-start: 10px; border-inline-start: 2px solid #d9e4de; }
+.data-task-time-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; padding: 10px; border-radius: 12px; background: color-mix(in srgb, var(--panel, #edf2ef) 72%, transparent); }
+.data-task-time-row > div { display: grid; gap: 3px; min-width: 0; }
+.data-task-time-row > div > span { font-size: .86rem; overflow-wrap: anywhere; }
+.data-time-chart { display: flex; align-items: end; gap: 8px; max-width: 100%; min-height: 145px; padding: 8px 2px; overflow-x: auto; overscroll-behavior-x: contain; }
+.data-time-chart > div { display: grid; flex: 0 0 60px; grid-template-rows: auto 80px auto; justify-items: center; gap: 4px; min-height: 132px; font-size: .72rem; }
+.data-time-chart i { align-self: end; width: 22px; min-height: 3px; border-radius: 8px 8px 3px 3px; background: #408469; }
+.data-time-chart small { white-space: nowrap; }
+.data-older-oneoffs > summary { min-height: 44px; align-content: center; cursor: pointer; }
+@media (max-width: 600px) {
+  .data-filter-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .data-task-time-row { align-items: stretch; flex-direction: column; }
+}
+@media (max-width: 380px) {
+  .data-filter-grid { grid-template-columns: minmax(0, 1fr); }
+  .data-donut-layout { grid-template-columns: minmax(0, 1fr); }
+  .data-donut { max-width: 140px; }
+  .data-member-bar-row { grid-template-columns: minmax(58px, 1fr) minmax(65px, 2fr) auto; gap: 5px; padding-inline: 2px; }
 }
 .task-data-daily-view .task-data-day-nav .task-data-day-date {
   min-width: 0;

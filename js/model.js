@@ -687,6 +687,30 @@
     if(done&&all&&!t.done){t.done=true;t.completedAt=new Date().toISOString();if(t.scheduleMakerManaged)t.scheduleActive=false;t._canUndoFamily=true;t.undoChildren=[...before.values()].map(x=>x.done);t._completionIds=t.children.map(x=>x._winId).filter(Boolean);t._finishState={before:[...before].map(([id,state])=>({id,...state})),added:changedWinIds,nextDue:t.nextDue||'',warningNextDue:t.warningNextDue||'',warningLastCompletedAt:t.warningLastCompletedAt||''};const completedDay=ukCompletionDay(t.completedAt);if(repeat(t))t.nextDue=next(t,completedDay);if(t.warningEnabled){t.warningUndo={warningNextDue:t.warningNextDue||'',warningLastCompletedAt:t.warningLastCompletedAt||''};t.warningLastCompletedAt=t.completedAt;t.warningNextDue=Number(t.warningRepeatDays)>0?plus(completedDay,Number(t.warningRepeatDays)):'';}}
     if(!done&&t.done){const state=t._finishState||t.warningUndo;t.done=false;t.completedAt='';if(state){t.warningNextDue=state.warningNextDue||'';t.warningLastCompletedAt=state.warningLastCompletedAt||'';}delete t.warningUndo;delete t._finishState;}
   }
+  function undoCompletion(b,winId,owner=''){
+    const win=b.features.wins.find(row=>row?.id===winId);if(!win)return {removed:false,taskUpdated:false};
+    const root=b.tasks.find(task=>task.id===win.taskId||task.children.some(child=>child.id===win.taskId));
+    const child=root?.children.find(row=>row.id===win.taskId),isCurrent=child?child._winId===winId:!!root?._completionIds?.includes(winId);
+    const account=String(owner||'').split('|member:')[0],isMine=row=>owner&&row?.owner&&(account==='local'?row.owner===owner:String(row.owner).split('|member:')[0]===account);
+    const foreignLinked=b.features.questTimings.filter(row=>Array.isArray(row.completionWinIds)&&row.completionWinIds.includes(winId)&&!isMine(row));
+    b.features.questTimings=b.features.questTimings.map(row=>Array.isArray(row.completionWinIds)&&row.completionWinIds.includes(winId)&&isMine(row)?{...row,completionWinIds:row.completionWinIds.filter(id=>id!==winId)}:row);
+    if(isCurrent&&root&&!child&&root._completionIds.length===1){finish(b,root.id,false);for(const row of foreignLinked)if(!b.features.questTimings.some(current=>current.id===row.id))b.features.questTimings.push(row);return {removed:true,taskUpdated:true};}
+    b.features.wins=b.features.wins.filter(row=>row.id!==winId);
+    if(!isCurrent||!root)return {removed:true,taskUpdated:false};
+    const state=root._finishState;
+    if(child){
+      const before=state?.before?.find(row=>row.id===child.id);child.done=!!before?.done;
+      if(before?.winId)child._winId=before.winId;else delete child._winId;
+      b.tasks=b.tasks.filter(row=>row.generatedFrom!==child.id||row.touched||row.done||row.startedAt||row.elapsed);
+      for(let i=0;i<root.children.length;i++)for(const parent of root.children){const descendants=root.children.filter(row=>row.parentId===parent.id);if(descendants.length)parent.done=descendants.every(row=>row.done);}
+    }
+    root.done=false;root.completedAt='';root._completionIds=(root._completionIds||[]).filter(id=>id!==winId);
+    if(state){root.nextDue=state.nextDue||'';if(root.scheduleMakerManaged)root.scheduleActive=!!state.scheduleActive;root.warningNextDue=state.warningNextDue||'';root.warningLastCompletedAt=state.warningLastCompletedAt||'';}
+    delete root.warningUndo;
+    if(state){state.added=(state.added||[]).filter(id=>id!==winId);if(!root._completionIds.length){delete root._finishState;delete root._completionIds;}}
+    else if(!root._completionIds.length)delete root._completionIds;
+    return {removed:true,taskUpdated:true};
+  }
   function refresh(b,today=date()) {
     // A startup refresh NEVER reopens completed recurring work or rewrites history.
     // Upcoming occurrences are computed separately by schedule-core.
@@ -798,7 +822,7 @@
   return {id:ID,uid,clone,date,plus,months,board,features,task,child,reconcileChildren,normalize,paused,time,repeat,next,
     cleaningActive,cleaningAction,cleaningExpire,cleaningDeadline,cleaningElapsed,cleaningDailyMs,
     taskCompletionTime,taskCompletionExpiresAt,isTaskCompletionVisible,orderTaskList,orderChildList,nextTaskCompletionExpiry,
-    add,select,finish,reactivate,completeChild,refresh,messLeaves,messBreakdown,mess,householdMess,cleanPercent,phrase,calibrate,occurrences,
+    add,select,finish,reactivate,completeChild,undoCompletion,refresh,messLeaves,messBreakdown,mess,householdMess,cleanPercent,phrase,calibrate,occurrences,
     saveCustomCycle,removeCustomCycle,startCustomLoad,completeCustomStep,undoCustomStep,customLaundryNeedsAttention,customLaundryReminderDue,
     laundryReminderPaused,pauseLaundryReminder,laundryText,laundryNeedsAttention,laundryReminderDue,laundry,undoLaundry,uniform,undoUniform,templateCopy,merge,occasionLinkStatus,setOccasionLinks,createOccasion,editOccasion,focus,doing,move,sideTabs,uniformSteps:[...STANDARD_UNIFORM]};
 });
