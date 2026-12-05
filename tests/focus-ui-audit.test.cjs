@@ -202,8 +202,8 @@ test('collected return Quest links stay optional and never complete the collecti
   {board,UI,dialogs,completedReturns,returnLinks,selectReturnQuest}=setup(Date.now(),{returnTasks:[collected,missing,unlinked],returnTargets:[completedTarget,activeTarget],linkableQuests:[activeTarget]});
  board.tasks.push(M.task({...collected}),M.task({...missing}),M.task({...unlinked}),M.task({...completedTarget}),M.task({id:'focus-link',title:'Focus task',room:'kitchen'}));
  UI.enter(board,'kitchen','focus');UI.pick('focus-link');click(UI,'quest-go');click(UI,'quest-accepted');
- let html=UI.content(board);assert.match(html,/Linked Quest completed: Organise ornaments/);assert.match(html,/Linked Quest unavailable/);assert.match(html,/No linked Quest/);assert.match(html,/data-action="quest-return-link" data-id="collected-link"/);assert.match(html,/data-action="quest-return-link" data-id="collected-unlinked"/);
- click(UI,'quest-return-link','collected-link');assert.equal(dialogs.at(-1).title,'Link an organising Quest');assert.match(dialogs.at(-1).body,/No linked Quest/);assert.match(dialogs.at(-1).body,/Current link: Organise ornaments · completed/);assert.match(dialogs.at(-1).body,/Organise Christmas storage/);
+ let html=UI.content(board);assert.match(html,/Linked Task completed: Organise ornaments/);assert.match(html,/Linked Task unavailable/);assert.match(html,/No linked Task/);assert.match(html,/data-action="quest-return-link" data-id="collected-link"/);assert.match(html,/data-action="quest-return-link" data-id="collected-unlinked"/);
+ click(UI,'quest-return-link','collected-link');assert.equal(dialogs.at(-1).title,'Link an organising Task');assert.match(dialogs.at(-1).body,/No linked Task/);assert.match(dialogs.at(-1).body,/Current link: Organise ornaments · completed/);assert.match(dialogs.at(-1).body,/Organise Christmas storage/);
  selectReturnQuest('quest-active');click(UI,'quest-return-link-save','collected-link');assert.deepEqual(returnLinks,[['collected-link','quest-active']]);
  click(UI,'quest-return-unlink','collected-link');click(UI,'quest-return-link','collected-link');selectReturnQuest('quest-active');click(UI,'quest-return-link-save','collected-link');
  assert.deepEqual(returnLinks,[['collected-link','quest-active'],['collected-link',''],['collected-link','quest-active']]);
@@ -277,7 +277,7 @@ test('shared dialog and Focus selection controls expose accessible names',()=>{
 test('Focus assets use refreshed cache versions',()=>{
  const html=require('node:fs').readFileSync(require('node:path').join(__dirname,'../index.html'),'utf8');
  assert.match(html,/css\/quest-focus\.css\?v=[^"]+-clearway-links1-focuscontrols1"/);
- assert.match(html,/js\/quest-focus-ui\.js\?v=[^"]+-clearway-links1-clearwayrecovery1-focuscontrols1"/);
+ assert.match(html,/js\/quest-focus-ui\.js\?v=[^"]+-clearway-links1-clearwayrecovery1-focuscontrols1-focusterminology1"/);
  assert.match(html,/js\/app\.js\?v=[^"]+-clearway-links1-movemain1-dragchildline2-cleaningclock1-giftbulk1-cleaningclocktop1-quickfinish1-sleighbells1-clearwayrecovery1"/);
  assert.match(html,/js\/sharing-model\.js\?v=[^"]+-clearway-links1-cleaningclock1"/);
 });
