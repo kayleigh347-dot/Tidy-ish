@@ -226,5 +226,105 @@
     board.features.wins=board.features.wins.filter(w=>!removedWinSet.has(w));board.features.questTimings=board.features.questTimings.filter(r=>!removedAttemptSet.has(r));
     return {winsRemoved:removedWins.length,attemptsRemoved:removedAttempts.length,pointsPreserved:removedWins.reduce((n,w)=>n+(Number.isFinite(Number(w.points))?Number(w.points):1),0)};
   }
-  return Object.freeze({summarize,summarizeDay,validDay,completionDay,eventDay,todayDay,plusDay,plusMonths,selectCompletionRows,selectTimeCredits,creditedPerson,ownerAccount,sameOwner,editCompletion,perQuest,attemptTitle,planArchive,applyArchive});
+
+  // Daily allocation is a separate presentation credit. Never rewrite elapsed attempts,
+  // completion timestamps, points or the samples used by personal estimates.
+  function dailyTime(board,{day,owner='',now=Date.now()}={}){
+    if(!validDay(day))throw Error('Choose a valid Task Data date.');
+    const f=board.features||{},wins=f.wins||[],timings=f.questTimings||[],byId=new Map(wins.map(w=>[w.id,w]));
+    const rows=[],byWin=new Map(),linked=new Set(),windows=[];
+    const validMs=x=>typeof x==='number'&&Number.isSafeInteger(x)&&x>=0&&x<=86400000;
+    const ownWin=w=>isOwnerWin(w,owner)||!!(owner&&ownerAccount(owner)!=='local'&&!w._actor&&w.person===String(owner).split('|member:')[1]&&!(f.browserSync?.base?.wins||[]).some(v=>v.id===w.id));
+    const addWindow=(at,ms)=>{if(Number.isFinite(at)&&ms>0)windows.push([at-ms,at]);};
+    for(const w of selectCompletionRows(board,{fromDay:day,toDayExclusive:plusDay(day,1)})){
+      const row={id:'win:'+w.id,winId:w.id,taskId:w.taskId,title:w.title||'Completed task',person:creditedPerson(w),room:w.room||'general',durationMs:null,kind:'Unknown',at:w.at,record:w};
+      rows.push(row);byWin.set(w.id,row);
+    }
+    for(const a of timings){
+      if(!a?.id)continue;
+      const ids=Array.isArray(a.completionWinIds)?a.completionWinIds:[];
+      ids.forEach(id=>linked.add(id));
+      const elapsed=Number(a.durationMs);
+      if(!Number.isFinite(elapsed)||elapsed<=0||a.kind==='no-time')continue;
+      const at=Date.parse(a.at||''),duration=Math.round(elapsed);
+      if(sameOwner(a.owner,owner))addWindow(at,duration);
+      if(eventDay(a.at)!==day)continue;
+      const matches=ids.map(id=>byId.get(id)).filter(w=>w&&w.taskId===a.taskId&&completionDay(w)===day);
+      const row=matches.length===1?byWin.get(matches[0].id):null;
+      const ms=validMs(a.dailyChartMs)?a.dailyChartMs:duration;
+      if(row){
+        row.durationMs=(row.durationMs||0)+ms;
+        row.kind=validMs(a.dailyChartMs)||row.kind==='Corrected'?'Corrected':'Recorded timer';
+      }else{
+        rows.push({id:'attempt:'+a.id,attemptId:a.id,taskId:a.taskId,title:attemptTitle(board,a),person:String(a.owner||'').split('|member:').pop()||'Unattributed',room:a.room||'general',durationMs:ms,kind:validMs(a.dailyChartMs)?'Corrected':'Recorded timer',at:a.at,record:a});
+      }
+    }
+    for(const w of wins){
+      if(linked.has(w.id)||w.measured!==true)continue;
+      const ms=Math.round(Number(w.minutes)*60000);
+      if(Number.isSafeInteger(ms)&&ms>0){if(ownWin(w))addWindow(Date.parse(w.at||''),ms);const row=byWin.get(w.id);if(row){row.durationMs=ms;row.kind='Recorded time';}}
+    }
+    const localMidnight=value=>{
+      const utc=Date.parse(value+'T00:00:00Z');
+      const parts=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date(utc));
+      const offset=Number(parts.find(p=>p.type==='hour').value)*60+Number(parts.find(p=>p.type==='minute').value);
+      return utc-offset*60000;
+    };
+    const start=localMidnight(day),end=localMidnight(plusDay(day,1));
+    function mergeIntervals(intervals){
+      const merged=[];
+      for(const [a,b] of intervals.filter(([a,b])=>Number.isFinite(a)&&Number.isFinite(b)&&b>a).sort((x,y)=>x[0]-y[0])){
+        const last=merged.at(-1);
+        if(last&&a<=last[1])last[1]=Math.max(last[1],b);else merged.push([a,b]);
+      }
+      return merged;
+    }
+    const sessions=(f.cleaningSessions||[]).filter(s=>!s.finishKind||s.finishKind==='normal').map(s=>({start:Math.max(start,s.startedAt),intervals:mergeIntervals((s.intervals||[]).map(i=>[Math.max(start,i.start),Math.min(end,i.end??now)]))}));
+    const active=mergeIntervals(sessions.flatMap(s=>s.intervals));
+    const occupied=mergeIntervals(windows);
+    const sessionAt=at=>sessions.find(s=>s.intervals.some(([a,b])=>at>=a&&at<=b));
+    const overlap=(a,b,c,d)=>Math.max(0,Math.min(b,d)-Math.max(a,c));
+    const free=(a,b)=>active.reduce((n,[c,d])=>{const x=Math.max(a,c),y=Math.min(b,d);return y<=x?n:n+y-x-occupied.reduce((v,[u,w])=>v+overlap(x,y,u,w),0);},0);
+    // Only infer from the current member's real check-off timestamps while
+    // this device was clocked in. Corrected dates and other members have no
+    // reliable local clock anchor. Aggregate parent check-offs add no time.
+    const eligible=rows.filter(r=>r.winId&&ownWin(r.record)&&eventDay(r.at)===day&&Number(r.record.points)!==0&&Number.isFinite(Date.parse(r.at))).sort((a,b)=>Date.parse(a.at)-Date.parse(b.at)||a.id.localeCompare(b.id));
+    let previous=start;
+    for(let i=0;i<eligible.length;){
+      let j=i+1;
+      const session=sessionAt(Date.parse(eligible[i].at));
+      while(j<eligible.length&&sessionAt(Date.parse(eligible[j].at))===session&&Date.parse(eligible[j].at)-Date.parse(eligible[j-1].at)<60000)j++;
+      const group=eligible.slice(i,j),last=Date.parse(group.at(-1).at);
+      const untimed=group.filter(r=>r.durationMs===null&&!linked.has(r.winId));
+      if(untimed.length&&session){
+        // Calculate original inferred shares, then apply manual overrides below.
+        // Correcting one record must not silently redistribute other records.
+        const available=Math.max(0,Math.floor(free(Math.max(previous,session.start),last)));
+        if(available>0){const each=Math.floor(available/untimed.length),extra=available%untimed.length;
+          untimed.forEach((r,k)=>{r.durationMs=each+(k<extra?1:0);r.kind='Estimated from cleaning clock';});
+        }
+      }
+      previous=last;i=j;
+    }
+    for(const r of rows){
+      if(r.winId&&validMs(r.record.dailyChartMs)){r.durationMs=r.record.dailyChartMs;r.kind='Corrected';}
+      else if(r.winId&&r.durationMs===null&&!linked.has(r.winId)&&Number(r.record.points)!==0){
+        const ms=Math.round(Number(r.record.minutes)*60000);
+        if(Number.isSafeInteger(ms)&&ms>0){r.durationMs=ms;r.kind='Recorded estimate';}
+      }
+      if(r.winId&&r.durationMs===null&&linked.has(r.winId))r.kind='Time saved separately or no time recorded';
+    }
+    return {rows,totalMs:rows.reduce((n,r)=>n+(r.durationMs||0),0),unknown:rows.filter(r=>r.durationMs===null).length};
+  }
+  function editDailyTime(board,recordId,ms){
+    const parts=String(recordId).split(':'),type=parts.shift(),id=parts.join(':');
+    const records=type==='win'?board.features.wins:type==='attempt'?board.features.questTimings:null;
+    const row=records?.find(r=>r.id===id);
+    if(!row)throw Error('This record no longer exists. Nothing changed.');
+    if(ms===null){delete row.dailyChartMs;return;}
+    if(typeof ms!=='number'||!Number.isSafeInteger(ms)||ms<0||ms>86400000)throw Error('Enter a duration from 0 to 1440 minutes.');
+    row.dailyChartMs=ms;
+  }
+
+  return Object.freeze({dailyTime,editDailyTime,summarize,summarizeDay,validDay,completionDay,eventDay,todayDay,plusDay,plusMonths,selectCompletionRows,selectTimeCredits,creditedPerson,ownerAccount,sameOwner,editCompletion,perQuest,attemptTitle,planArchive,applyArchive});
 });

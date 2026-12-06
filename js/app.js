@@ -5,7 +5,7 @@ const SW=window.TidySeasonalWorkflow, TIMER_ALARM_AUDIO=window.TidyTimerAlarmAud
 const M=window.TidyModel, S=window.TidySchedule, OCAL=window.TidyOwnerCalendar, B=window.TidyBackup, D=window.TidyDrag, W=window.TidyScheduleWizard, Q=window.TidyQuestUI, CQ=window.TidyQuestFocus, TIME=window.TidyQuestTime, FTOOLS=window.TidyFocusTools, L=window.TidyQuestLibrary, MEM=window.TidyQuestMemory, REC=window.TidyQuestRecommendations, CARE=window.TidyCare, CW=window.TidyCustomWarnings, OCC=window.TidyOccasional, Z=window.TidyMakerUIV2, V=window.TidyMakerV2, LOC=window.TidyLocationBook, TSC=window.TidyStorageCodec, KEY='tidyish-html-v023-board-v1'+(new URLSearchParams(location.search).get('qa')==='1'?'-qa':''), $=s=>document.querySelector(s), esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // Green feedback is a transient presentation state, never the undo record itself.
 const quickFeedback=new Map();let lastCustomLaundryAttention='';
-let grindSection='cat',calendarOffset=0,dataPeriod='30',dataRoom='all',dataVisible=12,dataView='overview',dataDay=M.date(),dataTaskId='',calendarView='plan',giftView='christmas',giftPersonTab='all',giftStatusTab='needs-wrap',scheduleWeek=0;
+let grindSection='cat',calendarOffset=0,dataPeriod='30',dataRoom='all',dataVisible=12,dataView='overview',dataDay=window.TidyTaskData?.todayDay()||M.date(),dataTaskId='',calendarView='plan',giftView='christmas',giftPersonTab='all',giftStatusTab='needs-wrap',scheduleWeek=0;
 let dataRange='month',dataRangeStart='',dataRangeEnd='',dataMember='all',dataTaskFilter='all',dataChartMode='activity',dataChartSelection=null,dataTaskSearch='',dataReturnScroll=0,dataSearchFrame=0,dataHistoryReturnContext=null,dataFiltersOpen=typeof window.matchMedia==='function'?window.matchMedia('(min-width: 601px)').matches:true,dataOrphanVisible=12,dataOrphanDetailsOpen=false,dataOneoffDetailsOpen=false;
 let christmasGiftId='',christmasPerson='all';
 let activityLoadPromise=null,activityLoadAttempted=false,activityLoadError='',pendingActivityDate='';
@@ -218,7 +218,7 @@ window.addEventListener('popstate',event=>{
  if(['christmas-gifts','christmas-wrap'].includes(route)){christmasGiftId=previous.christmasGiftId||'';christmasPerson=previous.christmasPerson||'all';}
  settingsTab=previous.route==='backup'?'backup':validSettingsTab(previous.settingsTab)?previous.settingsTab:'backup';
  tab=previous.tab||'tasks';doingTab=previous.doingTab||'doing';sideTab=previous.sideTab||'all';grindSection=previous.grindSection||'cat';if(['saved','custom','occasional','seasonal'].includes(previous.libraryTab))libraryTab=previous.libraryTab;
- if(typeof dataView==='string'&&['overview','history','task-times','daybook'].includes(previous.dataView))dataView=previous.dataView;
+ if(typeof dataView==='string'&&['day','overview','history','task-times','daybook'].includes(previous.dataView))dataView=previous.dataView;
  search='';openTasks.clear();render();window.scrollTo(0,0);
 });
 const savedBack=window.history.state?.tidyishBack;
@@ -227,7 +227,7 @@ if(savedBack&&backRouteNames.has(savedBack.route)){
  if(['christmas-gifts','christmas-wrap'].includes(route)){christmasGiftId=savedBack.christmasGiftId||'';christmasPerson=savedBack.christmasPerson||'all';}
  settingsTab=savedBack.route==='backup'?'backup':validSettingsTab(savedBack.settingsTab)?savedBack.settingsTab:'backup';
  tab=savedBack.tab||tab;doingTab=savedBack.doingTab||doingTab;sideTab=savedBack.sideTab||sideTab;grindSection=savedBack.grindSection||'cat';if(['saved','custom','occasional','seasonal'].includes(savedBack.libraryTab))libraryTab=savedBack.libraryTab;
- if(typeof dataView==='string'&&['overview','history','task-times','daybook'].includes(savedBack.dataView))dataView=savedBack.dataView;
+ if(typeof dataView==='string'&&['day','overview','history','task-times','daybook'].includes(savedBack.dataView))dataView=savedBack.dataView;
 }
 rememberBackState();
 function tabs(entries,chosen,action,cls=''){return `<div class="tabs ${cls}" role="tablist">${entries.map(([id,label])=>button(esc(label),action,id,id===chosen?'active':'',`role="tab" aria-selected="${id===chosen}"`)).join('')}</div>`;}
@@ -777,7 +777,7 @@ function taskDataOpenHistory(selection){
  dataTaskId='';dataView='history';dataVisible=12;render();window.scrollTo(0,0);
 }
 function taskDataBackFromHistory(){
- const prior=dataHistoryReturnContext,next=['overview','task-times','daybook'].includes(prior?.view)?prior.view:'overview',scroll=Number(prior?.scroll)||0;
+ const prior=dataHistoryReturnContext,next=['day','overview','task-times','daybook'].includes(prior?.view)?prior.view:'overview',scroll=Number(prior?.scroll)||0;
  if(prior){dataChartSelection=prior.selection?{...prior.selection}:null;dataRange=prior.range;dataRangeStart=prior.rangeStart;dataRangeEnd=prior.rangeEnd;dataMember=prior.member;dataRoom=prior.room;dataTaskFilter=prior.task;dataFiltersOpen=prior.filtersOpen;}
  dataHistoryReturnContext=null;
  dataTaskId='';dataView=next;render();requestAnimationFrame(()=>window.scrollTo(0,scroll));
@@ -801,11 +801,46 @@ function taskDataTaskDetail(){
  const completionRows=TD.selectCompletionRows(historyBoard,{taskId:item.id}).map(win=>dataCompletionRowRebuild(win,true)).join('')||'<p>No recorded completions.</p>';
  const attemptRows=attempts.slice().reverse().map(row=>`<article class="data-completion"><strong>${esc(TIME.format(Number(row.durationMs)||0))} · ${esc(row.kind||'Recorded')}</strong><span>${esc(taskDataDayLabel(TD.eventDay(row.at)||''))} · ${row.measured===false?'Recorded estimate':'Measured timer'}${row.excludedFromLearning?' · Excluded from estimate':''}</span>${row.note?`<p>${esc(row.note)}</p>`:''}${TIME.valid(row)?button('Exclude from estimate','data-exclude-time',row.id,'ghost'):''}</article>`).join('')||'<p>No personal timer detail to show.</p>';
  const estimate=Number(item.estimate)>0?TIME.format(Number(item.estimate)*60000):'Unknown';
- return `<section class="task-data-page task-data-rebuild">${tabs([['overview','Overview'],['history','History'],['task-times','Task Times'],['daybook','Daily Log']],dataView,'data-view','nested')}${button('‹ Task Times','data-task-back','','ghost')}<header class="data-task-heading"><p class="small">${root.id!==item.id?`${esc(root.title)} · Subtask`:esc(room(root.room)?.name||'Task')}</p><h2>${esc(item.title)}</h2></header><div class="data-metrics">${card(`<strong>${d.count}</strong><span>Completions</span>`)}${card(`<strong>${d.points}</strong><span>Points</span>`)}${card(`<strong>${d.fastestMs===null?'Unknown':TIME.format(d.fastestMs)}</strong><span>Fastest valid time · yours</span>`)}${card(`<strong>${d.averageMs===null?'Unknown':TIME.format(d.averageMs)}</strong><span>Recent average · yours</span>`)}</div>${card(`<h3>Your recorded timer history</h3><p class="small">Task estimate: ${esc(estimate)} · measured and recorded attempts are labelled separately.</p>${timeChart}${attemptRows}`)}${card(`<h3>Completion history</h3>${completionRows}`)}${d.olderWinPeriods.length?card(`<h3>Older completion summaries</h3>${d.olderWinPeriods.map(row=>`<p>${esc(row.period)} · ${row.count} completions · ${row.points} points</p>`).join('')}`):''}${button('Export this Task history','data-export-quest',item.id,'ghost')}</section>`;
+ return `<section class="task-data-page task-data-rebuild">${tabs([['day','Daily'],['overview','Overview'],['history','History'],['task-times','Task Times'],['daybook','Daily Log']],dataView,'data-view','nested')}${button('‹ Task Times','data-task-back','','ghost')}<header class="data-task-heading"><p class="small">${root.id!==item.id?`${esc(root.title)} · Subtask`:esc(room(root.room)?.name||'Task')}</p><h2>${esc(item.title)}</h2></header><div class="data-metrics">${card(`<strong>${d.count}</strong><span>Completions</span>`)}${card(`<strong>${d.points}</strong><span>Points</span>`)}${card(`<strong>${d.fastestMs===null?'Unknown':TIME.format(d.fastestMs)}</strong><span>Fastest valid time · yours</span>`)}${card(`<strong>${d.averageMs===null?'Unknown':TIME.format(d.averageMs)}</strong><span>Recent average · yours</span>`)}</div>${card(`<h3>Your recorded timer history</h3><p class="small">Task estimate: ${esc(estimate)} · measured and recorded attempts are labelled separately.</p>${timeChart}${attemptRows}`)}${card(`<h3>Completion history</h3>${completionRows}`)}${d.olderWinPeriods.length?card(`<h3>Older completion summaries</h3>${d.olderWinPeriods.map(row=>`<p>${esc(row.period)} · ${row.count} completions · ${row.points} points</p>`).join('')}`):''}${button('Export this Task history','data-export-quest',item.id,'ghost')}</section>`;
 }
+
+function dailyTaskData(TD){return TD.dailyTime(dailyLogHistoryBoard(),{day:dataDay,owner:TIME.ownerOf(board)});}
+function dailyTimeLabel(ms){return ms===null?'Unknown':TIME.format(ms);}
+function dailyTimeColour(i){return ['#9c7ab0','#6faab0','#8999d1','#d38da8','#83b9a1','#b7a3d5'][i%6];}
+function dailyTimeCard(r,i){
+ const time=dailyTimeLabel(r.durationMs),spanner=button('🔧','data-daily-menu',r.id,'ghost data-daily-spanner',`aria-label="Edit or undo: ${esc(r.title)}"`);
+ return `<article class="task data-daily-record position-colour-${i%6}"><div class="data-daily-record-main"><strong>${esc(r.title)}</strong><span>${esc(r.person)} · ${esc(room(r.room)?.name||r.room)} </span><small>${esc(r.kind)}</small></div><strong class="data-daily-duration">${esc(time)}</strong>${spanner}</article>`;
+}
+function dailyTimePie(data){
+ const slices=data.rows.map((r,i)=>({...r,i})).filter(r=>r.durationMs>0),total=data.totalMs,circ=2*Math.PI*43;
+ if(!slices.length)return '<p class="small">No measured or estimated task time for this day yet.</p>';
+ let offset=0;
+ const rings=slices.map(r=>{const length=circ*r.durationMs/total,shift=-offset;offset+=length;return `<circle cx="60" cy="60" r="43" fill="none" stroke="${dailyTimeColour(r.i)}" stroke-width="27" stroke-dasharray="${length} ${Math.max(0,circ-length)}" stroke-dashoffset="${shift}" pointer-events="none"/><circle class="data-donut-slice" role="button" tabindex="0" data-action="data-daily-detail" data-id="${esc(r.id)}" aria-label="${esc(r.title)}: ${esc(dailyTimeLabel(r.durationMs))}. View time" cx="60" cy="60" r="43" fill="none" stroke="transparent" stroke-width="28" stroke-dasharray="${length} ${Math.max(0,circ-length)}" stroke-dashoffset="${shift}" pointer-events="stroke"/>`;}).join('');
+ return `<div class="data-donut-layout data-daily-pie"><svg class="data-donut" viewBox="0 0 120 120" role="group" aria-label="Daily task time chart"><g transform="rotate(-90 60 60)">${rings}</g><text x="60" y="58" text-anchor="middle">${esc(dailyTimeLabel(total))}</text><text x="60" y="71" text-anchor="middle">task time</text></svg><div class="data-chart-legend">${slices.map(r=>`<button type="button" data-action="data-daily-detail" data-id="${esc(r.id)}"><span class="data-legend-dot" style="--legend:${dailyTimeColour(r.i)}"></span><span>${esc(r.title)}</span><strong>${esc(dailyTimeLabel(r.durationMs))}</strong></button>`).join('')}</div></div>`;
+}
+function dailyTimeView(nav,TD){
+ const data=dailyTaskData(TD),cleaning=M.cleaningDailyMs(board,dataDay),rows=data.rows.map(dailyTimeCard).join('');
+ return `<section class="task-data-page task-data-rebuild task-data-daily-view">${nav}<header class="task-data-daily-heading"><h2>Daily Task Data</h2></header><div class="data-daily-nav">${button('‹','data-day-prev','','ghost','aria-label="Previous day"')}<label class="field" aria-label="Select day"><input id="data-day-picker" type="date" value="${esc(dataDay)}" aria-label="Select day"></label>${button('›','data-day-next','','ghost','aria-label="Next day"')}${button('Today','data-day-today','','ghost')}</div><div class="data-metrics">${card(`<strong>${data.rows.some(r=>r.durationMs!==null)?esc(dailyTimeLabel(data.totalMs)):'Unknown'}</strong><span>Task time</span>`)}${card(`<strong>${cleaning?esc(dailyTimeLabel(cleaning)):'Not recorded'}</strong><span>Clocked cleaning · separate</span>`)}</div>${card(`<h3>Time by task</h3>${dailyTimePie(data)}<p class="small">Recorded timers first. Estimated gaps use this device’s cleaning clock and your check-offs. Close check-offs split the remaining time evenly. Clock time is not added again. ${data.unknown?data.unknown+' records have unknown or separately saved time.':''}</p>`,'data-visual-card')}${card(`<h3>Tasks and saved time</h3>${rows||'<p>No records for this date.</p>'}`)}</section>`;
+}
+function dailyTimeRecord(id){const r=dailyTaskData(window.TidyTaskData).rows.find(x=>x.id===id);if(!r)throw Error('Time record unavailable.');return r;}
+function dailyTimeDetail(id,menu=false){
+ const r=dailyTimeRecord(id),win=r.winId?F().wins.find(w=>w.id===r.winId):null;
+ const canEditTime=!(r.kind==='Time saved separately or no time recorded');
+ const buttons=(canEditTime?button('Edit time','data-daily-edit-time',r.id,'wide'):'')+(menu&&win?button('Edit completion','data-edit-completion',win.id,'wide ghost'):'')+(menu&&win&&taskDataUndoAllowed(win)?button('Undo completion','data-undo-completion',win.id,'wide ghost'):'')+(menu&&win?button('View time detail','data-daily-detail',r.id,'wide ghost'):'');
+ dialog(r.title,`<div class="data-daily-detail"><strong>${esc(dailyTimeLabel(r.durationMs))}</strong><span>${esc(r.kind)}</span><p>${esc(r.person)} · ${esc(taskDataDayLabel(dataDay))}</p></div>${buttons}`);
+}
+function editDailyTime(id){
+ const r=dailyTimeRecord(id),raw=r.durationMs===null?'':String(Math.round(r.durationMs/600)/100);
+ dialog('Edit task time',`<p><strong>${esc(r.title)}</strong></p><p class="small">Changes the chart time only, not the original timer, completion or learned estimate. Clear the field to use recorded or estimated time again.</p>`+field('Minutes','minutes',raw,'number','min="0" max="1440" step="0.01"'),fd=>{
+  const value=String(fd.get('minutes')||'').trim(),ms=value===''?null:TIME.elapsedMinutesToMs(value);
+  if(change(b=>window.TidyTaskData.editDailyTime(b,id,ms))){closeDialog(true);notice('Daily time updated. Original records kept.');}
+ },{saveLabel:'Save time'});
+}
+
 function dataPage(){
  const TD=window.TidyTaskData;if(dataTaskId)return taskDataTaskDetail();
- const nav=tabs([['overview','Overview'],['history','History'],['task-times','Task Times'],['daybook','Daily Log']],dataView,'data-view','nested');
+ const nav=tabs([['day','Daily'],['overview','Overview'],['history','History'],['task-times','Task Times'],['daybook','Daily Log']],dataView,'data-view','nested');
+ if(dataView==='day'&&TD)return dailyTimeView(nav,TD);
  if(dataView==='daybook')return `<section class="task-data-page daily-log-page">${nav}<div id="tidyish-daily-log">Loading Daily Log…</div></section>`;
  if(!TD)return card('Task Data summaries are unavailable. Saved completions have not been changed.');
  const range=taskDataEnsureRange(TD),historyBoard=dailyLogHistoryBoard(),allWins=TD.selectCompletionRows(historyBoard,{includeUndated:true}),knownRooms=new Map([['general','General / No room'],['laundry','Laundry']]);
@@ -838,7 +873,7 @@ function dataPage(){
   const olderRows=older.map(showTask).join(''),olderSummary=older.length?card(`<details class="data-older-oneoffs data-oneoff-details" ${dataOneoffDetailsOpen?'open':''}><summary>Older One-off Tasks · ${older.length}</summary><p class="small">Grouped by the latest corrected completion date, or task creation date when there is no completion. History remains available.</p>${olderMetrics}${olderRows}</details>`):'';
   return `<section class="task-data-page task-data-rebuild">${nav}<header class="data-page-heading"><p class="small">Personal timer history</p><h2>Task Times</h2><p class="small">Only your own timed attempts and notes are shown. Parent timers stay with the parent Task.</p></header>${rangeControls}${filterControls}<label class="field">Search Tasks<input id="data-task-search" type="search" value="${esc(dataTaskSearch)}" placeholder="Search Tasks or subtasks"></label>${summary}<div class="data-metrics">${card(`<strong>${credits.length}</strong><span>Your recorded time entries</span>`)}${card(`<strong>${timeTotal?TIME.format(timeTotal):'Unknown'}</strong><span>Recorded time in range</span>`)}</div>${olderSummary}${card(`<h2>Tasks and subtasks</h2>${tree}`)}${orphanSection}</section>`;
  }
- if(dataView==='history'){const backView=dataHistoryReturnContext?.view||'overview',backLabel={overview:'Overview','task-times':'Task Times',daybook:'Daily Log'}[backView]||'Overview';return `<section class="task-data-page task-data-rebuild">${nav}${button(`‹ ${backLabel}`,'data-history-back','','ghost')}<header class="data-page-heading"><p class="small">Dated completion records</p><h2>History</h2><p class="small">Completion dates follow the corrected UK calendar day. Undo removes one selected completion.</p></header>${rangeControls}${filterControls}${selectionText}${card(`<h3>${historyRows.length} matching completions</h3>${history}${historyRows.length>dataVisible?button('Show 12 more','data-more','','ghost'):''}`)}${archiveCount?card(`<h3>Undated summaries</h3><p>${archiveCount} archived completions · ${archivePoints} points. Archived monthly summaries are not assigned to a day.</p>`):''}${undated?`<p class="small">${undated} completion records have no usable date and are not placed on a chart.</p>`:''}</section>`;}
+ if(dataView==='history'){const backView=dataHistoryReturnContext?.view||'overview',backLabel={day:'Daily',overview:'Overview','task-times':'Task Times',daybook:'Daily Log'}[backView]||'Overview';return `<section class="task-data-page task-data-rebuild">${nav}${button(`‹ ${backLabel}`,'data-history-back','','ghost')}<header class="data-page-heading"><p class="small">Dated completion records</p><h2>History</h2><p class="small">Completion dates follow the corrected UK calendar day. Undo removes one selected completion.</p></header>${rangeControls}${filterControls}${selectionText}${card(`<h3>${historyRows.length} matching completions</h3>${history}${historyRows.length>dataVisible?button('Show 12 more','data-more','','ghost'):''}`)}${archiveCount?card(`<h3>Undated summaries</h3><p>${archiveCount} archived completions · ${archivePoints} points. Archived monthly summaries are not assigned to a day.</p>`):''}${undated?`<p class="small">${undated} completion records have no usable date and are not placed on a chart.</p>`:''}</section>`;}
  return `<section class="task-data-page task-data-rebuild">${nav}<header class="data-page-heading"><p class="small">Household completion activity</p><h2>Overview</h2></header>${rangeControls}${filterControls}${chartModeControl}${card(`<div class="data-chart-heading"><h3>${dataChartMode==='rooms'?'Completion mix by room':dataChartMode==='members'?'Recorded member completions':'Completions over time'}</h3><p class="small">Charts show completion counts and points. Missing records do not mean zero activity.</p></div>${chart}`,'data-visual-card')}${summary}${button('Open matching history','data-open-matching-history','','ghost wide')}</section>`;
 }
 function giftPeopleWithLegacy(){
@@ -1707,7 +1742,7 @@ const actions={
  'schedule-pick-all':()=>{scheduleSelected=null;render()},
  'schedule-pick-none':()=>{scheduleSelected=new Set();render()},
  'schedule-add-task':()=>taskEditor(null,false,'scheduled'),
- 'data-view':el=>{if(!['overview','history','task-times','daybook'].includes(el.dataset.id))return;if(el.dataset.id==='history'){taskDataOpenHistory();return;}dataTaskId='';dataView=el.dataset.id;render()},'data-history-back':taskDataBackFromHistory,'calendar-view':el=>{if(!['plan','activity'].includes(el.dataset.id))return;calendarView=el.dataset.id;render()},'data-meter-view':el=>{if(!['clean','elapsed'].includes(el.dataset.id))return;dataMeterView=el.dataset.id;render()},
+ 'data-view':el=>{if(!['day','overview','history','task-times','daybook'].includes(el.dataset.id))return;if(el.dataset.id==='history'){taskDataOpenHistory();return;}dataTaskId='';dataView=el.dataset.id;render()},'data-history-back':taskDataBackFromHistory,'calendar-view':el=>{if(!['plan','activity'].includes(el.dataset.id))return;calendarView=el.dataset.id;render()},'data-meter-view':el=>{if(!['clean','elapsed'].includes(el.dataset.id))return;dataMeterView=el.dataset.id;render()},
  'data-range':el=>{if(!['day','week','month','year','custom'].includes(el.dataset.id))return;const TD=window.TidyTaskData;if(!TD)return;if(el.dataset.id!=='custom'){const bounds=taskDataRangeFor(el.dataset.id,TD);dataRange=el.dataset.id;dataRangeStart=bounds.fromDay;dataRangeEnd=TD.plusDay(bounds.toDayExclusive,-1);}else dataRange='custom';dataChartSelection=null;dataVisible=12;dataOrphanVisible=12;render()},
  'data-chart-mode':el=>{if(!['activity','rooms','members'].includes(el.dataset.id))return;dataChartMode=el.dataset.id;render()},
  'data-chart-select-day':el=>taskDataOpenHistory({fromDay:el.dataset.from,toDayExclusive:el.dataset.to}),
@@ -1717,7 +1752,10 @@ const actions={
  'data-clear-chart-selection':()=>{dataChartSelection=null;dataVisible=12;render()},
  'data-period':el=>{dataPeriod=el.dataset.id;dataVisible=12;render()},'data-day-prev':()=>{dataDay=M.plus(dataDay,-1);render()},
  'data-day-next':()=>{dataDay=M.plus(dataDay,1);render()},
- 'data-day-today':()=>{dataDay=M.date();render()},
+ 'data-daily-detail':el=>dailyTimeDetail(el.dataset.id),
+ 'data-daily-menu':el=>dailyTimeDetail(el.dataset.id,true),
+ 'data-daily-edit-time':el=>editDailyTime(el.dataset.id),
+ 'data-day-today':()=>{dataDay=window.TidyTaskData.todayDay();render()},
 
  'data-more':()=>{dataVisible+=12;render()},'data-orphan-more':()=>{dataOrphanVisible+=12;render()},
  extra:()=>dialog('Extra rooms',rooms().filter(r=>!positions[houseKey(r)]).map(r=>button(esc(r.name),'dialog-room',r.id,'wide')).join('')||'<p>No extra rooms</p>'),
@@ -1875,7 +1913,7 @@ const actions={
 function childMove(el,first){change(b=>{const t=b.tasks.find(t=>t.id===el.dataset.id),c=t.children.find(c=>c.id===el.dataset.child),family=new Set([c.id]);for(let i=0;i<t.children.length;i++)t.children.forEach(x=>{if(family.has(x.parentId))family.add(x.id)});const block=t.children.filter(x=>family.has(x.id)),rest=t.children.filter(x=>!family.has(x.id));let target=first?rest.findIndex(x=>x.parentId===c.parentId):rest.findLastIndex(x=>x.parentId===c.parentId)+1;if(target<0)target=rest.length;rest.splice(target,0,...block);t.children=rest;});}
 function timerChange(el,edit){const result=change(b=>{const t=b.tasks.find(t=>t.id===el.dataset.id),item=el.dataset.child?t.children.find(c=>c.id===el.dataset.child):t;edit(item)},{redraw:false});updateClocks();return result;}
 document.addEventListener('keydown',settingsTabKey);
-document.addEventListener('keydown',e=>{const slice=e.target.closest?.('.data-donut-slice[data-action="data-chart-select-room"]');if(!slice||!['Enter',' '].includes(e.key))return;e.preventDefault();slice.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,view:window}));});
+document.addEventListener('keydown',e=>{const slice=e.target.closest?.('.data-donut-slice[data-action]');if(!slice||!['Enter',' '].includes(e.key))return;e.preventDefault();slice.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,view:window}));});
 document.addEventListener('click',async e=>{const el=e.target.closest('[data-action]');if(!el)return;if(el.dataset.action.startsWith('v2-')&&Z?.handle(el))return;if(el.dataset.action.startsWith('quest-')&&Q?.handle(el))return;if(el.dataset.action.startsWith('place-')&&handlePlaceAction(el))return;const action=actions[el.dataset.action]||window.TidySharing?.actions?.[el.dataset.action];if(!action)return;try{await action(el);}catch(err){notice(err.message)}});
 let placeGesture=null;
 document.addEventListener('pointerdown',e=>{const grip=e.target.closest('[data-place-drag]');if(route!=='locations'||!grip||e.button!==0)return;const card=grip.closest('[data-place-entry]');if(!card)return;const g={pointer:e.pointerId,id:card.dataset.placeEntry,grip,card,x:e.clientX,y:e.clientY,armed:false,drop:'',hold:null};placeGesture=g;if(e.pointerType==='touch'||e.pointerType==='pen')g.hold=setTimeout(()=>{if(placeGesture!==g)return;g.armed=true;g.card.classList.add('place-dragging');document.body.classList.add('place-dragging');try{g.grip.setPointerCapture(e.pointerId)}catch{}},260);});

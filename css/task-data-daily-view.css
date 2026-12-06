@@ -95,3 +95,21 @@
   .task-data-daily-view .task-data-day-date { grid-area: date; }
   .task-data-daily-view .task-data-day-today { grid-area: today; }
 }
+
+/* Compact dark daily record cards, sharing the existing task palette. */
+.data-daily-nav{display:grid;grid-template-columns:44px minmax(0,1fr) 44px auto;gap:5px;align-items:center;margin-bottom:10px}
+.data-daily-nav .field{margin:0;min-width:0}
+.data-daily-nav input{width:100%;min-width:0;box-sizing:border-box;min-height:44px;font-size:1rem}
+.data-daily-nav button{padding:6px;min-width:0}
+.task.data-daily-record{display:grid;grid-template-columns:minmax(0,1fr) auto 44px;gap:6px;align-items:center;margin:5px 0;padding:8px;min-width:0;color:#f7f4fc}
+.data-daily-record-main{display:grid;gap:2px;min-width:0;overflow-wrap:anywhere}
+.data-daily-record-main span,.data-daily-record-main small{font-size:.79rem;color:#eee6f8}
+.data-daily-duration{white-space:nowrap;font-size:.9rem}
+.data-daily-spanner{padding:3px!important;min-width:44px;min-height:44px}
+.data-daily-pie .data-chart-legend button{background:#362943;color:#f7f4fc;overflow-wrap:anywhere;min-width:0}
+.data-daily-pie .data-chart-legend button strong{font-size:.82rem;white-space:nowrap}
+.data-daily-pie .data-donut{width:min(100%,180px);max-width:180px}
+.data-daily-detail{display:grid;gap:6px;text-align:center;margin:12px 0}
+.data-daily-detail>strong{font-size:2rem}
+.data-daily-detail>span{font-size:1rem}
+@media(max-width:380px){.data-daily-nav{grid-template-columns:42px minmax(0,1fr) 42px}.data-daily-nav button:last-child{grid-column:1/-1}.data-daily-record-main strong{font-size:.9rem}}
