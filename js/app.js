@@ -278,7 +278,9 @@ function dailyGrindPage(){
  const nav=tabs([['care','All'],['cat','Cat Tray'],['aquatic','Fish · Isopods · Plants'],['often','Little & Often']],grindSection==='often'?'often':(['cat','aquatic'].includes(grindSection)?grindSection:'care'),'open-grind');
  if(grindSection==='often')return `<section class="new-grind-page little-often-page"><h2>Little & Often</h2>${nav}${quickGrid()}${button('＋ Add Little & Often','quick-add','','primary')}${button('Back to home','navigate','home','ghost')}</section>`;
  const rows=(CARE?.rules(board)||[]).filter(r=>grindSection==='care'||r.group===grindSection||grindSection==='aquatic'&&r.group==='custom');
- return `<section class="new-grind-page"><h2>${grindSection==='cat'?'Cat Tray':grindSection==='aquatic'?'Fish · Isopods · Plants':'Pet & plant care'}</h2>${nav}<p class="small">Edit care tasks or add your own reminders. Settings are saved in this browser; completion history can sync.</p><div class="tidy-care-list compact-care-list">${rows.map(r=>{const state=CARE.status(board,r.id),previous=CARE.wins(board,r.id);return `<article class="tidy-care-card compact-care-card"><div class="row spread"><strong>${esc(r.title)}</strong>${carePill(state)}</div><div class="small">${state.days===null?'No completion recorded':state.days+' day'+(state.days===1?'':'s')+' since last done'} · ${previous.length} completion${previous.length===1?'':'s'}</div>${state.warning&&state.state!=='green'?`<p>${esc(state.warning)}</p>`:''}<div class="row">${button('I did a thing!','care-done',r.id,'complete')}${previous.length?button('Undo last','care-undo',r.id,'ghost',`data-completion-id="${esc(previous[0].id)}"`):''}${button('Edit','care-edit',r.id,'ghost')}</div></article>`;}).join('')}</div>${button('＋ Add custom care task','care-add','','primary')}${button('Back to home','navigate','home','ghost')}</section>`;
+ return `<section class="new-grind-page"><h2>${grindSection==='cat'?'Cat Tray':grindSection==='aquatic'?'Fish · Isopods · Plants':'Pet & plant care'}</h2>${nav}<p class="small">Edit care tasks or add your own reminders. Settings are saved in this browser; completion history can sync.</p><div class="tidy-care-list compact-care-list">${rows.map(r=>{const state=CARE.status(board,r.id),previous=CARE.wins(board,r.id);
+ const selected=typeof board.features.catTrayDoingNow==='string'&&!previous.some(w=>w.id===board.features.catTrayDoingNow);
+ return `<article class="tidy-care-card compact-care-card"><div class="row spread"><strong>${esc(r.title)}</strong>${carePill(state)}</div><div class="small">${state.days===null?'No completion recorded':state.days+' day'+(state.days===1?'':'s')+' since last done'} · ${previous.length} completion${previous.length===1?'':'s'}</div>${state.warning&&state.state!=='green'?`<p>${esc(state.warning)}</p>`:''}<div class="row">${button('I did a thing!','care-done',r.id,'complete')}${previous.length?button('Undo last','care-undo',r.id,'ghost',`data-completion-id="${esc(previous[0].id)}"`):''}${button('Edit','care-edit',r.id,'ghost')}${r.id==='cat'?button(selected?'Not on it':'Add to Doing Now','cat-tray-select',r.id,'ghost',`aria-pressed="${selected}" aria-label="${selected?'Remove from':'Add to'} Doing Now: ${esc(r.title)}"`):''}</div></article>`;}).join('')}</div>${button('＋ Add custom care task','care-add','','primary')}${button('Back to home','navigate','home','ghost')}</section>`;
 }
 function voiceCapture(){const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition;
  dialog('Speak a side task',`<p class="small">${Recognition?'Tap Start listening and speak naturally.':'Speech recognition is unavailable in this browser. You can type instead.'} Review the words before saving.</p><div class="row">${Recognition?button('🎙 Start listening','voice-listen','','primary'):''}<span id="voice-status" role="status" aria-live="polite"></span></div>${field('Side task or homeless item','voiceTitle','','text','required maxlength="180" placeholder="Find a home for spare cables"')}${select('Save as','voiceType',[['side','Side task'],['homeless','Homeless item']],'side')}`,fd=>{
@@ -287,8 +289,10 @@ function voiceCapture(){const Recognition=window.SpeechRecognition||window.webki
  },{saveLabel:'Save and return'});
 }
 function beginVoiceListening(){const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition;if(!Recognition){notice('Speech recognition is unavailable. Type the Side task instead.');return;}try{const rec=new Recognition();rec.lang='en-GB';rec.interimResults=false;rec.maxAlternatives=1;const label=editor.querySelector('#voice-status');if(label)label.textContent='Listening…';rec.onresult=e=>{const value=String(e.results[0][0].transcript||'');const input=editor.querySelector('[name="voiceTitle"]');if(input){input.value=value;input.dispatchEvent(new Event('input',{bubbles:true}));}if(label)label.textContent='Heard. Check the words before saving.';};rec.onerror=e=>{if(label)label.textContent='Microphone: '+e.error+'. Try typing.';};rec.onend=()=>{if(label&&label.textContent==='Listening…')label.textContent='Stopped listening.';};rec.start();dialogCleanup=()=>rec.abort();}catch(e){notice('Microphone is not available: '+e.message);}}
-function home(){const body=`<div class="house"><div class="house-canvas"><img src="${asset('house.png')}" alt="Tidy-ish illustrated house with named rooms" fetchpriority="high">${rooms().map(r=>{const p=positions[houseKey(r)];if(!p)return '';const m=M.mess(board,r);return button(`<span class="home-meter"><span class="home-meter-fill" style="width:${M.cleanPercent(m)}%"></span><span class="phrase">${esc(M.phrase(m))}</span></span>`,'room',r.id,'house-hit',`style="left:${p[0]}%;top:${p[1]}%;width:${p[2]}%;height:${p[3]}%" aria-label="Open ${esc(r.name)}. Cleanliness ${Math.round(M.cleanPercent(m))} percent"`)}).join('')}</div></div>`;
-return body+`<div class="padded"><div class="meter-label">${esc(M.phrase(M.householdMess(board)))}</div><div class="home-links">${button('Extra rooms','extra')}${button('All rooms','all-rooms')}</div>${cleaningClockPanel()}${seasonalHomeSection()}${whatDoIReadOnly()}${dailyGrindTiles()}${customWarningHomeIcons()}${homeSortingOrFloors()}${button(`Doing Now · ${M.doing(board).filter(t=>!t.done).length}`,'navigate','doing','wide')}${card(`${totalPoints()} points · ${F().wins.length+(F().taskDataArchives||[]).filter(a=>a.kind==='completion').reduce((n,a)=>n+(Number(a.count)||0),0)} completed`,'small')}</div>`;}
+function home(){const catSelection=F().catTrayDoingNow;
+const activeCatTray=typeof catSelection==='string'&&!CARE.wins(board,'cat').some(w=>w.id===catSelection);
+const body=`<div class="house"><div class="house-canvas"><img src="${asset('house.png')}" alt="Tidy-ish illustrated house with named rooms" fetchpriority="high">${rooms().map(r=>{const p=positions[houseKey(r)];if(!p)return '';const m=M.mess(board,r);return button(`<span class="home-meter"><span class="home-meter-fill" style="width:${M.cleanPercent(m)}%"></span><span class="phrase">${esc(M.phrase(m))}</span></span>`,'room',r.id,'house-hit',`style="left:${p[0]}%;top:${p[1]}%;width:${p[2]}%;height:${p[3]}%" aria-label="Open ${esc(r.name)}. Cleanliness ${Math.round(M.cleanPercent(m))} percent"`)}).join('')}</div></div>`;
+return body+`<div class="padded"><div class="meter-label">${esc(M.phrase(M.householdMess(board)))}</div><div class="home-links">${button('Extra rooms','extra')}${button('All rooms','all-rooms')}</div>${cleaningClockPanel()}${seasonalHomeSection()}${whatDoIReadOnly()}${dailyGrindTiles()}${customWarningHomeIcons()}${homeSortingOrFloors()}${button(`Doing Now · ${M.doing(board).filter(t=>!t.done).length+Number(activeCatTray)}`,'navigate','doing','wide')}${card(`${totalPoints()} points · ${F().wins.length+(F().taskDataArchives||[]).filter(a=>a.kind==='completion').reduce((n,a)=>n+(Number(a.count)||0),0)} completed`,'small')}</div>`;}
 function cleaningClockPanel(){
  const row=M.cleaningActive(board),state=row?.state||'idle';
  const controls=state==='idle'?button('Clock in','cleaning-start','','primary'):button(state==='running'?'Pause':'Resume',state==='running'?'cleaning-pause':'cleaning-resume','','ghost')+button('Clock out','cleaning-finish','','primary');
@@ -441,9 +445,17 @@ function doingChildren(t,parent='',depth=0){
  ${button(c.done?'Undo':t.children.some(x=>x.parentId===c.id)?'Done em all':'✓ Done it!','child-complete',t.id,c.done?'child-undo':'child-done',`data-child="${esc(c.id)}"`)}
  </div>${doingChildren(t,c.id,depth+1)}`).join('');
 }
-function completedDoingList(tasks){
- if(!tasks.length)return '';
- return `<section class="doing-finished" aria-label="Recently completed tasks"><h2>Completed</h2><div class="doing-finished-rows">${tasks.map(t=>`<div class="doing-finished-row"><span>✓ ${esc(t.title)}</span>${button('Undo','complete',t.id,'doing-undo')}</div>`).join('')}</div></section>`;
+function catTrayDoingCard(item,pos){
+ return `<article class="task doing-task position-colour-${D.palette(pos)}"${doingPositionStyle(pos)} data-care-id="cat">
+ <div class="doing-task-main">
+ ${button('Not on it','cat-tray-select','cat','select-task doing-select',`aria-pressed="true" aria-label="Remove from Doing Now: ${esc(item.title)}"`)}
+ <div class="doing-task-center"><strong class="doing-task-title">${esc(item.title)}</strong></div>
+ ${button('✓ I did a thing!','care-done','cat','complete doing-complete','data-doing-now="true"')}
+ </div></article>`;
+}
+function completedDoingList(tasks,catWin=null){
+ if(!tasks.length&&!catWin)return '';
+ return `<section class="doing-finished" aria-label="Recently completed tasks"><h2>Completed</h2><div class="doing-finished-rows">${tasks.map(t=>`<div class="doing-finished-row"><span>✓ ${esc(t.title)}</span>${button('Undo','complete',t.id,'doing-undo')}</div>`).join('')}${catWin?`<div class="doing-finished-row"><span>✓ ${esc(catWin.title)}</span>${button('Undo','care-undo','cat','doing-undo',`data-completion-id="${esc(catWin.id)}" aria-label="Undo ${esc(catWin.title)}"`)}</div>`:''}</div></section>`;
 }
 function doingPage(){
  const nav=tabs([['doing','Doing Now'],['laundry','Laundry'],['attention','Needs Done']],doingTab,'doing-tab','nested');
@@ -451,9 +463,14 @@ function doingPage(){
  const list=visibleTasks(),active=list.filter(t=>!t.done),now=Date.now();
  const seasonal=doingTab==='doing'?(SW?.activeGroups(board,M.date())||[]):[],seasonalIds=new Set(seasonal.flatMap(g=>g.tasks.map(t=>t.id))),ordinary=active.filter(t=>!seasonalIds.has(t.id));
  const seasonalHtml=seasonal.map(g=>{const tasks=active.filter(t=>g.tasks.some(x=>x.id===t.id)),key=`seasonal:${g.id}`,isClosed=doingCollapsed.has(key);return tasks.length?`<section class="seasonal-doing-section room-task-section"><div class="room-heading">${button(`${isClosed?'▸':'▾'} ${esc(g.name)}`,'doing-collapse-seasonal',g.id,'wide ghost',`aria-expanded="${!isClosed}"`)}</div>${isClosed?'':taskList(tasks)}</section>`:'';}).join('');
+ const catSelection=doingTab==='doing'?board.features?.catTrayDoingNow:undefined;
+ const catWin=typeof catSelection==='string'&&catSelection?CARE.wins(board,'cat').find(w=>w.id===catSelection):null;
+ const cat=typeof catSelection==='string'&&!catWin?{room:'cats',title:CARE.rule('cat',board).title}:null;
+ if(cat)ordinary.push(cat);
+ const renderGroup=cat?(rows,offset)=>rows.map((t,i)=>t===cat?catTrayDoingCard(t,offset+i):doingTaskCard(t,offset+i)).join(''):taskList;
  const recent=list.filter(t=>t.done&&M.isTaskCompletionVisible(board,t,now)).sort((a,z)=>M.taskCompletionTime(board,z)-M.taskCompletionTime(board,a));
  const view=`<div class="doing-view" role="group" aria-label="Task view">${button('Compact','set-doing-view','compact',doingDetailed?'':'selected',`aria-pressed="${!doingDetailed}"`)}${button('Detailed','set-doing-view','detailed',doingDetailed?'selected':'',`aria-pressed="${doingDetailed}"`)}</div>`;
- return `<div class="doing-board">${nav}<div class="doing-toolbar">${view}${button('＋ Add a task','add-task','','add-task-button')}${button('▧ Photo list','photo-task-import','','ghost photo-task-import','aria-label="Add tasks from a photo"')}${button('Doing Now Focus','doing-focus','','doing-focus-entry')}</div>${seasonalHtml}${ordinary.length?groupedTasks(ordinary):!seasonalHtml?'<p class="empty">No active tasks to show</p>':''}${completedDoingList(recent)}${deleted&&deleted.page===pageKey()?button('Undo deleted','undo-delete','','ghost'):''}</div>`;
+ return `<div class="doing-board">${nav}<div class="doing-toolbar">${view}${button('＋ Add a task','add-task','','add-task-button')}${button('▧ Photo list','photo-task-import','','ghost photo-task-import','aria-label="Add tasks from a photo"')}${button('Doing Now Focus','doing-focus','','doing-focus-entry')}</div>${seasonalHtml}${ordinary.length?groupedTasks(ordinary,renderGroup):!seasonalHtml?'<p class="empty">No active tasks to show</p>':''}${completedDoingList(recent,catWin&&M.isTaskCompletionVisible(null,{id:catWin.id,done:true,completedAt:catWin.at},now)?catWin:null)}${deleted&&deleted.page===pageKey()?button('Undo deleted','undo-delete','','ghost'):''}</div>`;
 }
 function guardianThumb(id){
  const r=room(id);if(!r)return '';
@@ -461,7 +478,7 @@ function guardianThumb(id){
  const art=window.TidyActivityData?.artForRoom?.(r.id);
  return art?`<span class="guardian-thumb guardian-thumb-calendar" style="background-image:url('${asset(`activity-calendar/${art}`)}')" role="img" aria-label="${esc(r.name)} character"></span>`:'<span class="guardian-thumb simple-room" aria-hidden="true">⌂</span>';
 }
-function groupedTasks(list){if(!list.length)return '<p class="empty">No tasks to show</p>';const side=route==='side',doing=route==='doing',groups=[...new Set(list.map(t=>t.room??''))],state=side?sideCollapsed:doing?doingCollapsed:collapsed;return groups.map(id=>{const key=side?JSON.stringify([sideTab,id]):doing?`room:${id}`:id,isClosed=state.has(key);const group=list.filter(t=>(t.room??'')===id);const offset=groups.slice(0,groups.indexOf(id)).reduce((sum,prev)=>sum+list.filter(t=>(t.room??'')===prev).length,0);return `<section class="room-task-section room-tone-${Math.max(0,rooms().findIndex(r=>r.id===id))%12}"><div class="room-heading"><div class="room-heading-identity">${guardianThumb(id)}${button(`${isClosed?'▸':'▾'} ${esc(room(id)?.name||'Homeless')}`,'collapse',id,'ghost grow room-name',`aria-expanded="${!isClosed}"`)}</div>${side?'':`<div class="room-heading-controls">${room(id)?button('Focus','focus',id,'room-focus'):''}${button('Tools','tools',id,'room-tools')}</div>`}</div>${isClosed?'':taskList(group,offset)}</section>`;}).join('');}
+function groupedTasks(list,renderGroup=taskList){if(!list.length)return '<p class="empty">No tasks to show</p>';const side=route==='side',doing=route==='doing',groups=[...new Set(list.map(t=>t.room??''))],state=side?sideCollapsed:doing?doingCollapsed:collapsed;return groups.map(id=>{const key=side?JSON.stringify([sideTab,id]):doing?`room:${id}`:id,isClosed=state.has(key);const group=list.filter(t=>(t.room??'')===id);const offset=groups.slice(0,groups.indexOf(id)).reduce((sum,prev)=>sum+list.filter(t=>(t.room??'')===prev).length,0);return `<section class="room-task-section room-tone-${Math.max(0,rooms().findIndex(r=>r.id===id))%12}"><div class="room-heading"><div class="room-heading-identity">${guardianThumb(id)}${button(`${isClosed?'▸':'▾'} ${esc(room(id)?.name||'Homeless')}`,'collapse',id,'ghost grow room-name',`aria-expanded="${!isClosed}"`)}</div>${side?'':`<div class="room-heading-controls">${room(id)?button('Focus','focus',id,'room-focus'):''}${button('Tools','tools',id,'room-tools')}</div>`}</div>${isClosed?'':renderGroup(group,offset)}</section>`;}).join('');}
 
 function sidePage(){return `${tabs(sideChoices(),sideTab,'side-tab','nested')}${button('＋ New tab','new-side-tab','', 'ghost')}${taskToolbar()}<div class="side-task-board">${groupedTasks(visibleTasks())}</div>`;}
 function laundryRewashHost(load){
@@ -1819,7 +1836,19 @@ const actions={
  'occasional-done':el=>confirmDialog('Complete this occasional job?', 'This records one point and starts the next interval from the real completion date.',()=>change(b=>OCC.complete(b,el.dataset.id,M)),'Complete'),
  'occasional-undo':el=>confirmDialog('Undo last occasional completion?', 'This removes only the most recent recorded win and restores the previous due date.',()=>change(b=>OCC.undo(b,el.dataset.id)),'Undo'),
  'occasional-delete':el=>confirmDialog('Delete occasional job?', 'The job will be removed, but its historical completion records and points remain.',()=>change(b=>{b.tasks=b.tasks.filter(t=>t.id!==el.dataset.id);b.doingOrder=b.doingOrder.filter(x=>x!==el.dataset.id)}),'Delete job'),
- 'care-done':el=>change(b=>CARE.complete(b,el.dataset.id,M.uid)),
+ // Browser-local selection: absent means unselected, empty means pending, and a win ID marks completion.
+ 'cat-tray-select':()=>change(b=>{
+  const selected=b.features.catTrayDoingNow;
+  if(typeof selected==='string'&&!CARE.wins(b,'cat').some(w=>w.id===selected))delete b.features.catTrayDoingNow;
+  else b.features.catTrayDoingNow='';
+ },{sync:false}),
+ 'care-done':el=>change(b=>{
+  const id=el.dataset.id,selected=b.features.catTrayDoingNow;
+  const catPending=id==='cat'&&typeof selected==='string'&&!CARE.wins(b,id).some(w=>w.id===selected);
+  if(el.dataset.doingNow&&!catPending)throw Error('Cat Tray is no longer selected.');
+  const win=CARE.complete(b,id,M.uid);
+  if(catPending)b.features.catTrayDoingNow=win.id;
+ }),
  'care-undo':el=>{const id=el.dataset.id,winId=el.dataset.completionId;if(!winId)return;confirmDialog('Undo last care completion?','This removes only the selected completion and its point.',()=>change(b=>{if(!CARE.undo(b,id,winId))throw Error('That completion is no longer available.');}),'Undo last');},
  'care-add':()=>careEditor(),
  'care-edit':el=>careEditor(el.dataset.id),
