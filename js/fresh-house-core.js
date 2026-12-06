@@ -23,6 +23,7 @@
    // Preserve history only for selected tasks, not other tasks, care, laundry or unrelated day symbols.
    original.features.wins=original.features.wins.filter(w=>allowed.has(w.taskId)||allowed.has(w.rootId));
    original.features.questTimings=(original.features.questTimings||[]).filter(r=>allowed.has(r.taskId));
+   original.features.taskDataArchives=(original.features.taskDataArchives||[]).filter(r=>allowed.has(r.taskId));
    original.features.activityDiary={annotations:{},earned:[]};
    original.features.items=(original.features.items||[]).filter(i=>!['homeless','laundry'].includes(i.kind));
    // Reset household-wide cycles and unrelated older aggregate records in a partial transfer.
@@ -45,6 +46,11 @@
   if(chooseAll&&original.features.completionSummaries?.length)payload.completionArchive=M.clone(original.features.completionSummaries);
   S.validateRaw(payload);
   const imported=S.importRaw(M.clone(payload));
+  for(const field of ['questTimings','taskDataArchives']){
+   if(!S.equal(original.features[field]||[],imported.features[field])){
+    throw Error('Timing attempts or Task Data archives failed to round-trip. Nothing sent.');
+   }
+  }
   const afterTasks=imported.tasks.flatMap(t=>[t,...t.children]);
   if(beforeTasks.length!==afterTasks.length||original.features.wins.length!==imported.features.wins.length)throw Error('A task or completion was lost during sharing conversion. Nothing sent.');
   if(chooseAll&&JSON.stringify(original.features.completionSummaries||[])!==JSON.stringify(imported.features.completionSummaries||[]))throw Error('Archived history failed to round-trip. Nothing sent.');
