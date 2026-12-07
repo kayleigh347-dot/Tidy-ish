@@ -175,11 +175,12 @@ const backRouteNames=new Set(['home','room','doing','calendar','data','side','mo
 const settingsTabs=[['backup','Backup'],['household','Household & profile'],['preferences','Preferences'],['rooms','Rooms & tools'],['schedule','Schedule'],['about','About']];
 let settingsTab='backup';
 const validSettingsTab=id=>settingsTabs.some(([key])=>key===id);
-function backState(depth){return {route,roomId,tab,doingTab,sideTab,grindSection,libraryTab,settingsTab,...(['christmas-gifts','christmas-wrap'].includes(route)?{christmasGiftId,christmasPerson}:{}),dataView:typeof dataView==='string'?dataView:undefined,depth};}
+function backState(depth,roomTabChild=false){return {route,roomId,tab,...(roomTabChild?{roomTabChild:true}:{}),doingTab,sideTab,grindSection,libraryTab,settingsTab,...(['christmas-gifts','christmas-wrap'].includes(route)?{christmasGiftId,christmasPerson}:{}),dataView:typeof dataView==='string'?dataView:undefined,depth};}
 function rememberBackState(){
  try{
   const saved=window.history.state||{},depth=Number.isInteger(saved.tidyishBack?.depth)?Math.max(0,saved.tidyishBack.depth):0;
-  window.history.replaceState({...saved,tidyishBack:backState(depth)},'',window.location.href);
+  const child=saved.tidyishBack?.roomTabChild===true&&route==='room'&&tab!=='tasks'&&saved.tidyishBack.roomId===roomId;
+  window.history.replaceState({...saved,tidyishBack:backState(depth,child)},'',window.location.href);
   return depth;
  }catch{return 0;}
 }
@@ -199,8 +200,22 @@ function navigate(next,id,view){
  try{window.history.pushState({tidyishBack:backState(depth+1)},'',window.location.href);}catch{}
  render();window.scrollTo(0,0);if(['seasonal','christmas-gifts','christmas-wrap'].includes(route))playChristmasJingle();
 }
+function selectRoomTab(id){
+ if(route!=='room'||editor.open||!['tasks','side','homeless','saved'].includes(id)||id===tab)return;
+ const state=window.history.state?.tidyishBack;
+ const child=state?.roomTabChild===true&&state.roomId===roomId&&state.depth>0;
+ if(id==='tasks'&&child){window.history.back();return;}
+ const fromMain=tab==='tasks';
+ const depth=rememberBackState();
+ clearRoomSavedSelection();tab=id;search='';openTasks.clear();
+ if(fromMain&&id!=='tasks'){
+  try{window.history.pushState({tidyishBack:backState(depth+1,true)},'',window.location.href);}catch{rememberBackState();}
+ }else rememberBackState();
+ render();window.scrollTo(0,0);
+}
 function back(){
  if(editor.open){closeDialog();return;}
+ if(route==='room'&&tab!=='tasks'){selectRoomTab('tasks');return;}
  const depth=window.history.state?.tidyishBack?.depth;
  if(Number.isInteger(depth)&&depth>0){window.history.back();return;}
  if(route!=='home')navigate('home');
@@ -210,7 +225,7 @@ window.addEventListener('popstate',event=>{
  if(!previous||!backRouteNames.has(previous.route))return;
  if(editor.open&&!closeDialog()){
   // Keep the unsaved dialog open, restoring the current history entry.
-  try{window.history.pushState({tidyishBack:backState((previous.depth||0)+1)},'',window.location.href);}catch{}
+  try{window.history.pushState({tidyishBack:backState((previous.depth||0)+1,route==='room'&&tab!=='tasks'&&previous.route==='room'&&previous.roomId===roomId&&previous.tab==='tasks')},'',window.location.href);}catch{}
   return;
  }
  clearRoomSavedSelection();
@@ -229,7 +244,11 @@ if(savedBack&&backRouteNames.has(savedBack.route)){
  tab=savedBack.tab||tab;doingTab=savedBack.doingTab||doingTab;sideTab=savedBack.sideTab||sideTab;grindSection=savedBack.grindSection||'cat';if(['saved','custom','occasional','seasonal'].includes(savedBack.libraryTab))libraryTab=savedBack.libraryTab;
  if(typeof dataView==='string'&&['day','overview','history','task-times','daybook'].includes(savedBack.dataView))dataView=savedBack.dataView;
 }
-rememberBackState();
+// Upgrade old history entries that stored a room subtab in place of Tasks.
+if(route==='room'&&tab!=='tasks'&&!savedBack?.roomTabChild){
+ const restoredTab=tab;tab='tasks';const depth=rememberBackState();tab=restoredTab;
+ try{window.history.pushState({tidyishBack:backState(depth+1,true)},'',window.location.href);}catch{rememberBackState();}
+}else rememberBackState();
 function tabs(entries,chosen,action,cls=''){return `<div class="tabs ${cls}" role="tablist">${entries.map(([id,label])=>button(esc(label),action,id,id===chosen?'active':'',`role="tab" aria-selected="${id===chosen}"`)).join('')}</div>`;}
 const CARE_TASK_ICON=Object.freeze({cat:'🐈','fish-topup':'🐟','fish-outside':'🧽','fish-inside':'🐠',isopods:'🪲',plants:'🪴'}),CARE_STATE_ICON=Object.freeze({green:'✓',blue:'●',orange:'▲',red:'!',flashing:'‼'}),CARE_STATE_ORDER={green:0,blue:1,orange:2,red:3,flashing:4};
 function careWarnings(){return (CARE?.rules(board)||[]).map(rule=>({rule,state:CARE.status(board,rule.id)})).filter(item=>item.state.state!=='green').sort((a,b)=>(CARE_STATE_ORDER[b.state.state]||0)-(CARE_STATE_ORDER[a.state.state]||0));}
@@ -1955,7 +1974,7 @@ const actions={
  'saved-review-duplicates':()=>reviewAllSavedDuplicates(),
  'saved-merge-history':el=>savedTaskHistory(el.dataset.id),
  'undo-saved-merge':el=>confirmDialog('Restore separate saved tasks?','Restore the saved definitions and separate their histories. Original completions and points will not change.',()=>change(b=>L.undoSavedMerge(b,el.dataset.id,M)),'Undo merge'),
- 'room-tab':el=>{if(el.dataset.id!=='saved')clearRoomSavedSelection();tab=el.dataset.id;search='';rememberBackState();render()},
+ 'room-tab':el=>selectRoomTab(el.dataset.id),
  'room-saved-sort':el=>{if(route==='room'&&tab==='saved'&&['name','frequency'].includes(el.dataset.id)){roomSavedSort=el.dataset.id;render();}},'doing-tab':el=>{doingTab=el.dataset.id;search='';render()},'side-tab':el=>{sideTab=el.dataset.id;render()},
  view:()=>{detailed=!detailed;render()},'set-doing-view':el=>{doingDetailed=el.dataset.id==='detailed';try{localStorage.setItem(DOING_VIEW_KEY,doingDetailed?'detailed':'compact')}catch{}render()},'task-menu':el=>{const t=task(el.dataset.id);if(!t)return;dialog('Task actions · '+t.title,`<div class="doing-menu-grid">${button('✎ Edit task','edit-task',t.id)}${button('Mess impact · '+esc(String(t.messImpact||'normal')),'edit-mess-impact',t.id)}${button('＋ Add subtask','add-child',t.id)}${button(stopwatch+' Timer','timer',t.id)}${button('Task Data','data-open-task',t.id)}${button(M.paused(t)?'Resume task':'Pause task','pause-task',t.id)}</div>${detail('More actions',`<div class="doing-menu-grid task-secondary-actions">${!t.side?button('Move to Side Task','move-side-quest',t.id,'ghost'):!mainTaskMoveBlocker(board,t)?button('Move to main task','move-main-task',t.id,'ghost'):''}${button('Save reusable','save-template',t.id)}${t.done&&!t.side&&!t.scheduleMakerManaged&&!t.tidyScheduleV3?button('Do again','library-reactivate',t.id,'ghost'):''}${button('Delete task','delete-task',t.id)}</div>`)}${t.notes?`<p>${esc(t.notes).replace(/\n/g,'<br>')}</p>`:''}${t.tools?`<p class="small">Tools: ${esc(t.tools).replace(/\n/g,', ')}</p>`:''}${t.image?`<img class="attachment" src="${safeImage(t.image)}" alt="Task attachment">`:''}`)},search:()=>{uiSearch=!uiSearch;if(!uiSearch)search='';render();$('#task-search')?.focus()},
  'add-task':()=>taskEditor(),'task-title-suggestion-use':el=>useTaskTitleSuggestion(el),'task-title-suggestion-dismiss':()=>dismissTaskTitleSuggestion(),'photo-task-import':()=>openPhotoTaskImport(),'photo-task-read':()=>readPhotoTaskList(),'edit-task':el=>taskEditor(task(el.dataset.id)),'edit-mess-impact':el=>editTaskMessImpact(el.dataset.id),'move-side-quest':el=>{const t=task(el.dataset.id);if(!t||t.side)return;confirmDialog('Move to Side Task?',`Move “${t.title}” out of room tasks and into Side Tasks? Its room, subtasks and history stay attached.`,()=>{const ok=change(b=>{const moved=b.tasks.find(x=>x.id===el.dataset.id);if(moved){moved.side=true;moved.sideKind='organisation';}});if(ok)notice('Moved to Side Tasks');return ok;},'Move')},expand:el=>{const id=el.dataset.id;openTasks.has(id)?openTasks.delete(id):openTasks.add(id);render()},
