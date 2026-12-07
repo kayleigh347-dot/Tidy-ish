@@ -75,3 +75,6 @@
 .room-saved-colour-5{--saved-row-colour:#51406d}
 .room-saved-colour-6{--saved-row-colour:#67412c}
 .room-saved-colour-7{--saved-row-colour:#294a66}
+
+.room-saved-row:has([data-action="saved-merge-history"]){flex-wrap:wrap}
+.room-saved-row [data-action="saved-merge-history"]{min-height:44px;max-width:100%;white-space:normal}

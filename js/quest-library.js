@@ -198,7 +198,90 @@ function isCustomTask(t){
  if(t.source&& !['custom','manual','user'].includes(t.source))return false;
  return kindAllowed({...t,side:false});
 }
-function linkedTemplate(board,t){return (board.features?.templates||[]).find(x=>x.sourceTaskId===t.id)||null;}
+
+// Conservative duplicate key: punctuation and an optional definite article.
+// Never use fuzzy search synonym scores to decide that two tasks are identical.
+const savedKey=t=>JSON.stringify([String(t.room||''),!!t.side,fold(t.title).split(' ').filter(w=>w!=='the').join(' ')]);
+function duplicateSaved(board,item,exclude=''){
+ const key=savedKey(item);
+ return (board.features?.templates||[]).find(t=>t.id!==exclude&&savedKey(t)===key)||null;
+}
+function savedDuplicateGroups(board){
+ const groups=new Map();
+ for(const t of board.features?.templates||[]){const k=savedKey(t);if(!groups.has(k))groups.set(k,[]);groups.get(k).push(t);}
+ return [...groups.values()].filter(rows=>rows.length>1);
+}
+function savedLineage(t){
+ const definitions=[t,...(t.mergedSavedDefinitions||[])];
+ return {definitions,templateIds:new Set(definitions.map(x=>x.id)),sourceIds:new Set(definitions.flatMap(x=>[x.sourceTaskId,...(x.mergedSavedSourceIds||[])]).filter(Boolean))};
+}
+function savedHistory(board,t){
+ const {templateIds,sourceIds}=savedLineage(t);
+ const roots=(board.tasks||[]).filter(r=>r.room===t.room&&!!r.side===!!t.side&&(sourceIds.has(r.id)||sourceIds.has(r._sharedId)||templateIds.has(r.templateId)));
+ const rootIds=new Set([...sourceIds,...roots.flatMap(r=>[r.id,r._sharedId].filter(Boolean))]);
+ for(const w of board.features?.wins||[])if(w.room===t.room&&templateIds.has(w.templateId)&&w.rootId)rootIds.add(w.rootId);
+ const ids=new Set([...rootIds,...roots.flatMap(r=>(r.children||[]).map(c=>c.id))]);
+ const eligible=w=>w.room===t.room&&!w._laundry&&(!w._kind||['task','side'].includes(w._kind))&&(rootIds.has(w.rootId)||ids.has(w.taskId)||templateIds.has(w.templateId));
+ const wins=[...new Map((board.features?.wins||[]).filter(eligible).map(w=>[w.id,w])).values()];
+ for(const w of wins)if(w.taskId)ids.add(w.taskId);
+ const winIds=new Set(wins.map(w=>w.id));
+ const attempts=(board.features?.questTimings||[]).filter(a=>a.room===t.room&&(ids.has(a.taskId)||(a.completionWinIds||[]).some(id=>winIds.has(id))));
+ const archives=(board.features?.taskDataArchives||[]).filter(a=>a.room===t.room&&(ids.has(a.taskId)||rootIds.has(a.rootId)));
+ return {roots,rootIds,ids,wins,attempts,archives,points:wins.reduce((n,w)=>n+(Number(w.points)||0),0)+archives.filter(a=>a.kind==='completion').reduce((n,a)=>n+(Number(a.points)||0),0)};
+}
+function recommendedSavedSurvivor(rows){return [...rows].sort((a,b)=>b.children.length-a.children.length||Number(!!b.notes||!!b.tools||!!b.image)-Number(!!a.notes||!!a.tools||!!a.image)||Number(!!b.estimate)-Number(!!a.estimate)||Number(!!b.sourceTaskId)-Number(!!a.sourceTaskId)||Number(a.id.startsWith('common:'))-Number(b.id.startsWith('common:'))||a.id.localeCompare(b.id))[0];}
+function previewSavedMerge(board,ids,keepId){
+ const selected=[...new Set(ids)].sort().map(id=>(board.features.templates||[]).find(t=>t.id===id));
+ if(selected.length<2||selected.some(t=>!t))throw Error('Select at least two existing saved tasks.');
+ const keep=selected.find(t=>t.id===keepId);
+ if(!keep||selected.some(t=>t.room!==keep.room||!!t.side!==!!keep.side||t.taskType!==keep.taskType))throw Error('Merge only saved tasks of the same room and type.');
+ if(selected.some(t=>t.occasionKind||t.section==='Seasonal'||t.generatedFrom||t.scheduleMakerManaged||t.tidyScheduleV3))throw Error('Special or managed tasks need separate review.');
+ const definitions=selected.flatMap(t=>savedLineage(t).definitions.map(x=>{const copy={...x};delete copy.mergedSavedDefinitions;return copy;}));
+ if(new Set(definitions.map(t=>t.id)).size!==definitions.length)throw Error('Overlapping merge history. No changes made.');
+ // Preserve distinct schedules rather than silently choosing one.
+ const schedule=t=>JSON.stringify(['repeatDays','repeatMonths','repeatWeekdays','repeatRestDays','calendarEnabled','calendarSchedule','warningEnabled','warningFirstDue','warningRepeatDays','seasonMonth','seasonDay'].map(k=>t[k]??null));
+ const scheduled=selected.filter(t=>t.repeatDays||t.repeatMonths||t.repeatWeekdays?.length||t.calendarEnabled||t.warningEnabled||t.seasonMonth);
+ if(scheduled.length&&selected.some(t=>schedule(t)!==schedule(keep)))throw Error('Different schedules: edit them to match before merging.');
+ const keys=new Set(definitions.map(savedKey)),lineage=savedLineage({...keep,mergedSavedDefinitions:definitions.filter(t=>t.id!==keepId)});
+ const extraRoots=(board.tasks||[]).filter(r=>keys.has(savedKey(r))&&r.taskType===keep.taskType&&!r.templateId&&!r.generatedFrom&&!r.occasionKind&&!(board.features.templates||[]).some(t=>!lineage.templateIds.has(t.id)&&savedLineage(t).sourceIds.has(r.id)));
+ const sourceIds=[...new Set([...lineage.sourceIds,...extraRoots.map(t=>t.id)])];
+ const history=savedHistory(board,{...keep,mergedSavedDefinitions:definitions.filter(t=>t.id!==keepId),mergedSavedSourceIds:sourceIds});
+ const selectedSources=new Set(sourceIds);if((board.features.templates||[]).some(t=>!lineage.templateIds.has(t.id)&&[...savedLineage(t).sourceIds].some(id=>selectedSources.has(id))))throw Error('Another saved definition shares these task IDs. Review that overlap first.');
+ if(history.roots.filter(t=>!t.done&&!t.archived).length>1)throw Error('More than one active occurrence. Finish or review them separately before merging; none has been removed.');
+ const others=selected.filter(t=>t!==keep);
+ const conflicts=others.filter(t=>t.children?.length||t.notes&&t.notes!==keep.notes||t.tools&&t.tools!==keep.tools||Number(t.estimate)>0&&Number(t.estimate)!==Number(keep.estimate)||t.image&&t.image!==keep.image);
+ // The owner selects the surviving definition explicitly. All discarded
+ // definitions are retained verbatim, not merged by guessing subtask identity.
+ return {keep,others,definitions,history,conflicts,sourceIds,signature:JSON.stringify([selected,sourceIds,history.roots.map(t=>[t.id,t.done,t.archived]),history.wins.map(w=>w.id)])};
+}
+function mergeSaved(board,ids,keepId,signature,M){
+ const plan=previewSavedMerge(board,ids,keepId);
+ if(plan.signature!==signature)throw Error('Saved tasks changed. Reopen the merge preview.');
+ const hidden=new Set(board.features.hiddenTemplates||[]);
+ const retired=plan.definitions.filter(t=>t.id!==keepId).map(t=>M.clone(t));
+ const removed=new Set(plan.others.map(t=>t.id));
+ const keep=board.features.templates.find(t=>t.id===keepId);
+ const previous=M.clone(keep.mergedSavedDefinitions||[]),previousSources=M.clone(keep.mergedSavedSourceIds||[]),priorUndo=keep.savedMergeUndo?M.clone(keep.savedMergeUndo):null;
+ keep.mergedSavedDefinitions=retired;keep.mergedSavedSourceIds=plan.sourceIds;
+ keep.savedMergeUndo={removed:plan.others.map(t=>M.clone(t)),previous,previousSources,priorUndo,hidden:[...hidden].filter(id=>removed.has(id))};
+ // plan.keep points to keep; previous lineage must be captured before replacement.
+ board.features.templates=board.features.templates.filter(t=>!removed.has(t.id));
+ board.features.hiddenTemplates=(board.features.hiddenTemplates||[]).filter(id=>!removed.has(id));
+ return keep;
+}
+
+function reviewDuplicateGroups(board,room='all'){
+ const plans=[],blocked=[];for(const group of savedDuplicateGroups(board).filter(rows=>room==='all'||rows[0].room===room)){
+  const keep=recommendedSavedSurvivor(group);try{const plan=previewSavedMerge(board,group.map(t=>t.id),keep.id);if(plan.conflicts.length)blocked.push({group,reason:'Choose which detailed definition to keep using Merge selected.'});else plans.push(plan);}catch(e){blocked.push({group,reason:String(e.message||e)});}
+ }return {plans,blocked};
+}
+function undoSavedMerge(board,id,M){
+ const t=board.features.templates.find(t=>t.id===id),undo=t?.savedMergeUndo;if(!undo)throw Error('No saved merge to undo.');
+ if(undo.removed.some(x=>board.features.templates.some(y=>y.id===x.id)))throw Error('A removed definition already exists. Nothing changed.');
+ board.features.templates.push(...M.clone(undo.removed));t.mergedSavedDefinitions=M.clone(undo.previous||[]);t.mergedSavedSourceIds=M.clone(undo.previousSources||[]);if(undo.priorUndo)t.savedMergeUndo=M.clone(undo.priorUndo);else delete t.savedMergeUndo;
+ board.features.hiddenTemplates=[...new Set([...(board.features.hiddenTemplates||[]),...(undo.hidden||[])])];
+}
+function linkedTemplate(board,t){return (board.features?.templates||[]).find(x=>{const lineage=savedLineage(x);return lineage.sourceIds.has(t.id)||lineage.sourceIds.has(t._sharedId)||lineage.templateIds.has(t.templateId);})||null;}
 function matchesLibrary(t,opts){return (opts.room==='all'||t.room===opts.room)&&(opts.priority==='all'||Number(t.priority)===Number(opts.priority))&&(!opts.tag||tags(t).some(tag=>fold(tag)===fold(opts.tag)))&&scoring(t,opts.query)>0;}
 function libraryRows(board,options={}){
  const opts={room:'all',priority:'all',tag:'',query:'',...options},now=new Date(opts.now??Date.now()).getTime();if(!Number.isFinite(now))throw Error('Invalid library reference date.');
@@ -218,13 +301,13 @@ function roomSavedRows(board,room,sort='name'){
   if(!claims.has(taskId))claims.set(taskId,new Set());
   claims.get(taskId).add(templateId);
  };
- for(const t of board.features?.templates||[])claim(t.sourceTaskId,t.id);
- for(const t of board.tasks||[])claim(t.id,t.templateId);
+ const canonical=new Map();for(const t of board.features?.templates||[]){const lineage=savedLineage(t);for(const id of lineage.templateIds)canonical.set(id,t.id);for(const id of lineage.sourceIds)claim(id,t.id);}
+ for(const t of board.tasks||[])claim(t.id,canonical.get(t.templateId)||t.templateId);
  for(const win of board.features?.wins||[]){
   if(!win||!win.id||seen.has(win.id)||win.room!==room||!win.taskId||win.rootId!==win.taskId||win.aggregate||win._laundry||win._kind&&!['task','side'].includes(win._kind))continue;
   seen.add(win.id);
   const linked=new Set(claims.get(win.taskId)||[]);
-  if(win.templateId)linked.add(win.templateId);
+  if(win.templateId)linked.add(canonical.get(win.templateId)||win.templateId);
   if(linked.size!==1)continue;
   const id=linked.values().next().value;
   if(counts.has(id))counts.set(id,counts.get(id)+1);
@@ -242,6 +325,7 @@ function saveCustom(board,id,M,now=Date.now()){
 function saveFromTask(board,id,M){
  const original=(board.tasks||[]).find(t=>t.id===id);if(!original)throw Error('Task not found.');
  if(linkedTemplate(board,original)||(board.features.templates||[]).some(t=>t.id===original.templateId))throw Error('This task already has a saved reusable template.');
+ if(duplicateSaved(board,original))throw Error('A saved reusable task with this name already exists in this room. Use it or merge the saved tasks.');
  // Explicit template saving preserves definitions; autocomplete remains a smaller, non-scheduling draft.
  // Allowlist rather than cloning a live occurrence (which can contain history, timers or shared IDs).
  const fields={...draftFromSavedTask(original),room:original.room,side:!!original.side,sideKind:original.sideKind||'organisation',checkDays:Number(original.checkDays)||0,conditionMode:original.conditionMode||'as-needed',showInSuggestions:original.showInSuggestions!==false};
@@ -272,10 +356,12 @@ function activateSaved(board,id,selectedRooms,doing,M){
  const t=(board.features.templates||[]).find(x=>x.id===id);if(!t||(board.features.hiddenTemplates||[]).includes(id))throw Error('Saved task not available.');
  for(const room of [...new Set(selectedRooms)]){
   if(!board.rooms.some(r=>r.id===room&&!r.archived))throw Error('Choose an available room.');
-  const active=board.tasks.find(x=>x.room===room&&!x.archived&&!!x.side===!!t.side&&(x.templateId===id||x.id===t.sourceTaskId));
+  const lineage=savedLineage(t),matches=board.tasks.filter(x=>x.room===room&&!x.archived&&!!x.side===!!t.side&&(lineage.templateIds.has(x.templateId)||lineage.sourceIds.has(x.id)||lineage.sourceIds.has(x._sharedId)));
+  if(matches.filter(x=>!x.done).length>1)throw Error('Multiple active occurrences exist. Review them before adding another.');
+  const active=matches.find(x=>!x.done)||matches.find(x=>x.id===t.sourceTaskId||x.templateId===id)||matches[0];
   if(active){if(active.done){if(active.side)throw Error('This completed side task is kept in history. Add the reusable task to another room or edit the template.');M.reactivate(board,active.id);}if(doing)M.select(board,active.id,true);}
   else {const duplicate=findDuplicateTask(board,t.title,room,!!t.side);if(duplicate)throw Error('A task with this title already exists in this room. Choose or edit that task instead.');M.add(board,M.templateCopy(t,room,doing));}
  }
 }
-return Object.freeze({catalogue,availableTags,suggestion,addSuggestion,kindAllowed,scoring,matchSavedTask,autocompleteSavedTasks,isDoLaterTask,selectDoLaterTask,draftFromSavedTask,findDuplicateTask,hasActiveDuplicate,isCustomTask,linkedTemplate,libraryRows,roomSavedRows,hideCustom,saveCustom,saveFromTask,removeSaved,activateSaved,SUGGESTIONS});
+return Object.freeze({catalogue,availableTags,suggestion,addSuggestion,kindAllowed,scoring,matchSavedTask,autocompleteSavedTasks,isDoLaterTask,selectDoLaterTask,draftFromSavedTask,findDuplicateTask,hasActiveDuplicate,isCustomTask,duplicateSaved,savedDuplicateGroups,recommendedSavedSurvivor,reviewDuplicateGroups,savedLineage,savedHistory,previewSavedMerge,mergeSaved,undoSavedMerge,linkedTemplate,libraryRows,roomSavedRows,hideCustom,saveCustom,saveFromTask,removeSaved,activateSaved,SUGGESTIONS});
 });
