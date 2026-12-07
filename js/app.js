@@ -1576,10 +1576,33 @@ function timerDialog(t,cid=''){
 }
 function finishTimed(id,cid='',priorNote=''){
  const t=task(id),item=cid?t?.children.find(c=>c.id===cid):t;if(!t||!item||item.done)return;
- const elapsed=M.time(item);if(!hasTimedAttempt(item)){const done=()=>change(b=>{const current=b.tasks.find(x=>x.id===id),target=cid?current?.children.find(c=>c.id===cid):current;if(!current||!target||target.done)return;if(cid)M.completeChild(b,id,cid,true);else M.finish(b,id,true);});if(!cid&&t.children.some(c=>!c.done))confirmDialog('Done em all',`Complete all subtasks in ${t.title}?`,done,'Done em all');else done();return;}
+ const elapsed=M.time(item);if(!hasTimedAttempt(item)){const done=()=>change(b=>{const current=b.tasks.find(x=>x.id===id),target=cid?current?.children.find(c=>c.id===cid):current;if(!current||!target||target.done)return;if(cid)M.completeChild(b,id,cid,true);else M.finish(b,id,true);});if(cid&&confirmFinalChild(t,cid,done))return;if(!cid&&t.children.some(c=>!c.done))confirmDialog('Done em all',`Complete all subtasks in ${t.title}?`,done,'Done em all');else done();return;}
  const record=button('Yes, record this time','task-clock-commit',id,'complete',`data-child="${esc(cid)}" data-mode="valid"${elapsed>0?'':' disabled'}`);
  dialog('Finish Task?',`<p>Did this timed attempt reflect how long you worked on <strong>${esc(item.title)}</strong>?</p><p class="timer-value">${TIME.format(elapsed)}</p>${elapsed>0?'':'<p class="small">No time has elapsed yet. Continue working, or complete without recording time.</p>'}<label class="field">Optional note<textarea id="quest-timer-note" rows="2" placeholder="Why was this attempt different?">${esc(priorNote)}</textarea></label><div class="quest-timer-choices">${record}${button('I got distracted','task-clock-commit',id,'ghost',`data-child="${esc(cid)}" data-mode="distracted"`)}${button('Complete without using this time','task-clock-commit',id,'ghost',`data-child="${esc(cid)}" data-mode="no-time"`)}${button('Continue Working','task-clock-continue',id,'ghost',`data-child="${esc(cid)}"`)}</div><p class="small">If distracted, you can enter minutes lost so only working time informs the estimate. Leave minutes blank to exclude the attempt. Original time and note stay in history.</p>`);
 }
+
+function confirmFinalChild(t,cid,action){
+ if(!t||t.done||!cid||!t.children?.some(c=>c.id===cid&&!c.done))return false;
+ const family=new Set([cid]);
+ for(let i=0;i<t.children.length;i++)for(const c of t.children)if(family.has(c.parentId))family.add(c.id);
+ // The model derives intermediate group completion from its leaves.
+ const leaves=t.children.filter(c=>!t.children.some(x=>x.parentId===c.id));
+ if(!leaves.length||leaves.some(c=>!c.done&&!family.has(c.id)))return false;
+ const signature=JSON.stringify(t),binding=JSON.stringify(F().browserSync||null);
+ const byParent=new Map();
+ for(const c of t.children){const parent=c.parentId||'';if(!byParent.has(parent))byParent.set(parent,[]);byParent.get(parent).push(c);}
+ const visited=new Set();
+ const row=c=>{if(visited.has(c.id))return '';visited.add(c.id);
+  const children=(byParent.get(c.id)||[]).map(row).join('');
+  return `<li>${esc(c.title)} <small>${c.done?'Completed':family.has(c.id)?'Completing now':'Completes with subtasks'}</small>${children?'<ul>'+children+'</ul>':''}</li>`;};
+ const list=(byParent.get('')||[]).map(row).join('')+t.children.filter(c=>!visited.has(c.id)).map(row).join('');
+ dialog('Complete '+t.title+'?',`<p>This will finish the last remaining subtask and complete the parent task.</p><ul class="final-subtask-list">${list}</ul><p class="small">Cancel to leave the current completion and any timer unchanged.</p>`,()=>{
+  if((typeof pendingExternal!=='undefined'&&pendingExternal)||JSON.stringify(task(t.id))!==signature||JSON.stringify(F().browserSync||null)!==binding)throw Error('This task changed. Close the confirmation and check its current subtasks.');
+  if(action()!==false)closeDialog(true);
+ },{saveLabel:'Complete task'});
+ return true;
+}
+
 function completeSeasonalHomeTask(id){
  const t=task(id);if(!t||t.done)return;
  if(hasTimedAttempt(t)){finishTimed(t.id);return;}
@@ -1606,6 +1629,7 @@ function quickFinishTimed(id,cid=''){
  const durationMs=quickFinishElapsed(item);if(!durationMs)return false;
  const quick={durationMs,startedAt:item.startedAt,elapsed:item.elapsed};
  const save=()=>commitTimed(id,cid,'valid','',null,quick);
+ if(cid&&confirmFinalChild(t,cid,save))return;
  const family=new Set(cid?[cid]:t.children.map(c=>c.id));
  if(cid)for(let i=0;i<t.children.length;i++)for(const child of t.children)if(family.has(child.parentId))family.add(child.id);
  if(t.children.some(c=>c.id!==cid&&family.has(c.id)&&!c.done)){
@@ -1835,7 +1859,7 @@ const actions={
  'select-task':el=>change(b=>M.select(b,el.dataset.id,el.type==='checkbox'?el.checked:!task(el.dataset.id).doing)),
  'seasonal-home-complete':el=>completeSeasonalHomeTask(el.dataset.id),
  complete:el=>{const t=task(el.dataset.id);if(!t)return;if(!t.done&&hasTimedAttempt(t)){finishTimed(t.id);return;}const complete=()=>change(b=>M.finish(b,t.id,!t.done));if(!t.done&&t.children.some(c=>!c.done)){openTasks.add(t.id);confirmDialog('Done em all',`Complete all subtasks in ${t.title}?`,complete,'Done em all');}else complete()},
- 'child-complete':el=>{const t=task(el.dataset.id),c=t?.children.find(c=>c.id===el.dataset.child);if(!t||!c)return;if(!c.done&&hasTimedAttempt(c)){finishTimed(t.id,c.id);return;}const run=()=>change(b=>M.completeChild(b,t.id,c.id,!c.done));if(!c.done&&t.children.some(x=>x.parentId===c.id))confirmDialog('Done em all',`Complete all subtasks in ${c.title}?`,run,'Done em all');else run()},
+ 'child-complete':el=>{const t=task(el.dataset.id),c=t?.children.find(c=>c.id===el.dataset.child);if(!t||!c)return;if(!c.done&&hasTimedAttempt(c)){finishTimed(t.id,c.id);return;}const run=()=>change(b=>M.completeChild(b,t.id,c.id,!c.done));if(!c.done&&confirmFinalChild(t,c.id,run))return;if(!c.done&&t.children.some(x=>x.parentId===c.id))confirmDialog('Done em all',`Complete all subtasks in ${c.title}?`,run,'Done em all');else run()},
  'child-menu':el=>{const t=task(el.dataset.id),c=t?.children.find(x=>x.id===el.dataset.child);if(!t||!c)return;dialog('Subtask actions · '+c.title,`<div class="doing-menu-grid">${button('First','focus-child-first',t.id,'ghost',`data-child="${esc(c.id)}"`)}${button('Last','focus-child-last',t.id,'ghost',`data-child="${esc(c.id)}"`)}${button(stopwatch+' Timer','timer',t.id,'',`data-child="${esc(c.id)}"`)}${button('Task Data','data-open-task',t.id,'ghost',`data-child="${esc(c.id)}"`)}${button('Edit','edit-child',t.id,'ghost',`data-child="${esc(c.id)}"`)}${button('+ Subtask','add-child',t.id,'ghost',`data-child="${esc(c.id)}"`)}</div>`)},'focus-child-first':el=>{closeDialog(true);childMove(el,true)},'focus-child-last':el=>{closeDialog(true);childMove(el,false)},
  'add-child':el=>childEditor(task(el.dataset.id),null,el.dataset.child||''),'edit-child':el=>{const t=task(el.dataset.id);childEditor(t,t.children.find(c=>c.id===el.dataset.child))},
  first:el=>change(b=>M.move(b,el.dataset.id,'first',route==='doing'&&doingTab==='doing')),last:el=>change(b=>M.move(b,el.dataset.id,'last',route==='doing'&&doingTab==='doing')),
@@ -1854,7 +1878,7 @@ const actions={
  'task-clock-continue':el=>{closeDialog(true);timerDialog(task(el.dataset.id),el.dataset.child||'');},
  'task-alarm-ack':el=>{const item=el.dataset.child?task(el.dataset.id)?.children.find(c=>c.id===el.dataset.child):task(el.dataset.id);timerChange(el,t=>{t.alarmDismissed=true;});if(item)alarmSignals.delete(item.id);timerDialog(task(el.dataset.id),el.dataset.child||'');},
  'task-alarm-more':el=>{const item=el.dataset.child?task(el.dataset.id)?.children.find(c=>c.id===el.dataset.child):task(el.dataset.id);timerChange(el,t=>{t.alarmNextAtMs=M.time(t)+5*60000;t.alarmDismissed=false;});if(item)alarmSignals.delete(item.id);timerDialog(task(el.dataset.id),el.dataset.child||'');},
- 'task-clock-commit':el=>{const id=el.dataset.id,cid=el.dataset.child||'',kind=el.dataset.mode,note=editor.querySelector('#quest-timer-note')?.value||'',t=task(id),item=cid?t?.children.find(c=>c.id===cid):t;if(!t||!item)return;if(kind==='distracted'&&el.dataset.final!=='1'){distractionTimed(id,cid,note);return;}const distractionRaw=kind==='distracted'?editor.querySelector('#quest-distraction-minutes')?.value:null;if(kind==='distracted')TIME.distraction(M.time(item),distractionRaw);const save=()=>commitTimed(id,cid,kind,note,distractionRaw);if(!cid&&t.children.some(c=>!c.done)){confirmDialog('Done em all',`Complete all subtasks in ${t.title}? The timer outcome will be saved.`,save,'Done em all');}else if(save())closeDialog(true);},
+ 'task-clock-commit':el=>{const id=el.dataset.id,cid=el.dataset.child||'',kind=el.dataset.mode,note=editor.querySelector('#quest-timer-note')?.value||'',t=task(id),item=cid?t?.children.find(c=>c.id===cid):t;if(!t||!item)return;if(kind==='distracted'&&el.dataset.final!=='1'){distractionTimed(id,cid,note);return;}const distractionRaw=kind==='distracted'?editor.querySelector('#quest-distraction-minutes')?.value:null;if(kind==='distracted')TIME.distraction(M.time(item),distractionRaw);const save=()=>commitTimed(id,cid,kind,note,distractionRaw);if(cid&&confirmFinalChild(t,cid,save))return;if(!cid&&t.children.some(c=>!c.done)){confirmDialog('Done em all',`Complete all subtasks in ${t.title}? The timer outcome will be saved.`,save,'Done em all');}else if(save())closeDialog(true);},
  'focus-break-stop':()=>{cancelFocusBreakTimer();document.querySelector('[data-focus-break]')?.remove();notice('Five-minute Focus break timer stopped.');},
  'countdown-start':()=>{const n=Number(editor.querySelector('[name=minutes]').value);if(!(n>=1&&n<=1440))throw Error('Choose 1 to 1440 minutes.');void timerAlarmAudio?.prime();change(b=>b.features.countdownEndsAt=Date.now()+n*60000,{redraw:false,sync:false});updateClocks()},
  'countdown-stop':()=>{change(b=>b.features.countdownEndsAt=0,{redraw:false,sync:false});updateClocks()},
@@ -2399,6 +2423,7 @@ if(Q)Q.init({board:()=>board,room:()=>roomId,date:()=>M.date(),notice,render,sto
   if(c.done){confirmDialog('Undo this subtask?',`Return ${c.title} to the active list?`,()=>change(b=>M.completeChild(b,id,childId,false)),'Undo');return;}
   if(hasTimedAttempt(c)){finishTimed(id,childId);return;}
   const done=()=>change(b=>M.completeChild(b,id,childId,true));
+  if(confirmFinalChild(t,childId,done))return;
   if(t.children.some(x=>x.parentId===childId))confirmDialog('Done em all',`Complete all subtasks in ${c.title}?`,done,'Done em all');else confirmDialog('Complete subtask?',`Mark ${c.title} complete?`,done,'Complete');
  }
 });
