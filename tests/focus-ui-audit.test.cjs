@@ -227,15 +227,15 @@ test('active Focus uses ordinary task-card rendering, reorders privately and sep
  const source=require('node:fs').readFileSync(require('node:path').join(__dirname,'../js/app.js'),'utf8');assert.match(source,/function focusTaskCard/);assert.match(source,/quest-focus-grip/);assert.match(source,/pointerdown/);assert.match(source,/childrenHtml\(t\)/);
 });
 
-test('Focus hides tasks after the next-day 3am clear and sorts recent completions newest first',()=>{
- const now=new Date(2026,11,1,4).getTime(),{board,UI}=setup(now),tasks=[
+test('Focus hides tasks after the following cleaning-day 3am clear and sorts recent completions newest first',()=>{
+ const now=Date.parse('2026-12-01T04:00:00Z'),{board,UI}=setup(now),tasks=[
   M.task({id:'focus-expired',title:'Expired completion',room:'kitchen'}),
   M.task({id:'focus-earlier',title:'Earlier completion',room:'kitchen'}),
   M.task({id:'focus-latest',title:'Latest completion',room:'kitchen'})
  ];board.tasks.push(...tasks);UI.enter(board,'kitchen','focus');tasks.forEach(task=>UI.pick(task.id));click(UI,'quest-accepted');
- tasks[0].done=true;tasks[0].completedAt=new Date(2026,10,30,2).toISOString();
- tasks[1].done=true;tasks[1].completedAt=new Date(2026,11,1,0).toISOString();
- tasks[2].done=true;tasks[2].completedAt=new Date(2026,11,1,1).toISOString();
+ tasks[0].done=true;tasks[0].completedAt='2026-11-29T12:00:00Z';
+ tasks[1].done=true;tasks[1].completedAt='2026-12-01T00:00:00Z';
+ tasks[2].done=true;tasks[2].completedAt='2026-12-01T01:00:00Z';
  const html=UI.content(board);assert.doesNotMatch(html,/Expired completion/);assert.ok(html.indexOf('Latest completion')<html.indexOf('Earlier completion'));
 });
 

@@ -588,7 +588,7 @@
   function add(b,t){if(!t?.id||b.tasks.some(x=>x.id===t.id))throw Error('This task ID already exists.');b.tasks.unshift(t);if(t.doing)b.doingOrder=[t.id,...b.doingOrder.filter(x=>x!==t.id)];}
   function select(b,id,on){const t=b.tasks.find(x=>x.id===id);if(!t)return;t.doing=!!on;b.doingOrder=b.doingOrder.filter(x=>x!==id);if(on)b.doingOrder.push(id);}
   function winner(b,subject,rootId,roomId){const id=uid();b.features.wins.push({id,taskId:subject.id,rootId,title:subject.title,room:roomId||'',at:new Date().toISOString(),minutes:Math.floor(time(subject)/60000),measured:time(subject)>0,points:1,person:b.features.displayName,templateId:subject.templateId||''});return id;}
-  // Completed task cards stay visible until 03:00 on the next local calendar day.
+  // Completed task cards stay visible for the completion cleaning day and the following cleaning day (03:00 UK boundary).
   // These helpers only affect display ordering; they never delete task or win history.
   function taskCompletionTime(b,t){
     if(!t?.id)return 0;const ids=new Set([t.id,...(t.children||[]).map(c=>c.id)]);
@@ -596,8 +596,8 @@
     const times=values.map(value=>value?Date.parse(value):NaN).filter(Number.isFinite);return times.length?Math.max(...times):0;
   }
   function taskCompletionExpiresAt(b,t){
-    const at=taskCompletionTime(b,t);if(!at)return 0;const date=new Date(at);
-    return new Date(date.getFullYear(),date.getMonth(),date.getDate()+1,3,0,0,0).getTime();
+    const at=taskCompletionTime(b,t);if(!at)return 0;
+    return cleaningWall(plus(cleaningSessionDay({startedAt:at}),2),3);
   }
   function isTaskCompletionVisible(b,t,now=Date.now()){
     if(!t?.done)return true;const expiry=taskCompletionExpiresAt(b,t);if(!expiry)return false;
