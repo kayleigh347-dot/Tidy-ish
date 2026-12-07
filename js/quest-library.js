@@ -293,6 +293,29 @@ function libraryRows(board,options={}){
  return {custom,saved};
 }
 // Room Quick Add: rank only attributable whole-task events, never matching titles or counting leaves as task completions.
+
+// Subsections are shared, presentation-only metadata on saved definitions.
+// Names are case-insensitive; task identities, scheduling and history stay intact.
+function subsectionName(value){return typeof value==='string'?value.trim().replace(/\s+/g,' '):'';}
+function savedSubsectionGroups(rows){
+ const groups=new Map();
+ for(const t of rows){const name=subsectionName(t.savedSubsection),key=name.toLocaleLowerCase('en-GB');if(!groups.has(key))groups.set(key,{name,rows:[]});groups.get(key).rows.push(t);}
+ return [...groups.values()].sort((a,b)=>!a.name?1:!b.name?-1:a.name.localeCompare(b.name,'en-GB'));
+}
+function savedSubsectionNames(board){
+ return savedSubsectionGroups(board.features.templates||[]).map(g=>g.name).filter(Boolean);
+}
+function setSavedSubsection(board,ids,name,expected){
+ const label=subsectionName(name);
+ if(label.length>60||/[\u0000-\u001f\u007f]/.test(label))throw Error('Use a subsection name of up to 60 characters.');
+ const selected=[...new Set(ids)],rows=selected.map(id=>board.features.templates.find(t=>t.id===id));
+ if(!rows.length||rows.some(t=>!t))throw Error('Select existing saved tasks.');
+ if(expected&&rows.some(t=>!Object.hasOwn(expected,t.id)||expected[t.id]!==subsectionName(t.savedSubsection)))throw Error('A subsection changed. Reopen the selection.');
+ const canonical=savedSubsectionNames(board).find(n=>n.toLocaleLowerCase('en-GB')===label.toLocaleLowerCase('en-GB'))||label;
+ let count=0;for(const t of rows){if(subsectionName(t.savedSubsection)===canonical)continue;if(canonical)t.savedSubsection=canonical;else delete t.savedSubsection;count++;}
+ return count;
+}
+
 function roomSavedRows(board,room,sort='name'){
  const saved=libraryRows(board,{room}).saved.filter(t=>!t.hidden&&t.room===room);
  const counts=new Map(saved.map(t=>[t.id,0])),claims=new Map(),seen=new Set();
@@ -395,5 +418,5 @@ function activateSavedBatch(board,ids,room,M){
  for(const id of selected)if(!board.features.templates.some(t=>t.id===id&&t.room===room)||board.features.hiddenTemplates.includes(id))throw Error('A selected saved task is no longer available. Nothing was added.');
  return selected.map(id=>applySavedActivation(board,savedActivationPlan(board,id,room,M),room,false,M));
 }
-return Object.freeze({catalogue,availableTags,suggestion,addSuggestion,kindAllowed,scoring,matchSavedTask,autocompleteSavedTasks,isDoLaterTask,selectDoLaterTask,draftFromSavedTask,findDuplicateTask,hasActiveDuplicate,isCustomTask,duplicateSaved,savedDuplicateGroups,recommendedSavedSurvivor,reviewDuplicateGroups,savedLineage,savedHistory,previewSavedMerge,mergeSaved,undoSavedMerge,linkedTemplate,libraryRows,roomSavedRows,hideCustom,saveCustom,saveFromTask,removeSaved,activateSaved,savedActivationPlan,activateSavedBatch,SUGGESTIONS});
+return Object.freeze({catalogue,availableTags,suggestion,addSuggestion,kindAllowed,scoring,matchSavedTask,autocompleteSavedTasks,isDoLaterTask,selectDoLaterTask,draftFromSavedTask,findDuplicateTask,hasActiveDuplicate,isCustomTask,duplicateSaved,savedDuplicateGroups,recommendedSavedSurvivor,reviewDuplicateGroups,savedLineage,savedHistory,previewSavedMerge,mergeSaved,undoSavedMerge,linkedTemplate,libraryRows,roomSavedRows,savedSubsectionGroups,savedSubsectionNames,setSavedSubsection,hideCustom,saveCustom,saveFromTask,removeSaved,activateSaved,savedActivationPlan,activateSavedBatch,SUGGESTIONS});
 });

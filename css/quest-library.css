@@ -78,3 +78,10 @@
 
 .room-saved-row:has([data-action="saved-merge-history"]){flex-wrap:wrap}
 .room-saved-row [data-action="saved-merge-history"]{min-height:44px;max-width:100%;white-space:normal}
+
+/* Optional saved-definition subsections; dark, compact and shared between views. */
+.saved-subsection{margin:6px 0 10px;padding:4px 0 4px 8px;border-left:2px solid #655079;min-width:0}
+.saved-subsection h4{margin:3px 0 4px;color:#f1e5fc;font-size:1rem;overflow-wrap:anywhere}
+.saved-subsection h4 small{color:#c4b7d8;font-weight:normal}
+.saved-subsection-picker{max-height:46vh;overflow:auto;padding:4px 0}
+.saved-subsection-picker .check{min-height:44px;align-items:center;overflow-wrap:anywhere}

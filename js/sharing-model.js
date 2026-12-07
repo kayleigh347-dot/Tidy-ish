@@ -196,9 +196,12 @@ function completionBranches(base,local,remote,choices){const mine=C(local),their
  return {mine,theirs,conflicts};}
 // Saved definitions share one setting row. Never resolve a concurrent
 // merge/edit by dropping an entire definition array.
+const savedSubsectionSignature=rows=>rows.filter(t=>typeof t.savedSubsection==='string'&&t.savedSubsection.trim()).map(t=>[t.id,t.savedSubsection]).sort((a,b)=>a[0].localeCompare(b[0]));
 function assertSavedMergeCompatible(base,local,remote){
  const templates=raw=>raw?.settings?.find(x=>x.id==='tidy-html-quest-definitions-v1')?.data?.templates||[];
  const before=templates(base),mine=templates(local),theirs=templates(remote);
+
+ if((!equal(savedSubsectionSignature(before),savedSubsectionSignature(mine))||!equal(savedSubsectionSignature(before),savedSubsectionSignature(theirs)))&&!equal(before,mine)&&!equal(before,theirs)&&!equal(mine,theirs))throw Error('Saved task subsections changed alongside another device edit. Both copies preserved for review.');
  if([before,mine,theirs].some(rows=>rows.some(t=>t.mergedSavedDefinitions?.length))&&!equal(before,mine)&&!equal(before,theirs)&&!equal(mine,theirs))throw Error('Saved task merge conflicts with another device edit. Both copies are preserved; syncing stopped for review.');
 }
 function merge(base,local,remote,choices={},initial=false,pendingUndos=[]){validateRaw(remote);assertSavedMergeCompatible(base,local,remote);assertSeasonalMerge(base,local,remote);remote=applyPendingUndos(base,remote,pendingUndos);const seasonalBefore=seasonalScope(base,[local,remote]),seasonalChoice=seasonalDecision(base,local,remote);const customRows=mergeCustomLaundryRows(base,local,remote);if(customRows.conflicts.length)return {payload:C(remote),conflicts:customRows.conflicts};const branches=completionBranches(base,local,remote,choices);if(branches.conflicts.length)return {payload:C(remote),conflicts:branches.conflicts};local=branches.mine;remote=branches.theirs;base={...base,settings:(base.settings||[]).filter(row=>!isCustomLaundryRow(row))};local={...local,settings:(local.settings||[]).filter(row=>!isCustomLaundryRow(row))};remote={...remote,settings:(remote.settings||[]).filter(row=>!isCustomLaundryRow(row))};const out=C(remote),conflicts=[];for(const key of collections){const b=new Map((base[key]||[]).map(x=>[x.id,x])),l=new Map((local[key]||[]).map(x=>[x.id,x])),r=new Map((remote[key]||[]).map(x=>[x.id,x])),result=new Map((remote[key]||[]).map(x=>[x.id,C(x)]));for(const id of new Set([...b.keys(),...l.keys(),...r.keys()])){const before=b.get(id),mine=l.get(id),theirs=r.get(id);function choose(field,a,z){const path=key+'/'+id+'/'+field; // Legacy manual choices are ignored; the most recent edit is authoritative.
@@ -278,6 +281,7 @@ function reconcile(base,current,incoming){
   for(const key of new Set([...Object.keys(base),...Object.keys(current)])){
    if(equal(base[key],current[key]))continue;
    if(preserveCompletion&&COMPLETION_STATE_FIELDS.has(key))continue;
+   if(key==='templates'&&[base[key],current[key],incoming[key]].every(Array.isArray)&&(!equal(savedSubsectionSignature(base[key]),savedSubsectionSignature(current[key]))||!equal(savedSubsectionSignature(base[key]),savedSubsectionSignature(incoming[key])))&&!equal(base[key],incoming[key])&&!equal(current[key],incoming[key]))throw Error('Saved task subsections changed during sync. Both copies preserved.');
    if(key==='templates'&&[base[key],current[key],incoming[key]].every(Array.isArray)&&[base[key],current[key],incoming[key]].some(rows=>rows.some(t=>t.mergedSavedDefinitions?.length))&&!equal(base[key],incoming[key])&&!equal(current[key],incoming[key]))throw Error('Saved task merge changed during sync. Both copies preserved.');
    if(!(key in current))delete out[key];
    else if(Object.hasOwn(SEASONAL_CONTENT,key)&&Array.isArray(current[key])&&(!incoming[key]||Array.isArray(incoming[key])))out[key]=rebaseSeasonalContent(base[key],current[key],incoming[key]);
