@@ -23,11 +23,12 @@ function section(start,end){
 const menu=section("'task-menu':el=>",',search:()=>');
 const forward=section("'move-side-quest':el=>",',expand:el=>');
 const reverse=line(" 'move-main-task':").trim().replace(/,$/,'');
-const actual=[line('const room='),line('const button='),line('const stopwatch='),
+const actual=[line('const room='),line('const button='),line('const stopwatch='),line('const detail='),line('const select='),
+ section('function editTaskMessImpact(','function assigneeField('),
  line('function persist('),line('function stampTaskEdits('),line('function change('),line('function confirmDialog('),
  section('function mainTaskMoveBlocker(','function taskEditorTabs('),section('function visibleTasks(','function taskList('),
  section('function homelessPage(','\nfunction '),
- `this.actions={${menu},${forward},${reverse}};this.visibleTasks=visibleTasks;this.homelessPage=homelessPage;`].join('\n');
+ `this.actions={${menu},${forward},${reverse},'edit-mess-impact':el=>editTaskMessImpact(el.dataset.id)};this.visibleTasks=visibleTasks;this.homelessPage=homelessPage;`].join('\n');
 function setup(board){
  let stored=TSC.encode(board),dialog=null,writes=0,closes=0,queues=0,fail=false;
  const notices=[],errors=[];
@@ -70,13 +71,15 @@ function assertOnlyMove(before,after,side){
  assert.deepEqual(after.features,before.features);
 }
 
-test('main and Sidequests menus expose exactly the corresponding move action; other actions remain in place',()=>{
+test('main and Sidequests retain corresponding move action under More actions; primary actions are streamlined',()=>{
  const main=setup(fixture(false)),side=setup(fixture(true));
- const expected=['edit-task','move-side-quest','add-child','timer','data-open-task','save-template','pause-task','delete-task'];
+ const expected=['edit-task','edit-mess-impact','add-child','timer','data-open-task','pause-task','move-side-quest','save-template','delete-task'];
  assert.deepEqual(keys(main.open('root')),expected);
  assert.deepEqual(keys(side.open('root')),expected.map(k=>k==='move-side-quest'?'move-main-task':k));
  assert.match(side.open('root'),/>Move to main task<\/button>/);
  assert.match(main.open('root'),/>Move to Side Task<\/button>/);
+ assert.match(main.open('root'),/<details\s*><summary>More actions<\/summary>/);
+ assert.ok(main.open('root').indexOf('data-action="edit-mess-impact"')<main.open('root').indexOf('<summary>More actions'));
  assert.equal(main.writes+side.writes,0);
 });
 
@@ -171,5 +174,38 @@ test('legacy shared ID collisions, including hidden main rows and nested child c
 test('new action is registered once, routed through existing dispatch, and app cache suffix is current',()=>{
  assert.equal((source.match(/'move-main-task':moveToMainTask/g)||[]).length,1);
  assert.match(source,/const action=actions\[el\.dataset\.action\]/);
- assert.equal((html.match(/src="js\/app\.js\?v=[^"]+-clearway-links1-movemain1-dragchildline2-cleaningclock1-giftbulk1-cleaningclocktop1-quickfinish1-sleighbells1-clearwayrecovery1"/g)||[]).length,1);
+ assert.equal((html.match(/src="js\/app\.js\?v=[^"]+-clearway-links1-movemain1-dragchildline2-cleaningclock1-giftbulk1-cleaningclocktop1-quickfinish1-sleighbells1-clearwayrecovery1[^"]*-backupconnect1-messimpact1"/g)||[]).length,1);
+});
+
+test('quick mess impact saves only the selected task, leaving library, children, history and order unchanged',()=>{
+ const b=fixture(),saved=M.task({id:'saved-definition',title:'Sort shelves',messImpact:'normal'});
+ b.features.templates.push(saved);task(b).templateId=saved.id;
+ const h=setup(b);
+ h.click('edit-mess-impact','root');assert.match(h.dialog.body,/name="messImpact"/);
+ assert.match(h.dialog.body,/<option value="normal" selected>/);
+ h.dialog.onSave({get:()=> 'big'});
+ assert.equal(h.writes,1);assert.equal(h.queues,1);
+ assert.deepEqual(withoutStamp(task(h.ctx.board)),{...withoutStamp(task(b)),messImpact:'big'});
+ assert.deepEqual(h.ctx.board.features,b.features);
+ assert.deepEqual(h.ctx.board.doingOrder,b.doingOrder);
+ assert.deepEqual(task(h.ctx.board,'other'),task(b,'other'));
+ assert.equal(S.project(h.ctx.board,{},'synthetic').tasks.find(t=>t.id==='root').messImpact,'big');
+ assert.deepEqual(TSC.decode(h.stored),h.ctx.board);
+});
+test('unchanged, cancelled, invalid, stale and failed storage quick edits do not write',()=>{
+ const h=setup(fixture());
+ h.click('edit-mess-impact','root');h.dialog.onSave({get:()=> 'normal'});assert.equal(h.writes,0);
+ h.click('edit-mess-impact','root');h.cancel();assert.equal(h.writes,0);
+ h.click('edit-mess-impact','root');assert.throws(()=>h.dialog.onSave({get:()=> 'invalid'}),/valid mess impact/);
+ task(h.ctx.board).messImpact='tiny';assert.throws(()=>h.dialog.onSave({get:()=> 'big'}),/task changed/);
+ assert.equal(h.writes,0);
+ const j=setup(fixture());j.click('edit-mess-impact','root');j.failSave();j.dialog.onSave({get:()=> 'none'});
+ assert.equal(j.writes,0);assert.equal(task(j.ctx.board).messImpact,'normal');assert.ok(j.dialog);
+});
+test('main task editor exposes one mess impact field before optional controls',()=>{
+ const editor=section('function taskEditor(original','function editTaskMessImpact(');
+ const field="select('Mess impact','messImpact'";
+ assert.equal(editor.split(field).length,2);
+ assert.ok(editor.indexOf(field)<editor.indexOf("const more=detail('More options'"));
+ assert.match(editor,/messImpact:String\(fd\.get\('messImpact'\)/);
 });

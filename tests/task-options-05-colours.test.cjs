@@ -9,8 +9,8 @@ const root=path.join(__dirname,'..');
 const css=fs.readFileSync(path.join(root,'css/task-options-05.css'),'utf8');
 const html=fs.readFileSync(path.join(root,'index.html'),'utf8');
 const app=fs.readFileSync(path.join(root,'js/app.js'),'utf8');
-const actions=['edit-task','move-side-quest','add-child','timer','data-open-task','save-template','library-reactivate','pause-task','delete-task'];
-const menu='#editor .doing-menu-grid:has(> button[data-action="edit-task"])';
+const actions=['edit-task','edit-mess-impact','move-side-quest','add-child','timer','data-open-task','save-template','library-reactivate','pause-task','delete-task'];
+const menu='#editor .doing-menu-grid:is(:has(> button[data-action="edit-task"]),.task-secondary-actions)';
 
 test('new menu stylesheet loads once after existing task/card styling',()=>{
   const prior=html.indexOf('css/task-layout-bundle.css?');
@@ -60,7 +60,7 @@ test('ghost Move and Do again receive a real background and border',()=>{
 
 test('two-column menu, existing labels, actions, minimum target and wrapping preserved',()=>{
   assert.match(fs.readFileSync(path.join(root,'css/style.css'),'utf8'),/\.doing-menu-grid\{display:grid;grid-template-columns:repeat\(2,minmax\(0,1fr\)\);gap:7px\}/);
-  assert.match(css,/min-height:41px/);
+  assert.match(css,/min-height:44px/);
   assert.match(css,/white-space:normal/);
   assert.match(css,/overflow-wrap:anywhere/);
   for(const action of actions)assert.ok(app.includes("'"+action+"'"),action);
