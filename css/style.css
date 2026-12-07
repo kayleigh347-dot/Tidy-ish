@@ -694,3 +694,11 @@ body.kayleigh-writing-active .tac h2,
 body.kayleigh-writing-active .tac h3 {
   font-family: "Kayleigh Writing Compact", "Tidy Josefin Sans", "Trebuchet MS", system-ui, sans-serif;
 }
+
+/* Room elapsed view: presentation only; existing cleanliness meter unchanged. */
+.room-elapsed-meter{display:grid;gap:5px;background:#261536;border:1px solid #69547f;border-radius:12px;padding:9px 12px;margin:8px 0;color:#fff;min-width:0}
+.room-elapsed-meter>strong{font-size:1.2rem;overflow-wrap:anywhere}
+.room-meter-last{overflow-wrap:anywhere;color:#eee4f7;font-size:.9rem}
+.room-elapsed-track{height:10px;background:#150f20;border-radius:8px;overflow:hidden}
+.room-elapsed-track>span{display:block;height:100%;background:linear-gradient(90deg,#245c52,#764e8c);border-radius:8px}
+.room-meter-switch{min-height:44px;margin:3px 0;white-space:normal}

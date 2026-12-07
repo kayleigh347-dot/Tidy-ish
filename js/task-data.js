@@ -326,5 +326,44 @@
     row.dailyChartMs=ms;
   }
 
-  return Object.freeze({dailyTime,editDailyTime,summarize,summarizeDay,validDay,completionDay,eventDay,todayDay,plusDay,plusMonths,selectCompletionRows,selectTimeCredits,creditedPerson,ownerAccount,sameOwner,editCompletion,perQuest,attemptTitle,planArchive,applyArchive});
+
+  // Display-only room progress. Do not derive whole-task completions from
+  // individual child events unless the current completed family proves them.
+  function roomLastCleaning(board,roomId,now=Date.now()){
+    const tasks=board.tasks||[],byId=new Map(tasks.map(t=>[t.id,t])),templates=new Map((board.features?.templates||[]).map(t=>[t.id,t]));
+    const wins=board.features?.wins||[],byWin=new Map(wins.map(w=>[w.id,w])),candidates=[];
+    const today=todayDay(now),atNow=now instanceof Date?now.getTime():Number(now);
+    const eligible=t=>!!t&&!t.side&&!t.littleOften&&t.taskType==='cleaning'&&t.messImpact!=='none';
+    const eligibleWin=w=>!!w&&w.room===roomId&&!w._laundry&&(!w._kind||w._kind==='task')&&Number(w.points??1)>0;
+    function event(w,title){
+      if(!eligibleWin(w)||w._dateConflict)return null;
+      const day=validDay(w._effectiveDate)?w._effectiveDate:completionDay(w);
+      if(!day||day>today)return null;
+      const at=Date.parse(w.at||''),dateOnly=!!w._dailyLogCorrectedDate||day!==eventDay(w.at);
+      if(!dateOnly&&(!Number.isFinite(at)||at>atNow))return null;
+      return {title:String(title||w.title||'Cleaning task'),day,at:dateOnly?null:at};
+    }
+    const newest=(a,b)=>b.day.localeCompare(a.day)||(a.at===null?(b.at===null?0:-1):b.at===null?1:b.at-a.at)||a.title.localeCompare(b.title);
+    for(const w of wins){
+      if(!eligibleWin(w)||!w.taskId||w.rootId!==w.taskId)continue;
+      const task=byId.get(w.taskId)||templates.get(w.templateId);
+      if(!eligible(task))continue;
+      const entry=event(w,w.title||task.title);if(entry)candidates.push(entry);
+    }
+    // Older families without explicit completion evidence are not guessed.
+    for(const t of tasks){
+      if(!eligible(t)||!t.done||!t.children?.length)continue;
+      const leaves=t.children.filter(c=>!t.children.some(x=>x.parentId===c.id));
+      if(!leaves.length||!t.children.every(c=>c.done))continue;
+      const entries=leaves.map(c=>{const w=byWin.get(c._winId);return w?.taskId===c.id&&w.rootId===t.id?event(w,t.title):null;});
+      if(entries.every(Boolean))candidates.push(entries.sort(newest)[0]);
+    }
+    if(!candidates.length)return null;
+    const latest=candidates.sort(newest)[0];
+    const days=Math.max(0,Math.round((Date.parse(today+'T12:00:00Z')-Date.parse(latest.day+'T12:00:00Z'))/86400000));
+    const elapsedMs=latest.at===null?null:Math.max(0,atNow-latest.at);
+    return {...latest,days,elapsedMs,progress:Math.min(100,Math.max(0,(elapsedMs===null?days:elapsedMs/86400000)*100/7))};
+  }
+
+  return Object.freeze({roomLastCleaning,dailyTime,editDailyTime,summarize,summarizeDay,validDay,completionDay,eventDay,todayDay,plusDay,plusMonths,selectCompletionRows,selectTimeCredits,creditedPerson,ownerAccount,sameOwner,editCompletion,perQuest,attemptTitle,planArchive,applyArchive});
 });
