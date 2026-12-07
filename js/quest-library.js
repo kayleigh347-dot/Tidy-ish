@@ -352,16 +352,48 @@ function removeSaved(board,id){
  if(!(board.features.templates||[]).some(t=>t.id===id))throw Error('Saved task not found.');
  board.features.templates=board.features.templates.filter(t=>t.id!==id);board.features.hiddenTemplates=(board.features.hiddenTemplates||[]).filter(key=>key!==id);
 }
-function activateSaved(board,id,selectedRooms,doing,M){
- const t=(board.features.templates||[]).find(x=>x.id===id);if(!t||(board.features.hiddenTemplates||[]).includes(id))throw Error('Saved task not available.');
- for(const room of [...new Set(selectedRooms)]){
-  if(!board.rooms.some(r=>r.id===room&&!r.archived))throw Error('Choose an available room.');
-  const lineage=savedLineage(t),matches=board.tasks.filter(x=>x.room===room&&!x.archived&&!!x.side===!!t.side&&(lineage.templateIds.has(x.templateId)||lineage.sourceIds.has(x.id)||lineage.sourceIds.has(x._sharedId)));
-  if(matches.filter(x=>!x.done).length>1)throw Error('Multiple active occurrences exist. Review them before adding another.');
-  const active=matches.find(x=>!x.done)||matches.find(x=>x.id===t.sourceTaskId||x.templateId===id)||matches[0];
-  if(active){if(active.done){if(active.side)throw Error('This completed side task is kept in history. Add the reusable task to another room or edit the template.');M.reactivate(board,active.id);}if(doing)M.select(board,active.id,true);}
-  else {const duplicate=findDuplicateTask(board,t.title,room,!!t.side);if(duplicate)throw Error('A task with this title already exists in this room. Choose or edit that task instead.');M.add(board,M.templateCopy(t,room,doing));}
+// Classify before changing the board. A finished, unlinked occurrence is
+// history, not an active duplicate; it cannot block adding a saved task.
+function savedActivationPlan(board,id,room,M){
+ const t=(board.features.templates||[]).find(x=>x.id===id);
+ if(!t||(board.features.hiddenTemplates||[]).includes(id))throw Error('Saved task not available.');
+ if(!board.rooms.some(r=>r.id===room&&!r.archived))throw Error('Choose an available room.');
+ const lineage=savedLineage(t),inRoom=board.tasks.filter(x=>x.room===room&&!x.archived&&!!x.side===!!t.side);
+ const linked=x=>lineage.templateIds.has(x.templateId)||lineage.sourceIds.has(x.id)||lineage.sourceIds.has(x._sharedId);
+ const same=x=>savedKey({...t,room})===savedKey(x);
+ const active=inRoom.filter(x=>!x.done&&(linked(x)||same(x)));
+ if(active.length>1)return {status:'review',title:t.title,reason:'Multiple unfinished matches'};
+ const managed=x=>x.scheduleMakerManaged||x.tidyScheduleV3||x.occasionKind||x.littleOften||x.generatedFrom;
+ if(active.length){
+  const x=active[0];
+  if(M.paused(x))return {status:'review',title:t.title,reason:'Paused; use Resume'};
+  if(managed(x)||x.taskType!==t.taskType)return {status:'review',title:t.title,reason:'Scheduled or different task type'};
+  return {status:'existing',title:t.title,taskId:x.id};
  }
+ // Reuse only explicitly linked ordinary history. Unlinked old completions
+ // are left exactly as recorded; the new occurrence uses the saved settings.
+ if(inRoom.some(x=>x.done&&linked(x)&&x.side))return {status:'review',title:t.title,reason:'Completed side task is kept in history'};
+ const history=inRoom.filter(x=>x.done&&linked(x)&&!managed(x)&&!x.side&&!M.paused(x)&&!x._cycle?.next&&x.taskType===t.taskType);
+ history.sort((a,b)=>(M.taskCompletionTime(board,b)-M.taskCompletionTime(board,a))||a.id.localeCompare(b.id));
+ if(history.length)return {status:'reopened',title:t.title,taskId:history[0].id};
+ return {status:'added',title:t.title,template:t};
 }
-return Object.freeze({catalogue,availableTags,suggestion,addSuggestion,kindAllowed,scoring,matchSavedTask,autocompleteSavedTasks,isDoLaterTask,selectDoLaterTask,draftFromSavedTask,findDuplicateTask,hasActiveDuplicate,isCustomTask,duplicateSaved,savedDuplicateGroups,recommendedSavedSurvivor,reviewDuplicateGroups,savedLineage,savedHistory,previewSavedMerge,mergeSaved,undoSavedMerge,linkedTemplate,libraryRows,roomSavedRows,hideCustom,saveCustom,saveFromTask,removeSaved,activateSaved,SUGGESTIONS});
+function applySavedActivation(board,plan,room,doing,M){
+ if(plan.status==='review')return plan;
+ if(plan.status==='existing'){if(doing&&!board.tasks.find(x=>x.id===plan.taskId)?.doing)M.select(board,plan.taskId,true);return plan;}
+ if(plan.status==='reopened'){M.reactivate(board,plan.taskId);if(doing&&!board.tasks.find(x=>x.id===plan.taskId)?.doing)M.select(board,plan.taskId,true);return plan;}
+ const task=M.templateCopy(plan.template,room,doing);M.add(board,task);return {...plan,taskId:task.id};
+}
+function activateSaved(board,id,selectedRooms,doing,M){
+ const rooms=[...new Set(selectedRooms)],plans=rooms.map(room=>savedActivationPlan(board,id,room,M));
+ const blocked=plans.find(p=>p.status==='review');if(blocked)throw Error(blocked.title+': '+blocked.reason+'.');
+ return plans.map((p,i)=>applySavedActivation(board,p,rooms[i],doing,M));
+}
+function activateSavedBatch(board,ids,room,M){
+ const selected=[...new Set(ids)];
+ // Reject stale or wrong-room selections before any mutation.
+ for(const id of selected)if(!board.features.templates.some(t=>t.id===id&&t.room===room)||board.features.hiddenTemplates.includes(id))throw Error('A selected saved task is no longer available. Nothing was added.');
+ return selected.map(id=>applySavedActivation(board,savedActivationPlan(board,id,room,M),room,false,M));
+}
+return Object.freeze({catalogue,availableTags,suggestion,addSuggestion,kindAllowed,scoring,matchSavedTask,autocompleteSavedTasks,isDoLaterTask,selectDoLaterTask,draftFromSavedTask,findDuplicateTask,hasActiveDuplicate,isCustomTask,duplicateSaved,savedDuplicateGroups,recommendedSavedSurvivor,reviewDuplicateGroups,savedLineage,savedHistory,previewSavedMerge,mergeSaved,undoSavedMerge,linkedTemplate,libraryRows,roomSavedRows,hideCustom,saveCustom,saveFromTask,removeSaved,activateSaved,savedActivationPlan,activateSavedBatch,SUGGESTIONS});
 });

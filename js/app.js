@@ -438,13 +438,18 @@ function toggleRoomSavedSelection(id){
 }
 function addSelectedRoomSavedTasks(){
  const ids=selectedRoomSavedIds(),target=room(roomId);if(!ids.length||!target)return;
- const ok=change(b=>{
-  const hidden=new Set(b.features.hiddenTemplates||[]),available=new Set((b.features.templates||[]).filter(t=>t.room===roomId&&!hidden.has(t.id)).map(t=>t.id));
-  if(ids.some(id=>!available.has(id)))throw Error('A selected saved task is no longer available. No tasks were added.');
-  for(const id of ids)try{L.activateSaved(b,id,[roomId],false,M);}catch(error){throw Error('Nothing was added. '+error.message);}
- },{redraw:false});
- if(!ok)return;
- clearRoomSavedSelection();render();notice('Added '+ids.length+' selected saved task'+(ids.length===1?'':'s')+' to '+target.name+'.');
+ if(typeof pendingExternal!=='undefined'&&pendingExternal){notice('Tasks changed on another device. Reopen Saved tasks.');return;}
+ // Plan on a detached copy so an all-existing selection makes no storage or sync write.
+ let results;try{results=L.activateSavedBatch(M.clone(board),ids,roomId,M);}catch(error){notice(error.message);return;}
+ const changed=results.some(r=>['added','reopened'].includes(r.status));
+ if(changed&&!change(b=>{results=L.activateSavedBatch(b,ids,roomId,M);},{redraw:false}))return;
+ clearRoomSavedSelection();render();
+ const added=results.filter(r=>['added','reopened'].includes(r.status)),existing=results.filter(r=>r.status==='existing'),review=results.filter(r=>r.status==='review');
+ const summary=added.length+' added · '+existing.length+' already in tasks · '+review.length+' need review';
+ if(existing.length||review.length){
+  const list=rows=>'<ul>'+rows.map(r=>'<li>'+esc(r.title)+(r.reason?' · '+esc(r.reason):'')+'</li>').join('')+'</ul>';
+  dialog('Add to '+target.name,'<p><strong>'+esc(summary)+'</strong></p>'+(added.length?'<h3>Added or reopened</h3>'+list(added):'')+(existing.length?'<h3>Already in tasks</h3>'+list(existing):'')+(review.length?'<h3>Needs review</h3>'+list(review):'')+'<p class="small">Previous completions and points are unchanged.</p>');
+ }else notice(added.length+' saved task'+(added.length===1?'':'s')+' added to '+target.name+'.');
 }
 function editSelectedRoomSavedMessImpact(){
  const ids=selectedRoomSavedIds();if(!ids.length)return;
