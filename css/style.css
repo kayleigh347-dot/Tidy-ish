@@ -702,3 +702,10 @@ body.kayleigh-writing-active .tac h3 {
 .room-elapsed-track{height:10px;background:#150f20;border-radius:8px;overflow:hidden}
 .room-elapsed-track>span{display:block;height:100%;background:linear-gradient(90deg,#245c52,#764e8c);border-radius:8px}
 .room-meter-switch{min-height:44px;margin:3px 0;white-space:normal}
+
+/* Paused tasks are reachable without exposing active completion controls. */
+.paused-task-section{margin:10px 0;min-width:0}
+.paused-task-section .paused-task-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;padding:8px 10px;background:#2c1d3c;color:#f8f2ff;border:1px solid #665079}
+.paused-task-info{display:grid;gap:3px;min-width:0;overflow-wrap:anywhere}
+.paused-task-info .small{color:#eee5f6}
+.paused-task-row button{min-height:44px;white-space:normal}
