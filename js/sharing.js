@@ -1,7 +1,7 @@
 /* Browser account transport. The web entry point supplies its public project configuration. */
 (function(){'use strict';
 const U=window.TidyUI,M=window.TidyModel,S=window.TidySharedModel;
-const storageCodec=window.TidyStorageCodec;
+const storageCodec=window.TidyStorageCodec,Recovery=window.TidyTransferRecovery;
 const project=window.TidyHouseholdProject?.url;
 const SUPABASE_URL=project||'https://thviqhojcjrmqurhdkql.supabase.co';
 const PUBLIC_KEY=window.TidyHouseholdProject?.publishableKey||'sb_publishable_ziQesp5o-pHIXINUMMdmTA_3nDFSVZr';
@@ -131,13 +131,33 @@ function panel(){
  const signInFields=project?field('Password','password','','password','required autocomplete="current-password"'):'';
  const signInLabel=project?'Sign in':'Send sign-in link';
  const signInHelp=project?'Use the password set for your approved account.':'Open the newest email link in this browser. The local preview address must be permitted in Supabase’s redirect URLs.';
- return card(`<h2>Connected household</h2><p class="small" role="status">${esc(displayStatus())}</p>${busy?'<p class="gold small">Working…</p>':''}${!user?`${pendingInvite?'<p class="small">Household invitation received. Sign in first; joining is a separate choice.</p>':''}<form id="house-signin">${field('Email used for your household','email','','email','required autocomplete="email"')}${signInFields}<button ${busy?'disabled':''}>${signInLabel}</button></form><p class="small">${signInHelp}</p>`:`<p class="small">${esc(user.email)}</p>`}<div class="row">${btn('Refresh households','house-refresh','','',busy?'disabled':'')}${user?btn('Sign out','house-signout','','ghost',busy?'disabled':''):''}</div>${houses.length?`<form id="house-select">${U.select('Household','house',options,state?.house||user?.id)}<button ${busy?'disabled':''}>Preview household</button></form>`:''}${setupHelp}${state&&!matchesProject(state)?'<p class="small">Your previous household is saved in this browser. Choose or create a household to sync here.</p>':''}${state&&matchesProject(state)&&(!project||connected)?`<div class="row spread"><span class="small">Connected: ${esc(savedName||houses.find(h=>h.id===state.house)?.label||state.house)}</span>${canRename?btn('Rename household','house-rename','','ghost',busy?'disabled':''):''}</div>${!approved(state)?'<p class="small">Automatic uploads are paused until you explicitly enable sync for this household.</p>':''}${btn(approved(state)?'Refresh now':'Enable sync for this household','house-sync','','',busy?'disabled':'')}`:''}${user&&(!project||connected)?card(`<h3>Start Fresh Household</h3><p class="small">Create a completely separate household using the tasks and completion history in THIS browser. Your old household remains unchanged. Timing attempts, notes and Task Data are shared with household members.</p>${btn('Start Fresh Household','house-fresh','','',busy?'disabled':'')}`):''}${user?detail('Share or join a house',`${canInvite?`<div class="row">${btn('Create invitation link','house-invite')}${btn('Cancel unused invite','house-cancel-invite','','ghost')}</div>`:'<p class="small">Connect your own household before creating an invitation link.</p>'}${invite&&canInvite?`<p class="gold">Invitation code: ${esc(invite)}</p><label class="field">Invitation link<input id="house-invite-link" type="text" readonly value="${esc(inviteLink(invite))}" aria-label="Invitation link"></label>${btn('Copy invitation link','house-copy-invite','','ghost')}<p class="small">Share privately. The recipient must sign in and choose Join household.</p>`:''}${pendingInvite?'<p class="small">Invitation ready. Joining will let you preview the shared household before opening it.</p>':''}<form id="house-join">${field('Invitation code','code',pendingInvite,'text','required autocomplete="off"')}<button ${busy?'disabled':''}>Join household</button></form>${(state?.kind==='v2'?newMembers.filter(m=>m.houseId===state.house):members).length?'<h3>Members of selected household</h3>'+(state?.kind==='v2'?newMembers.filter(m=>m.houseId===state.house):members).map(p=>`<p class="small">${esc(p.email)} ${btn('Remove access','house-remove',p.id,'ghost')}</p>`).join(''):''}`,!!pendingInvite||!!invite||!!(project&&canInvite)):''}`);
+ return card(`<h2>Connected household</h2><p class="small" role="status">${esc(displayStatus())}</p>${busy?'<p class="gold small">Working…</p>':''}${!user?`${pendingInvite?'<p class="small">Household invitation received. Sign in first; joining is a separate choice.</p>':''}<form id="house-signin">${field('Email used for your household','email','','email','required autocomplete="email"')}${signInFields}<button ${busy?'disabled':''}>${signInLabel}</button></form><p class="small">${signInHelp}</p>`:`<p class="small">${esc(user.email)}</p>`}<div class="row">${btn('Refresh households','house-refresh','','',busy?'disabled':'')}${user?btn('Sign out','house-signout','','ghost',busy?'disabled':''):''}</div>${houses.length?`<form id="house-select">${U.select('Household','house',options,state?.house||user?.id)}<button ${busy?'disabled':''}>Preview household</button></form>`:''}${setupHelp}${Recovery&&window.indexedDB?btn('Transfer safety copies','house-recovery-copies','','ghost wide'):''}${state&&!matchesProject(state)?'<p class="small">Your previous household is saved in this browser. Choose or create a household to sync here.</p>':''}${state&&matchesProject(state)&&(!project||connected)?`<div class="row spread"><span class="small">Connected: ${esc(savedName||houses.find(h=>h.id===state.house)?.label||state.house)}</span>${canRename?btn('Rename household','house-rename','','ghost',busy?'disabled':''):''}</div>${!approved(state)?'<p class="small">Automatic uploads are paused until you explicitly enable sync for this household.</p>':''}${btn(approved(state)?'Refresh now':'Enable sync for this household','house-sync','','',busy?'disabled':'')}`:''}${user&&(!project||connected)?card(`<h3>Start Fresh Household</h3><p class="small">Create a completely separate household using the tasks and completion history in THIS browser. Your old household remains unchanged. Timing attempts, notes and Task Data are shared with household members.</p>${btn('Start Fresh Household','house-fresh','','',busy?'disabled':'')}`):''}${user?detail('Share or join a house',`${canInvite?`<div class="row">${btn('Create invitation link','house-invite')}${btn('Cancel unused invite','house-cancel-invite','','ghost')}</div>`:'<p class="small">Connect your own household before creating an invitation link.</p>'}${invite&&canInvite?`<p class="gold">Invitation code: ${esc(invite)}</p><label class="field">Invitation link<input id="house-invite-link" type="text" readonly value="${esc(inviteLink(invite))}" aria-label="Invitation link"></label>${btn('Copy invitation link','house-copy-invite','','ghost')}<p class="small">Share privately. The recipient must sign in and choose Join household.</p>`:''}${pendingInvite?'<p class="small">Invitation ready. Joining will let you preview the shared household before opening it.</p>':''}<form id="house-join">${field('Invitation code','code',pendingInvite,'text','required autocomplete="off"')}<button ${busy?'disabled':''}>Join household</button></form>${(state?.kind==='v2'?newMembers.filter(m=>m.houseId===state.house):members).length?'<h3>Members of selected household</h3>'+(state?.kind==='v2'?newMembers.filter(m=>m.houseId===state.house):members).map(p=>`<p class="small">${esc(p.email)} ${btn('Remove access','house-remove',p.id,'ghost')}</p>`).join(''):''}`,!!pendingInvite||!!invite||!!(project&&canInvite)):''}`);
 }
 async function run(work){if(busy)return;busy=true;U.onSyncStatus();try{return await work();}catch(e){statusChanged(e.message,true);if(!isRetryableSyncError(e)||retryAttempt===0)U.notice(e.message);throw e;}finally{busy=false;U.onSyncStatus();if(pendingNotice&&!syncAttemptActive){pendingNotice=false;queue();}}}
 function cacheKey(account,house,scope=project){return 'tidyish-html-v023-house:'+(scope?scope+':':'')+account+'/'+house;}
 function approvalKey(state){return 'tidyish-html-v023-sync-approved:'+(state.project?state.project+':':'')+state.account+'/'+state.house;}
 function readHouseCache(key){const raw=localStorage.getItem(key);return raw?(storageCodec?.decode?storageCodec.decode(raw):JSON.parse(raw)):null;}
 function writeHouseCache(key,board){localStorage.setItem(key,storageCodec?.encode?storageCodec.encode(board):JSON.stringify(board));}
+function encodeHouseCopy(board){return storageCodec?.encode?storageCodec.encode(board):JSON.stringify(board);}
+async function recoveryCopies(){
+ if(!Recovery||!window.indexedDB)throw Error('Recovery storage is unavailable.');
+ const prefix=U.storageKey+'-before-';
+ const keys=(await Recovery.keys(window.indexedDB)).filter(k=>typeof k==='string'&&k.startsWith(prefix)&&!k.endsWith('-capacity')).sort().reverse();
+ U.dialog('Transfer safety copies','<p>These copies remain on this device. Download a copy before clearing browser data.</p>'+keys.map(k=>'<div class="row spread"><small>'+esc(k.slice(prefix.length))+'</small>'+btn('Download','house-download-recovery',k,'ghost')+'</div>').join('')+(!keys.length?'<p>No copies in recovery storage.</p>':'')+btn('Move older safety copies to recovery storage','house-relocate-safety','','wide ghost'));
+}
+async function downloadRecovery(key){
+ if(!key.startsWith(U.storageKey+'-before-'))throw Error('Unknown safety copy.');
+ const raw=await Recovery.get(window.indexedDB,key);if(typeof raw!=='string')throw Error('Safety copy unavailable.');
+ const copy=storageCodec?.decode?storageCodec.decode(raw):JSON.parse(raw);
+ M.normalize(copy);delete copy.features.browserSync;delete copy.features.connectedHouse;delete copy.features.householdSync;delete copy.features.seasonalSharedHouse;delete copy.sharedSnapshot;
+ const a=document.createElement('a'),url=URL.createObjectURL(new Blob([JSON.stringify(copy,null,2)],{type:'application/json'}));a.href=url;a.download='Tidy-ish-recovery-'+key.slice((U.storageKey+'-before-').length)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+function relocateSafety(){
+ U.confirmDialog('Move older safety copies?','Move only previous transfer backups into recovery storage on this device. Each copy is read back and verified before its original storage entry is removed. Your current board, account, and existing household data stay unchanged.',async()=>{
+  U.assertReadableBoard?.();const count=await Recovery.relocate(localStorage,window.indexedDB,U.storageKey);U.closeDialog(true);U.notice(count+' safety copies moved. Open Transfer safety copies to download them.');return true;
+ },'Move copies');
+}
+
 // A previously saved browserSync state alone must never auto-enable cloud writes.
 function approved(state){if(!state?.account||!state?.house||!matchesProject(state))return false;try{return localStorage.getItem(approvalKey(state))==='yes';}catch{return false;}}
 function hasPendingChanges(board=U.getBoard(),state=board.features.browserSync){if(!state)return false;if((state.pendingUndos||[]).length)return true;try{return !S.equal(S.outgoing(board,state),state.base||{});}catch{return true;}}
@@ -333,18 +353,37 @@ async function startFreshHousehold(useAll=false){
      U.assertReadableBoard?.();if(!S.equal(snapshot,U.getBoard()))throw Error('The browser board changed after you reviewed it. Start again to protect recent changes.');
      const signing=await verified();if(signing.id!==user.id)throw Error('Signed-in account changed. No household created.');
      U.assertReadableBoard?.();if(!S.equal(snapshot,U.getBoard()))throw Error('The browser board changed after review. Nothing sent.');
-     clearTimeout(timer);generation++;invite='';
      const latest=U.getBoard(),existing=latest.features.browserSync;
-     try{if(!localStorage.getItem(safeKey))writeHouseCache(safeKey,latest);}
-     catch(e){throw Error('Could not save a safety copy. Nothing sent. Free storage or download a backup first: '+e.message);}
+     const next=M.clone(prepared.local);
+     // The new-project UUID is known before the create RPC. Probe the exact
+     // replacement board (including sync metadata), not another entire copy.
+     const installState=id=>{
+       next.features.browserSync={account:user.id,house:id,kind:'v2',...(project?{project}:{}),base:M.clone(prepared.payload),native:S.snapshot(prepared.imported),initial:false,hidden:[],choices:{},conflicts:[],retired:[],pendingUndos:[]};
+       next.features.connectedHouse=id;
+     };
+     installState(houseId||'00000000-0000-4000-8000-000000000000');
+     next.features.cleaningSessions=M.clone(latest.features.cleaningSessions);
+     try{
+       if(!Recovery)throw Error('Transfer safety checker unavailable. Refresh this app before retrying.');
+       {
+         // Prefer dedicated recovery storage so the connected board has room.
+         if(window.indexedDB){
+           const raw=encodeHouseCopy(latest);
+           await Recovery.save(window.indexedDB,safeKey,raw);
+         }else await Recovery.preserve(localStorage,null,safeKey,encodeHouseCopy(latest));
+         U.assertReadableBoard?.();if(!S.equal(snapshot,U.getBoard()))throw Error('Board changed during safety copy. Nothing sent.');
+         Recovery.checkCapacity(localStorage,U.storageKey,encodeHouseCopy(next),safeKey+'-capacity');
+       }
+     }catch(e){throw Error('Could not prepare safe transfer. Nothing sent. '+e.message);}
+     clearTimeout(timer);generation++;invite='';
      return run(async()=>{
-       U.assertReadableBoard?.();const result=await callNew('create',{new_payload:prepared.payload,...(houseId?{p_house_id:houseId}:{})});
+       U.assertReadableBoard?.();if(!S.equal(snapshot,U.getBoard()))throw Error('Board changed after the storage check. Nothing sent.');const result=await callNew('create',{new_payload:prepared.payload,...(houseId?{p_house_id:houseId}:{})});
        if(!result?.houseId||result.revision!==1||(houseId&&result.houseId!==houseId))throw Error('Unexpected household response. Original board preserved. Refresh before retrying.');
-       const next=M.clone(prepared.local);
-       if(existing)try{writeHouseCache(cacheKey(existing.account,existing.house,existing.project||null),latest);}catch{}
-       next.features.browserSync={account:user.id,house:result.houseId,kind:'v2',...(project?{project}:{}),base:M.clone(prepared.payload),native:S.snapshot(prepared.imported),initial:false,hidden:[],choices:{},conflicts:[],retired:[]};
-       next.features.connectedHouse=result.houseId;
+       installState(result.houseId);
+       U.assertReadableBoard?.();if(!S.equal(snapshot,U.getBoard()))throw Error('Household created, but local data changed. Original and safety copy preserved; do not choose an older household.');
        U.acceptSync(next);approve(next.features.browserSync);listenForHouseholdChanges();
+       // Existing connected-house cache is secondary to the verified dated safety copy.
+       if(existing)try{writeHouseCache(cacheKey(existing.account,existing.house,existing.project||null),latest);}catch{}
        await refreshHouses();updatePeople(prepared.payload,user.id,result.houseId);
        conflicts=[];U.closeDialog(true);
        statusChanged('Household created and connected. You can now create an invitation link below. The original household was not changed.');
@@ -389,6 +428,9 @@ const actions={
  'house-storage-recovery':()=>U.navigate('settings',undefined,'backup'),
  'house-fresh':()=>startFreshHousehold(),
  'house-connect-local':()=>startFreshHousehold(true),
+ 'house-recovery-copies':()=>run(recoveryCopies),
+ 'house-download-recovery':el=>run(()=>downloadRecovery(el.dataset.id)),
+ 'house-relocate-safety':()=>relocateSafety(),
  'house-rename':()=>renameHousehold(),
  'house-refresh':()=>run(async()=>{await refreshHouses();statusChanged('Households refreshed. Choose one to preview.')}),
  'house-sync':()=>{U.assertReadableBoard?.();approve(U.getBoard().features.browserSync);listenForHouseholdChanges();return sync()},

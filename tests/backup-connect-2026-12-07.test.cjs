@@ -16,10 +16,16 @@ function restoredBoard(){
  const empty=M.board(),restored=B.applyRestore(empty,B.prepareRestore(empty,JSON.stringify(original),M),M);
  return {original,restored};
 }
-function fixture(board,{failFirst=false,storageGuard=()=>{}}={}){
+function fixture(board,{failFirst=false,storageGuard=()=>{},recoveryFails=false,capacityFails=false,largeCopy=false}={}){
  let current=board,dialog=null,created=false,failed=false,notices=[],rpc=[],renders=0;
  const local=new Map(),storage=new Map(),timerCallbacks=new Map();let timerId=0;
  const store=m=>({getItem:k=>m.has(k)?m.get(k):null,setItem:(k,v)=>m.set(k,String(v)),removeItem:k=>m.delete(k)});
+ const copies=new Map();
+ const Recovery={
+  async save(db,key,raw){if(recoveryFails)throw Error('IndexedDB blocked');if(copies.has(key)&&copies.get(key)!==raw)throw Error('copy changed');copies.set(key,raw);},
+  async preserve(store,db,key,raw){if(largeCopy)throw Error('Quota exceeded');if(!store.getItem(key))store.setItem(key,raw);},
+  checkCapacity(store,key,raw,probe){if(capacityFails)throw Error('Not enough room for connected board');assert.equal(copies.size||[...local.keys()].filter(k=>k.startsWith('qa-before-fresh-house-')).length,1);assert.ok(raw.includes('browserSync')||Codec.decode(raw).features.browserSync);}
+ };
  const user={id:owner,email:'owner@example.invalid'};
  const ui={getBoard:()=>current,assertReadableBoard:storageGuard,storageKey:'qa',onSyncStatus(){renders++;},notice:m=>notices.push(m),navigate(){},editing:()=>!!dialog,
   button:(label,action)=>'<button data-action="'+action+'">'+label+'</button>',
@@ -42,10 +48,10 @@ function fixture(board,{failFirst=false,storageGuard=()=>{}}={}){
  const ctx={URL,URLSearchParams,sessionStorage:store(storage),localStorage:store(local),location:{href:'https://example.invalid/index.html',protocol:'https:',search:''},navigator:{onLine:false},
   crypto:{randomUUID:()=>newHouse},document:{addEventListener(){},hidden:false,getElementById(){return null;}},Event:class{},
   setTimeout(fn){timerCallbacks.set(++timerId,fn);return timerId;},clearTimeout:id=>timerCallbacks.delete(id),
-  window:{TidyUI:ui,TidyModel:M,TidySharedModel:S,TidyFreshHouse:Fresh,TidyStorageCodec:Codec,TidyHouseholdProject:{url:project,publishableKey:'synthetic'},dispatchEvent(){},addEventListener(){},history:{state:{},replaceState(){}}}};
+  window:{TidyTransferRecovery:Recovery,...(largeCopy?{indexedDB:{}}:{}),TidyUI:ui,TidyModel:M,TidySharedModel:S,TidyFreshHouse:Fresh,TidyStorageCodec:Codec,TidyHouseholdProject:{url:project,publishableKey:'synthetic'},dispatchEvent(){},addEventListener(){},history:{state:{},replaceState(){}}}};
  vm.runInNewContext(source.replace('const api={','window.__testSession=(u,db)=>{session={user:u};client=db;};\nconst api={'),ctx);
  ctx.window.__testSession(user,db);
- return {api:ctx.window.TidySharing,board:()=>current,dialog:()=>dialog,local,rpc,notices,timerCallbacks};
+ return {api:ctx.window.TidySharing,board:()=>current,dialog:()=>dialog,local,rpc,notices,timerCallbacks,copies};
 }
 test('restored data is local until confirmed creation, then owner invites the new household only',async()=>{
  const {original,restored}=restoredBoard(),f=fixture(restored);
@@ -121,4 +127,22 @@ test('invalid storage blocks household transfer before preview or remote write, 
  assert.equal(f.rpc.length,0);assert.equal(f.local.size,0);
  invalid=false;await f.api.actions['house-connect-local']();const review=f.dialog();invalid=true;
  await assert.rejects(review.save(),/No transfer/);assert.equal(f.rpc.length,0);assert.equal(f.local.size,0);
+});
+test('full localStorage safety-copy path uses recovery database before creation, no original mutation',async()=>{
+ const {restored}=restoredBoard(),f=fixture(restored,{largeCopy:true}),before=JSON.stringify(restored);
+ await f.api.actions['house-connect-local']();await f.dialog().save();
+ assert.equal(f.rpc.filter(x=>x.args.action==='create').length,1);
+ assert.equal(f.copies.size,1);assert.deepEqual(Codec.decode([...f.copies.values()][0]),restored);
+ assert.equal(JSON.stringify(restored),before);
+ assert.ok(![...f.local.keys()].some(k=>k.startsWith('qa-before-fresh-house-')));
+ assert.equal(f.board().features.browserSync.house,newHouse);
+});
+test('recovery write or connected-board space failure blocks any creation RPC',async()=>{
+ for(const options of [{recoveryFails:true,largeCopy:true},{capacityFails:true,largeCopy:true}]){
+  const {restored}=restoredBoard(),f=fixture(restored,options),before=JSON.stringify(restored);
+  await f.api.actions['house-connect-local']();
+  await assert.rejects(f.dialog().save(),/Nothing sent/);
+  assert.equal(f.rpc.length,0);assert.equal(JSON.stringify(f.board()),before);
+  assert.equal(f.board().features.browserSync,undefined);
+ }
 });
