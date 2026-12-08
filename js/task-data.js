@@ -195,6 +195,20 @@
     if(count){board.features.dailyLogRecords=state.records;board.features.dailyLogRewashes=state.rewashes;}
     return count;
   }
+  // Classify only by established identity, never by similar names.
+  function taskDataCategory(root,item,linkedDefinition){
+    if(item.id!==root.id&&item.oneOff)return 'oneoff';
+    if(linkedDefinition)return 'saved';
+    if(item.oneOff||root.oneOff)return 'oneoff';
+    return 'unsaved';
+  }
+  function sortTaskDataEntries(entries,mode='recent'){
+    return [...entries].sort((a,b)=>{
+      const recent=String(b.lastCompletedDay||'').localeCompare(String(a.lastCompletedDay||''));
+      const count=(Number(b.detail?.count)||0)-(Number(a.detail?.count)||0);
+      return (mode==='frequency'?count||recent:recent||count)||String(a.item.title||'').localeCompare(String(b.item.title||''),'en-GB')||String(a.item.id).localeCompare(String(b.item.id));
+    });
+  }
   function perQuest(board,id,owner=''){
     const task=(board.tasks||[]).find(t=>t.id===id||t.children?.some(c=>c.id===id));
     const rootId=task?.id||id;
@@ -409,5 +423,5 @@
     return {...latest,days,elapsedMs,progress:Math.min(100,Math.max(0,(elapsedMs===null?days:elapsedMs/86400000)*100/7))};
   }
 
-  return Object.freeze({roomLastCleaning,dailyTime,editDailyTime,summarize,summarizeDay,validDay,completionDay,eventDay,todayDay,plusDay,plusMonths,selectCompletionRows,selectTimeCredits,creditedPerson,ownerAccount,sameOwner,editCompletion,completionTitleSnapshot,editCompletionTitle,completionDateSelection,bulkCompletionDate,perQuest,attemptTitle,planArchive,applyArchive});
+  return Object.freeze({roomLastCleaning,dailyTime,editDailyTime,summarize,summarizeDay,validDay,completionDay,eventDay,todayDay,plusDay,plusMonths,selectCompletionRows,selectTimeCredits,creditedPerson,ownerAccount,sameOwner,taskDataCategory,sortTaskDataEntries,editCompletion,completionTitleSnapshot,editCompletionTitle,completionDateSelection,bulkCompletionDate,perQuest,attemptTitle,planArchive,applyArchive});
 });
