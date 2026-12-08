@@ -58,3 +58,11 @@ test('in-flight sync rebase keeps whole latest note record, including deletion t
 test('actual note editor saves a checklist, keeps occurrence open and rejects stale edits',async()=>{
  let b=create(),c=renderer(b),modal,form={};Object.assign(c,{editor:{open:true,querySelector:()=>form},dialog:(title,body,save)=>modal={title,body,save},closeDialog:()=>{},change:edit=>{const next=M.clone(c.board);edit(next);c.board=next;return true;}});for(const n of ['field','area'])c[n]=vm.runInNewContext('('+src.match(new RegExp('^const '+n+'=(.+);$','m'))[1]+')',c);c.seasonalNoteEditor(oid(b),'checklist');assert.match(modal.body,/one item per line/);await modal.save(new Map([['title','Test'],['body','Memo'],['lines','One\nTwo']]),form);assert.equal(notes(c.board)[0].items.length,2);assert.equal(c.seasonalOpenId,oid(b));const id=notes(c.board)[0].id;c.seasonalNoteEditor(oid(b),'',id);c.board=save(c.board,{id,title:'Changed elsewhere',lines:'One'});await assert.rejects(()=>modal.save(new Map([['title','Stale'],['lines','One']]),form),/changed/);assert.equal(notes(c.board)[0].title,'Changed elsewhere');
 });
+
+test('archived one-off photos and notes are rendered only when their history is opened',()=>{
+ let b=SW.create(M.board(),{...draft,recurrence:'one-off'});
+ b=save(b,{kind:'photo',title:'Saved photo',photo});b=save(b,{kind:'note',title:'Saved note',body:'Keep forever'});b=SW.reconcile(b,'2027-02-01').board;
+ const before=JSON.stringify(b),c=renderer(b,'2027-02-01');c.seasonalOpenId='';
+ let h=c.seasonalHubPage();assert.match(h,/Open history/);assert.doesNotMatch(h,/data:image\/png|Keep forever/);
+ c.seasonalOpenId=oid(b);h=c.seasonalHubPage();assert.match(h,/data:image\/png/);assert.match(h,/Keep forever/);assert.match(h,/Archived · read only/);assert.equal(JSON.stringify(b),before);
+});

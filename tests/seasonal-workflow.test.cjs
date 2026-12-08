@@ -23,7 +23,7 @@ test('WA-01: per-year edits preserve recurring defaults; every-year edits update
 });
 test('WA-02: invalid selected dates reject atomically; November preset and cross-year date rules exact',()=>{
  const b=create(),o=get(b),before=JSON.stringify(b),d=SW.editable(b,o.id);d.items[0].startDate='2026-11-30';assert.throws(()=>SW.configure(b,o.id,d,'every'),/inside/);assert.equal(JSON.stringify(b),before);
- const p=SW.preset('christmas','2026-12-25');assert.equal(p.preparationStartDate,'2026-10-30');assert.equal(p.endDate,'2027-01-30');assert.equal(p.items.find(r=>r.title==='Put up decorations').startDate,'2026-11-24');assert.deepEqual(p.items.find(r=>r.title==='Put up decorations').children,['Check decorations','Put up tree','Decorate tree']);const ny=SW.preset('newyear','2027-01-01');assert.equal(ny.preparationStartDate,'2026-12-30');assert.equal(ny.endDate,'2027-01-02');assert.equal(SW.eventFor('easter',2027,'2026-04-05','reject'),'2027-03-28');assert.equal(SW.eventFor('uk-mothers-day',2027,'2026-03-15','reject'),'2027-03-07');assert.equal(SW.eventFor('uk-fathers-day',2027,'2026-06-21','reject'),'2027-06-20');
+ const p=SW.preset('christmas','2026-12-25');assert.equal(p.preparationStartDate,'2026-10-30');assert.equal(p.endDate,'2027-01-30');assert.equal(p.items.find(r=>r.title==='Put up decorations').startDate,'2026-11-24');assert.deepEqual(p.items.find(r=>r.title==='Put up decorations').children,['Check decorations','Put up tree','Decorate tree']);const ny=SW.preset('newyear','2027-01-01');assert.equal(ny.preparationStartDate,'2026-12-31');assert.equal(ny.endDate,'2027-01-02');assert.equal(SW.eventFor('easter',2027,'2026-04-05','reject'),'2027-03-28');assert.equal(SW.eventFor('uk-mothers-day',2027,'2026-03-15','reject'),'2027-03-07');assert.equal(SW.eventFor('uk-fathers-day',2027,'2026-06-21','reject'),'2027-06-20');
 });
 test('WA-06 and WA-07: disabling, re-enabling, deselection and re-selection do not duplicate or reset completion',()=>{
  let b=advance(create(),'2026-12-01'),early=task(b,'Early');M.finish(b,early.id,true);const wins=M.clone(b.features.wins);b=edit(b,{tasksEnabled:false});b=advance(b,'2026-12-01');assert.equal(task(b,'Early').doing,false);b=edit(b,{tasksEnabled:true});b=advance(b,'2026-12-01');assert.equal(task(b,'Early').doing,true);assert.equal(task(b,'Early').done,true);assert.deepEqual(b.features.wins,wins);
@@ -67,4 +67,20 @@ test('Attempt 2: linked names are canonical, forged occasion aliases do not rena
 });
 test('Attempt 2: selecting an existing task uses its name, not the optional suggestion label',()=>{
  const b=M.board(),t=M.task({title:'Actual task',section:'Seasonal'});M.add(b,t);const n=SW.create(b,draft({items:[{title:'Suggestion label',taskId:t.id,selected:true,startDate:'2026-12-01',repeat:true,children:[]}]}));assert.equal(inspect(n).items[0].title,'Actual task');assert.equal(n.tasks.length,1);assert.equal(n.tasks[0].id,t.id);
+});
+
+test('festive handover suspends Christmas activation without ending editable gifts or changing history',()=>{
+ const c={...settings,...SW.preset('christmas','2026-12-25'),preset:'christmas',celebrated:true},ny={...settings,...SW.preset('newyear','2027-01-01'),preset:'newyear',preparationStartDate:'2026-12-30'};
+ let b=SW.create(M.board(),c);b=SW.create(b,ny);b=advance(b,'2026-12-30');
+ const christmas=get(b),id=christmas.id;
+ assert.deepEqual(SW.activeGroups(b,'2026-12-30').map(g=>g.name),['Christmas']);
+ M.finish(b,task(b,'Buy gifts').id,true);const wins=M.clone(b.features.wins);
+ b=advance(b,'2026-12-31');
+ assert.deepEqual(SW.activeGroups(b,'2026-12-31').map(g=>g.name),['New Year']);
+ assert.equal(task(b,'Buy gifts').doing,false);assert.deepEqual(b.features.wins,wins);
+ assert.equal(SW.christmasContext(b,id,'2026-12-31').readOnly,false);
+ assert.equal(b.features.occasionOccurrences.find(o=>o.id===id).endDate,'2027-01-30');
+ assert.equal(SW.reconcile(b,'2026-12-31').changed,false);
+ b=advance(b,'2027-01-01');assert.ok(active(b,'2027-01-01').includes('Take down Christmas decorations'));
+ assert.deepEqual(b.features.wins,wins);
 });

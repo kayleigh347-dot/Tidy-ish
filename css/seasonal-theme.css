@@ -37,3 +37,9 @@ body.reduce-motion.christmas-completion-pop::before,body.reduce-motion.christmas
 .seasonal-home .seasonal-home-christmas:not(.is-decorated) .seasonal-christmas-open{border-bottom-color:#a58ab6;color:#eee1f4}
 .seasonal-home .seasonal-home-christmas:not(.is-decorated) .seasonal-christmas-agenda{border-top-color:#a58ab6}
 body[data-seasonal-theme="newyear"] .seasonal-home>h2{padding-right:54px;background:url(../assets/seasonal/newyear/gold-sparkle.webp) right 26px center/20px 20px no-repeat,url(../assets/seasonal/newyear/silver-sparkle.webp) right 2px center/20px 20px no-repeat;color:#eee1ba}
+
+/* New Year celebrations use the same short, non-interactive motion as Christmas. */
+body.newyear-completion-pop::before{content:"";position:fixed;z-index:120;left:50%;top:35%;width:104px;height:38px;background:url(../assets/seasonal/newyear/gold-sparkle.webp) left center/32px 32px no-repeat,url(../assets/seasonal/newyear/silver-sparkle.webp) right center/32px 32px no-repeat;pointer-events:none;animation:christmas-snowflake-pop 1.25s ease-out both}
+body.newyear-completion-pop::after{content:"✦ ✧ ✦";position:fixed;z-index:121;left:50%;top:40%;color:#e5d9ab;font-size:24px;letter-spacing:8px;pointer-events:none;animation:christmas-star-pop 1.25s ease-out both}
+body.reduce-motion.newyear-completion-pop::before,body.reduce-motion.newyear-completion-pop::after{display:none}
+@media(prefers-reduced-motion:reduce){body.newyear-completion-pop::before,body.newyear-completion-pop::after{display:none}}

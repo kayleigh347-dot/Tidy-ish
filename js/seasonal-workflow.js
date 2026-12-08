@@ -32,7 +32,7 @@ const PRESETS={
  halloween:{name:'Halloween',month:10,day:31,start:-28,end:1,items:[['Costumes',-28,true],['Sweets',-7,true],['Pumpkins',-14,true,'normal',['Buy pumpkins','Carve pumpkins']],['Plan activities',-14,true],['Put up decorations',-14,false],['Take down decorations',1,false]]},
  valentines:{name:'Valentine’s Day',month:2,day:14,start:-14,end:1,countdown:true,items:[['Buy gifts and cards',-14,true,'buy'],['Wrap gifts',0,true,'wrap'],['Plan activities',-14,false]]},
  easter:{name:'Easter',rule:'easter',start:-21,end:1,items:[['Buy Easter eggs',-21,true],['Activities',-14,false],['Decorations',-14,false],['Take down decorations',7,false]]},
- newyear:{name:'New Year',month:1,day:1,start:-2,end:1,items:[['Take down Christmas decorations',0,true,'teardown'],['Plan activities',-14,false],['Supplies',-7,false],['Resolutions',-7,false]]},
+ newyear:{name:'New Year',month:1,day:1,start:-1,end:1,items:[['Take down Christmas decorations',0,true,'teardown'],['Plan activities',-14,false],['Supplies',-7,false],['Resolutions',-7,false]]},
  mothers:{name:'Mother’s Day',rule:'uk-mothers-day',start:-14,end:1,items:[['Buy gifts and cards',-14,true,'buy'],['Wrap gifts',0,true,'wrap'],['Plan activities',-14,false]]},
  fathers:{name:'Father’s Day',rule:'uk-fathers-day',start:-14,end:1,items:[['Buy gifts and cards',-14,true,'buy'],['Wrap gifts',0,true,'wrap'],['Plan activities',-14,false]]},
  anniversary:{name:'Anniversary',start:-14,end:1,items:[['Buy gifts and cards',-14,true,'buy'],['Wrap gifts',0,true,'wrap'],['Plan celebration',-28,false]]},custom:{name:'Custom occasion',items:[]}
@@ -119,7 +119,15 @@ function recurring(b,t,today,warnings){
   b.features.occasionOccurrences.push(occurrence);old.push(occurrence);
  }
 }
-function active(b,today=M.date()){return pairs(b).filter(({o})=>o.workflow&&!o.workflow.closed&&phase(o,today)==='active').sort((a,z)=>a.o.eventDate.localeCompare(z.o.eventDate));}
+// The festive handover controls activation, not the saved history/gift window.
+function festiveActive(o,t,today){
+ if(!o.workflow||o.workflow.closed||phase(o,today)!=='active')return false;
+ const key=t?.workflow?.preset,year=o.eventDate.slice(0,4);
+ if(key==='christmas')return today<=year+'-12-30';
+ if(key==='newyear')return today>=String(Number(year)-1)+'-12-31';
+ return true;
+}
+function active(b,today=M.date()){return pairs(b).filter(({o,t})=>festiveActive(o,t,today)).sort((a,z)=>a.o.eventDate.localeCompare(z.o.eventDate));}
 // Christmas gift records remain the sole source of receipt/wrapping state.
 // Legacy bought gifts already appeared in Needs wrapped: preserve that meaning.
 function received(g){return g.status==='wrapped'||g.status==='bought'&&g.receiptStatus!=='ordered';}
@@ -256,13 +264,13 @@ function reconcile(input,today=M.date()){
  for(const {o} of sorted){const w=o.workflow;if(w.closed||phase(o,today)!=='ended')continue;
   archiveChristmas(b,o,today,warnings);
   w.history=w.activated.map(a=>snapshot(b,a));
-  for(const a of w.activated){if(!a.wasDoing&&!sorted.some(({o:x})=>x.id!==o.id&&!x.workflow.closed&&phase(x,today)==='active'&&x.workflow.activated.some(r=>r.taskId===a.taskId)))M.select(b,a.taskId,false);}
+  for(const a of w.activated){if(!a.wasDoing&&!sorted.some(({o:x})=>x.id!==o.id&&!x.workflow.closed&&festiveActive(x,b.features.occasionTemplates.find(t=>t.id===x.templateId),today)&&x.workflow.activated.some(r=>r.taskId===a.taskId)))M.select(b,a.taskId,false);}
   w.closed=true;
  }
  const held=new Set(),pending=[];
  // Keep an existing eligible owner ahead of a suspended overlapping record.
- for(const {o} of sorted){const w=o.workflow;if(w.closed)continue;
-  for(const a of w.activated){const row=w.items.find(r=>r.definitionId===a.definitionId),due=phase(o,today)==='active'&&row&&eligible(b,o,row,today);pending.push({a,due});if(due&&!a.suspended)held.add(a.taskId);}
+ for(const {o,t} of sorted){const w=o.workflow;if(w.closed)continue;
+  for(const a of w.activated){const row=w.items.find(r=>r.definitionId===a.definitionId),due=festiveActive(o,t,today)&&row&&eligible(b,o,row,today);pending.push({a,due});if(due&&!a.suspended)held.add(a.taskId);}
  }
  for(const {a,due} of pending){if(!due){if(!a.wasDoing&&!held.has(a.taskId)&&b.tasks.some(t=>t.id===a.taskId&&t.doing))M.select(b,a.taskId,false);a.suspended=true;}}
  for(const {a,due} of pending){if(due&&a.suspended&&!held.has(a.taskId)){M.select(b,a.taskId,true);delete a.suspended;held.add(a.taskId);}}

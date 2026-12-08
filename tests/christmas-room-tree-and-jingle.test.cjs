@@ -6,7 +6,7 @@ const root=require('node:path').resolve(__dirname,'..'),source=fs.readFileSync(r
 const escapeHtml=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function christmasBoard(){const draft={...SW.preset('christmas','2026-12-25'),preset:'christmas',recurrence:'annual',dateRule:'fixed',leapPolicy:'reject',annualEnabled:true,tasksEnabled:true,decorationsEnabled:true,celebrated:false};return SW.create(M.board(),draft);}
 function roomHtml(id,board,date='2026-11-27',preferences={decorations:true,animation:true}){
- const start=source.indexOf('function roomScene('),end=source.indexOf('\nfunction taskToolbar()',start),code=source.slice(start,end);
+ const start=source.indexOf('function roomScene('),end=source.indexOf('\nfunction pausedTaskRows(',start),code=source.slice(start,end);
  const ctx={board,M:{mess:()=>0,phrase:()=>'Spotless',date:()=>date},houseKey:r=>r.id,seasonalTheme:Theme,seasonalDisplay:preferences,asset:p=>'assets/'+p,esc:escapeHtml,button:(text,action,id,cls,extra)=>`<button class="${cls}" data-action="${action}" data-id="${id}" ${extra}>${text}</button>`,meter:()=>'<div class="meter"></div>'};
  return vm.runInNewContext(`(${code})`,ctx)({id,name:id});
 }
@@ -50,7 +50,7 @@ test('Christmas jingle plays locally only during Christmas with sound enabled, w
  assert.match(source,/CHRISTMAS_JINGLE_CACHE_VERSION='20261208-completion-sounds1'/);
  FakeAudio.played=[];
  const board=christmasBoard(),linkedId=board.features.occasionOccurrences[0].taskLinks[0].taskId;board.features.sound=true;
- const bodyClasses=new Set(),ctx={board,SW,M:{clone:M.clone,date:()=> '2026-11-27'},F:()=>ctx.board.features,Audio:FakeAudio,CHRISTMAS_JINGLE_CACHE_VERSION:'20261208-completion-sounds1',christmasJingle:null,christmasJinglePending:false,seasonalDisplay:{decorations:true,animation:true},window:{TidySharing:{transition(){},queue(){}}},document:{hidden:false,body:{classList:{add:x=>bodyClasses.add(x),remove:x=>bodyClasses.delete(x)},get offsetWidth(){return 1;}}},asset:p=>'sounds/'+p.replace(/^audio\//,''),soundVolume:.12,setTimeout(){},stampTaskEdits(){},persist(next){ctx.board=next;},render(){},showDialogSaveError(){},notice(){},storageError:'',route:'room',TIME:Time,Q:{get:()=>null},focusBreakTimer:{cancelIfTaskUndone(){},start(){}}};
+ const bodyClasses=new Set(),ctx={board,SW,M:{clone:M.clone,date:()=> '2026-11-27'},F:()=>ctx.board.features,Audio:FakeAudio,CHRISTMAS_JINGLE_CACHE_VERSION:'20261208-completion-sounds1',christmasJingle:null,christmasJinglePending:false,seasonalDisplay:{decorations:true,animation:true},window:{TidySeasonalTheme:Theme,TidySharing:{transition(){},queue(){}}},document:{hidden:false,body:{classList:{add:x=>bodyClasses.add(x),remove:x=>bodyClasses.delete(x)},get offsetWidth(){return 1;}}},asset:p=>'sounds/'+p.replace(/^audio\//,''),soundVolume:.12,setTimeout(){},stampTaskEdits(){},persist(next){ctx.board=next;},render(){},showDialogSaveError(){},notice(){},storageError:'',route:'room',TIME:Time,Q:{get:()=>null},focusBreakTimer:{cancelIfTaskUndone(){},start(){}}};
  vm.runInNewContext(code+';this.audioApi={playChristmasJingle,stopChristmasJingle,change};',ctx);
  const {playChristmasJingle,stopChristmasJingle,change}=ctx.audioApi;
  assert.equal(playChristmasJingle(),true);assert.equal(FakeAudio.played.length,1);
@@ -63,6 +63,13 @@ test('Christmas jingle plays locally only during Christmas with sound enabled, w
  change(b=>{const target=b.tasks.find(t=>t.id===linkedId);target.done=true;b.features.wins.push({id:'christmas-win',taskId:linkedId,rootId:linkedId,title:target.title});});
  assert.equal(FakeAudio.played.length,before+1,'a newly recorded local completion plays once');
  change(()=>{});assert.equal(FakeAudio.played.length,before+1,'a redraw without a new completion stays silent');
+ stopChristmasJingle();
+ ctx.M.date=()=> '2026-12-31';
+ assert.equal(playChristmasJingle(),false,'no Christmas welcome after handover');
+ assert.equal(change(b=>b.features.wins.push({id:'new-year-win',taskId:'ordinary-task'})),true);
+ assert.match(FakeAudio.played.at(-1).src,/normal-completion/);
+ assert.equal(bodyClasses.has('newyear-completion-pop'),true);
+ assert.equal(bodyClasses.has('christmas-completion-pop'),false);
  stopChristmasJingle();ctx.board.features.sound=false;assert.equal(playChristmasJingle(),false);
  ctx.board.features.sound=true;ctx.M.date=()=> '2027-02-01';assert.equal(playChristmasJingle(),false);
  const beforeNormal=FakeAudio.played.length;

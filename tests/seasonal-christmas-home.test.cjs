@@ -51,11 +51,11 @@ test('occasion-specific celebrations: Christmas day is Today, and countdown disp
  assert.match(render(board,'2026-12-25'),/It’s Christmas!/);
  assert.doesNotMatch(render(board,'2026-12-25'),/class="seasonal-christmas-number"/);
 });
-test('Christmas ornaments stop after 30 December without removing the still-open occasion',()=>{
+test('Christmas leaves the active Home view after 30 December but keeps the saved occasion',()=>{
  const board=SW.reconcile(event('christmas','2026-12-25'),'2026-12-31').board;
  const html=render(board,'2026-12-31');
- assert.match(html,/Christmas plans/);assert.doesNotMatch(html,/is-decorated|seasonal-christmas-icon/);
- assert.match(html,/Christmas has passed/);
+ assert.doesNotMatch(html,/Christmas plans|is-decorated|seasonal-christmas-icon/);
+ assert.equal(SW.christmasContext(board,board.features.occasionOccurrences[0].id,'2026-12-31').readOnly,false);
 });
 test('disabled decoration preference removes visual ornaments but keeps the Christmas countdown',()=>{
  const board=SW.reconcile(event('christmas','2026-12-25',{decorationsEnabled:false}),'2026-11-25').board;
