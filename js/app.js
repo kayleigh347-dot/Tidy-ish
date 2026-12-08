@@ -2416,10 +2416,26 @@ function childTargetAt(g,x,y){
  const underneath=document.elementFromPoint(x,y);
  if(underneath?.closest?.('.room-scheduled-section'))return null;
  const row=underneath?.closest?.('[data-child-id]');
- if(row&&row.dataset.rootId===g.root&&row.dataset.parentId===g.parent&&row.dataset.childId!==g.child){
+ const root=board.tasks.find(t=>t.id===g.root);
+ const eligible=r=>r.dataset.rootId===g.root&&r.dataset.parentId===g.parent&&r.dataset.childId!==g.child&&root?.children.some(c=>c.id===r.dataset.childId&&!c.done);
+ if(row&&eligible(row)){
   const rect=row.getBoundingClientRect();
   return {kind:'sibling',id:row.dataset.childId,after:y>=rect.top+rect.height/2,card:row};
  }
+ // A gap between siblings belongs to the existing parent, not the
+ // surrounding root card. Do not reinterpret a different branch as a gap.
+ const container=underneath?.closest?.('.task[data-task-id]');
+ if(container?.dataset.taskId===g.root&&(!row||row.dataset.childId===g.parent)){
+  const siblings=[...container.querySelectorAll('[data-child-id]')].filter(r=>r.dataset.rootId===g.root&&r.dataset.parentId===g.parent).map(r=>({row:r,rect:r.getBoundingClientRect(),bottom:childSiblingBottom(r)})).filter(r=>r.rect.width>0&&r.rect.height>0).sort((a,b)=>a.rect.top-b.rect.top);
+  for(let i=1;i<siblings.length;i++){
+   const before=siblings[i-1],after=siblings[i];
+   if(y>=before.bottom&&y<=after.rect.top&&x>=Math.min(before.rect.left,after.rect.left)-8&&x<=Math.max(before.rect.right,after.rect.right)+8){
+    const target=eligible(after.row)?after:eligible(before.row)?before:null;
+    if(target)return {kind:'sibling',id:target.row.dataset.childId,after:target===before,card:target.row,edgeY:(before.bottom+after.rect.top)/2};
+   }
+  }
+ }
+ if(row)return null;
  // Only the edge of a card or the actual gap can lift a subtask to top-level.
  // Do not accidentally promote when dragging across sibling rows or task buttons.
  const cards=[...document.querySelectorAll('.task[data-task-id]')].filter(card=>{
@@ -2454,7 +2470,7 @@ function childSiblingBottom(row){
 function moveChildPreview(g,x,y){
  const next=childTargetAt(g,x,y);childHover=next;
  clearChildOver();hideRootInsertionLine();
- if(next?.kind==='sibling')setRootInsertionLine(next.card,next.after?'after':'before',next.after?childSiblingBottom(next.card):undefined);
+ if(next?.kind==='sibling')setRootInsertionLine(next.card,next.after?'after':'before',next.edgeY??(next.after?childSiblingBottom(next.card):undefined));
  if(next?.kind==='root')setRootInsertionLine(next.card,next.after?'after':'before');
  if(g.ghost){g.ghost.style.left=Math.max(8,Math.min(innerWidth-200,x+12))+'px';g.ghost.style.top=Math.max(5,Math.min(innerHeight-45,y-32))+'px';}
 }
@@ -2491,7 +2507,7 @@ document.addEventListener('pointermove',e=>{
  if(!g.armed){if(Math.hypot(g.x-g.startX,g.y-g.startY)>11)resetChildGesture();return;}
  if(e.cancelable)e.preventDefault();moveChildPreview(g,g.x,g.y);
 },{passive:false});
-document.addEventListener('touchmove',e=>{if(childGesture?.armed&&e.cancelable)e.preventDefault();},{passive:false});
+document.addEventListener('touchmove',e=>{if(childGesture?.armed&&e.cancelable)e.preventDefault();},{passive:false,capture:true});
 document.addEventListener('pointerup',e=>{
  const g=childGesture;if(!g||g.pointer!==e.pointerId)return;
  const destination=g.armed&&childHover?{...childHover}:null;
@@ -2552,6 +2568,8 @@ function indicateRootDrop(x,y){
   const id=card.dataset.taskId,rect=card.getBoundingClientRect();
   return id!==g.id&&rect.width>0&&rect.height>0&&D.canMove(board,g.id,id,g.view);
  });
+ // Do not snap through an ineligible card to a neighbouring room/section.
+ if(under&&!cards.includes(under)){clearRootDrop();return;}
  let hit=under&&cards.includes(under)?under:null;
  if(!hit){
   // elementFromPoint returns the page/background in a gap. Resolve that space
@@ -2583,7 +2601,12 @@ function indicateRootDrop(x,y){
   rootDrop.kind=kind;
   hit.classList.remove('drop-before','drop-after','drop-hover','drop-nest');
   hit.classList.add(kind==='before'?'drop-before':'drop-after');
-  setRootInsertionLine(hit,kind);
+  // When the pointer is in a real inter-card gap, mark its centre.
+  const adjacent=cards.filter(c=>c!==hit).map(c=>c.getBoundingClientRect()).filter(r=>r.left<rect.right&&r.right>rect.left);
+  const edge=kind==='before'?rect.top:rect.bottom;
+  const neighbour=kind==='before'?Math.max(-Infinity,...adjacent.filter(r=>r.bottom<=edge).map(r=>r.bottom)):Math.min(Infinity,...adjacent.filter(r=>r.top>=edge).map(r=>r.top));
+  const gap=Math.abs(edge-neighbour),inGap=y>=Math.min(edge,neighbour)&&y<=Math.max(edge,neighbour);
+  setRootInsertionLine(hit,kind,!under&&inGap&&gap<=64?(edge+neighbour)/2:undefined);
  }
 }
 function moveRootGhost(g){if(!g?.ghost)return;g.ghost.style.left=Math.max(8,Math.min(window.innerWidth-200,g.x+12))+'px';g.ghost.style.top=Math.max(5,Math.min(window.innerHeight-45,g.y-32))+'px';}
@@ -2611,7 +2634,7 @@ document.addEventListener('pointermove',e=>{
  if(e.cancelable)e.preventDefault();moveRootGhost(g);indicateRootDrop(g.x,g.y);
 },{passive:false});
 // Touch scrolling must be prevented only *after* the hold has armed the drag.
-document.addEventListener('touchmove',e=>{if(rootGesture?.armed&&e.cancelable)e.preventDefault();},{passive:false});
+document.addEventListener('touchmove',e=>{if(rootGesture?.armed&&e.cancelable)e.preventDefault();},{passive:false,capture:true});
 document.addEventListener('pointerup',e=>{
  const g=rootGesture;if(!g||g.pointer!==e.pointerId)return;
  const done=g.armed&&rootDrop?{...rootDrop}:null;

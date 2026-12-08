@@ -59,5 +59,27 @@ test('dropping after a sibling moves only the original family and preserves hist
  const f=fixture(),before=JSON.stringify(f.board.features.wins),byId=new Map(f.root.children.map(c=>[c.id,JSON.stringify(c)]));f.hit(f.b);f.api.moveChildPreview(f.g,100,185);const drop=f.api.childDrop();f.api.reorderChild(f.g.root,f.g.child,drop.id,drop.after);const saved=M.normalize(Codec.decode(Codec.encode(f.board)));const children=saved.tasks.find(t=>t.id==='root').children;assert.deepEqual(children.filter(c=>!c.parentId).map(c=>c.id),['b','a','c']);for(const c of children)assert.equal(JSON.stringify(c),byId.get(c.id));assert.equal(JSON.stringify(saved.features.wins),before);
 });
 test('existing cache is refreshed once and the reused fixed line is non-interactive',()=>{
- assert.equal((html.match(/src="js\/app\.js\?v=[^"]+-movemain1-dragchildline2-cleaningclock1-giftbulk1-cleaningclocktop1-quickfinish1-sleighbells1-clearwayrecovery1"/g)||[]).length,1);assert.match(css,/\.tidy-task-insertion-line\{[^}]*position:fixed;pointer-events:none;/);assert.match(css,/\.tidy-task-insertion-line\[hidden\]\{display:none!important\}/);
+ assert.equal((html.match(/src="js\/app\.js\?v=[^"]+-movemain1-dragchildline2[^"]*-draggaps1"/g)||[]).length,1);assert.match(css,/\.tidy-task-insertion-line\{[^}]*position:fixed;pointer-events:none;/);assert.match(css,/\.tidy-task-insertion-line\[hidden\]\{display:none!important\}/);
+});
+
+test('gap in a flat Doing Now sibling family resolves after the complete branch without promoting it',()=>{
+ const f=fixture();f.hit(f.card);f.api.moveChildPreview(f.g,100,295);
+ assert.equal(f.api.childDrop().kind,'sibling');
+ assert.equal(f.api.childDrop().id,'c');
+ assert.equal(f.api.childDrop().after,false);
+ assert.equal(f.line().style.top,'295px');
+ assert.equal(f.line().hidden,false);
+});
+test('gap between visible room siblings uses gap centre, rather than losing the marker',()=>{
+ const f=fixture();f.b.matches=()=>false;f.b.getBoundingClientRect=()=>({left:30,right:310,width:280,top:150,bottom:290,height:140});
+ f.hit(f.card);f.api.moveChildPreview(f.g,100,295);
+ assert.equal(f.api.childDrop().id,'c');assert.equal(f.line().style.top,'295px');
+});
+test('different child branch or completed row cannot be selected as a sibling',()=>{
+ const f=fixture();f.hit(f.nested);f.api.moveChildPreview(f.g,100,220);assert.equal(f.api.childDrop(),null);
+ f.root.children.find(c=>c.id==='b').done=true;f.hit(f.b);f.api.moveChildPreview(f.g,100,155);assert.equal(f.api.childDrop(),null);
+});
+test('root insertion never snaps through an ineligible target card',()=>{
+ const f=fixture();f.api.armRoot({armed:true,id:'root',view:'room'});f.hit(f.other);f.api.indicateRootDrop(100,445);assert.equal(f.line().hidden,false);
+ f.target.room='bathroom';f.api.indicateRootDrop(100,445);assert.equal(f.line().hidden,true);assert.equal(f.api.rootDrop(),null);
 });
