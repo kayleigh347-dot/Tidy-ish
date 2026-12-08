@@ -58,3 +58,6 @@
 .gift-order-import-row>p{grid-column:1/-1;margin:.1rem 0;font-size:.75rem}
 .gift-order-import [data-action="gift-order-read"]{min-height:44px}
 @media(max-width:350px){.gift-order-import-row{grid-template-columns:minmax(0,1fr) minmax(5.5rem,6.5rem);gap:.25rem}}
+
+.data-bulk-date-picker{max-height:45vh;overflow:auto;padding:4px 0;margin:6px 0;min-width:0}
+.data-bulk-date-picker .check{min-height:44px;align-items:center;overflow-wrap:anywhere}

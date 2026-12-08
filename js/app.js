@@ -912,6 +912,45 @@ function occasionalEditor(existing=null){
   if(change(b=>{if(existing){const task=b.tasks.find(x=>x.id===existing.id);const changedDue=task.nextDue!==details.nextDue||Number(task.repeatMonths)!==details.repeatMonths;Object.assign(task,details);if(changedDue&&task.calendarSchedule){task.calendarSchedule={firstDue:details.nextDue,unit:'months',every:details.repeatMonths};}}else M.add(b,M.task({...details,occasionKind:'occasional',calendarEnabled:true,messImpact:'small'}));}))closeDialog(true);
  },{saveLabel:existing?'Save changes':'Add job'});
 }
+// Bulk date correction uses the records currently offered by the visible
+// Daily or History view. The confirmation carries the exact selected IDs.
+function bulkDateDialog(ids){
+ const TD=window.TidyTaskData,core=window.TidyDailyLogCore;
+ const offered=[...new Set(ids)],available=(F().wins||[]).filter(w=>offered.includes(w.id));
+ if(!available.length||!core){notice('No recorded completions available.');return;}
+ const snapshot=new Map(),rows=[];
+ for(const win of available){
+  try{
+   const p=TD.completionDateSelection(board,[win.id],core),r=p.rows[0];snapshot.set(win.id,p.signature);
+   rows.push(check(win.title+' · '+taskDataDayLabel(r.date)+' · '+TD.creditedPerson(win),'bulkDateId',false,'value="'+esc(win.id)+'"'));
+  }catch(e){rows.push('<p class="small">'+esc(win.title)+' · Needs separate date review</p>');}
+ }
+ if(!snapshot.size){notice('Resolve the completion-date conflicts before editing.');return;}
+ dialog('Change completion dates','<p class="small">Select the recorded completions to move. Original points, timestamps and timer attempts stay unchanged.</p><div class="data-bulk-date-picker">'+rows.join('')+'</div>'+field('Move to date','bulkDate',dataView==='day'?dataDay:TD.todayDay(),'date','required'),fd=>{
+  const selected=[...new Set(fd.getAll('bulkDateId'))],date=String(fd.get('bulkDate')||'');
+  if(!selected.length||selected.some(id=>!snapshot.has(id)))throw Error('Select at least one offered completion.');
+  if(!TD.validDay(date))throw Error('Choose a valid completion date.');
+  if(pendingExternal)throw Error('Data changed on another device. Reopen the review.');
+  for(const id of selected)if(TD.completionDateSelection(board,[id],core).signature!==snapshot.get(id))throw Error('A selected completion changed. Reopen the review.');
+  const plan=TD.completionDateSelection(board,selected,core),count=plan.rows.filter(r=>r.date!==date).length;
+  if(!count){closeDialog(true);notice('These completions already have that date.');return;}
+  dialog('Review date correction','<p>Move <strong>'+count+'</strong> completion'+(count===1?'':'s')+' to <strong>'+esc(taskDataDayLabel(date))+'</strong>?</p><ul>'+plan.rows.map(r=>'<li>'+esc(r.win.title)+' · '+esc(taskDataDayLabel(r.date))+'</li>').join('')+'</ul><p class="small">Completion counts, points and Activity Calendar follow the corrected day. Saved timer time stays on its original date.</p>',()=>{
+   if(pendingExternal)throw Error('Data changed on another device. Reopen the review.');
+   if(change(b=>TD.bulkCompletionDate(b,selected,date,plan.signature,core),{redraw:false})){
+    closeDialog(true);if(dataView==='day')dataDay=date;render();notice(count+' completion'+(count===1?'':'s')+' corrected. Original records kept.');
+   }
+  },{saveLabel:'Move completions'});
+ },{saveLabel:'Review dates'});
+}
+function openBulkDateCorrection(){
+ const TD=window.TidyTaskData;
+ if(dataView==='day'){bulkDateDialog(dailyTaskData(TD).rows.map(r=>r.winId).filter(Boolean));return;}
+ if(dataView==='history'){
+  const range=taskDataEnsureRange(TD),history=TD.selectCompletionRows(dailyLogHistoryBoard(),{fromDay:range.fromDay,toDayExclusive:range.toDayExclusive,roomId:dataRoom,memberId:dataMember,taskId:dataTaskFilter,...(dataChartSelection||{})});
+  bulkDateDialog(history.slice(0,dataVisible).map(w=>w.id));
+ }
+}
+
 function editDataCompletion(id){
  const win=(F().wins||[]).find(w=>w?.id===id),core=window.TidyDailyLogCore,TD=window.TidyTaskData;
  if(!win||!core?.completionDate||!TD?.editCompletion){notice('Completion editing is unavailable. No changes were saved.');return;}
@@ -1020,7 +1059,7 @@ function dailyTimePie(data){
 }
 function dailyTimeView(nav,TD){
  const data=dailyTaskData(TD),cleaning=M.cleaningDailyMs(board,dataDay),rows=data.rows.map(dailyTimeCard).join('');
- return `<section class="task-data-page task-data-rebuild task-data-daily-view">${nav}<header class="task-data-daily-heading"><h2>Daily Task Data</h2></header><div class="data-daily-nav">${button('‹','data-day-prev','','ghost','aria-label="Previous day"')}<label class="field" aria-label="Select day"><input id="data-day-picker" type="date" value="${esc(dataDay)}" aria-label="Select day"></label>${button('›','data-day-next','','ghost','aria-label="Next day"')}${button('Today','data-day-today','','ghost')}</div><div class="data-metrics">${card(`<strong>${data.rows.some(r=>r.durationMs!==null)?esc(dailyTimeLabel(data.totalMs)):'Unknown'}</strong><span>Task time</span>`)}${card(`<strong>${cleaning?esc(dailyTimeLabel(cleaning)):'Not recorded'}</strong><span>Clocked cleaning · separate</span>`)}</div>${card(`<h3>Time by task</h3>${dailyTimePie(data)}<p class="small">Recorded timers first. Estimated gaps use this device’s cleaning clock and your check-offs. Close check-offs split the remaining time evenly. Clock time is not added again. ${data.unknown?data.unknown+' records have unknown or separately saved time.':''}</p>`,'data-visual-card')}${card(`<h3>Tasks and saved time</h3>${rows||'<p>No records for this date.</p>'}`)}</section>`;
+ return `<section class="task-data-page task-data-rebuild task-data-daily-view">${nav}<header class="task-data-daily-heading"><h2>Daily Task Data</h2></header><div class="data-daily-nav">${button('‹','data-day-prev','','ghost','aria-label="Previous day"')}<label class="field" aria-label="Select day"><input id="data-day-picker" type="date" value="${esc(dataDay)}" aria-label="Select day"></label>${button('›','data-day-next','','ghost','aria-label="Next day"')}${button('Today','data-day-today','','ghost')}</div><div class="data-metrics">${card(`<strong>${data.rows.some(r=>r.durationMs!==null)?esc(dailyTimeLabel(data.totalMs)):'Unknown'}</strong><span>Task time</span>`)}${card(`<strong>${cleaning?esc(dailyTimeLabel(cleaning)):'Not recorded'}</strong><span>Clocked cleaning · separate</span>`)}</div>${card(`<h3>Time by task</h3>${dailyTimePie(data)}<p class="small">Recorded timers first. Estimated gaps use this device’s cleaning clock and your check-offs. Close check-offs split the remaining time evenly. Clock time is not added again. ${data.unknown?data.unknown+' records have unknown or separately saved time.':''}</p>`,'data-visual-card')}${card(`<h3>Tasks and saved time</h3>${data.rows.some(r=>r.winId)?button('Change multiple dates','data-bulk-date','','wide ghost'):''}${rows||'<p>No records for this date.</p>'}`)}</section>`;
 }
 function dailyTimeRecord(id){const r=dailyTaskData(window.TidyTaskData).rows.find(x=>x.id===id);if(!r)throw Error('Time record unavailable.');return r;}
 function dailyTimeDetail(id,menu=false){
@@ -1075,7 +1114,7 @@ function dataPage(){
   const olderRows=older.map(showTask).join(''),olderSummary=older.length?card(`<details class="data-older-oneoffs data-oneoff-details" ${dataOneoffDetailsOpen?'open':''}><summary>Older One-off Tasks · ${older.length}</summary><p class="small">Grouped by the latest corrected completion date, or task creation date when there is no completion. History remains available.</p>${olderMetrics}${olderRows}</details>`):'';
   return `<section class="task-data-page task-data-rebuild">${nav}<header class="data-page-heading"><p class="small">Personal timer history</p><h2>Task Times</h2><p class="small">Only your own timed attempts and notes are shown. Parent timers stay with the parent Task.</p></header>${rangeControls}${filterControls}<label class="field">Search Tasks<input id="data-task-search" type="search" value="${esc(dataTaskSearch)}" placeholder="Search Tasks or subtasks"></label>${summary}<div class="data-metrics">${card(`<strong>${credits.length}</strong><span>Your recorded time entries</span>`)}${card(`<strong>${timeTotal?TIME.format(timeTotal):'Unknown'}</strong><span>Recorded time in range</span>`)}</div>${mergedSection}${olderSummary}${card(`<h2>${mergedSaved.length?'Original tasks and subtasks':'Tasks and subtasks'}</h2>${tree}`)}${orphanSection}</section>`;
  }
- if(dataView==='history'){const backView=dataHistoryReturnContext?.view||'overview',backLabel={day:'Daily',overview:'Overview','task-times':'Task Times',daybook:'Daily Log'}[backView]||'Overview';return `<section class="task-data-page task-data-rebuild">${nav}${button(`‹ ${backLabel}`,'data-history-back','','ghost')}<header class="data-page-heading"><p class="small">Dated completion records</p><h2>History</h2><p class="small">Completion dates follow the corrected UK calendar day. Undo removes one selected completion.</p></header>${rangeControls}${filterControls}${selectionText}${card(`<h3>${historyRows.length} matching completions</h3>${history}${historyRows.length>dataVisible?button('Show 12 more','data-more','','ghost'):''}`)}${archiveCount?card(`<h3>Undated summaries</h3><p>${archiveCount} archived completions · ${archivePoints} points. Archived monthly summaries are not assigned to a day.</p>`):''}${undated?`<p class="small">${undated} completion records have no usable date and are not placed on a chart.</p>`:''}</section>`;}
+ if(dataView==='history'){const backView=dataHistoryReturnContext?.view||'overview',backLabel={day:'Daily',overview:'Overview','task-times':'Task Times',daybook:'Daily Log'}[backView]||'Overview';return `<section class="task-data-page task-data-rebuild">${nav}${button(`‹ ${backLabel}`,'data-history-back','','ghost')}<header class="data-page-heading"><p class="small">Dated completion records</p><h2>History</h2><p class="small">Completion dates follow the corrected UK calendar day. Undo removes one selected completion.</p></header>${rangeControls}${filterControls}${selectionText}${card(`<h3>${historyRows.length} matching completions</h3>${historyRows.length?button('Change multiple dates','data-bulk-date','','wide ghost')+'<p class="small">Choose from displayed records. Show more to include older ones.</p>':''}${history}${historyRows.length>dataVisible?button('Show 12 more','data-more','','ghost'):''}`)}${archiveCount?card(`<h3>Undated summaries</h3><p>${archiveCount} archived completions · ${archivePoints} points. Archived monthly summaries are not assigned to a day.</p>`):''}${undated?`<p class="small">${undated} completion records have no usable date and are not placed on a chart.</p>`:''}</section>`;}
  return `<section class="task-data-page task-data-rebuild">${nav}<header class="data-page-heading"><p class="small">Household completion activity</p><h2>Overview</h2></header>${rangeControls}${filterControls}${chartModeControl}${card(`<div class="data-chart-heading"><h3>${dataChartMode==='rooms'?'Completion mix by room':dataChartMode==='members'?'Recorded member completions':'Completions over time'}</h3><p class="small">Charts show completion counts and points. Missing records do not mean zero activity.</p></div>${chart}`,'data-visual-card')}${summary}${button('Open matching history','data-open-matching-history','','ghost wide')}</section>`;
 }
 function giftPeopleWithLegacy(){
@@ -2105,6 +2144,7 @@ const actions={
  'data-open-task':el=>{dataReturnScroll=window.scrollY;dataTaskId=el.dataset.child||el.dataset.id;dataView='task-times';if(editor.open)closeDialog(true);if(route==='data')render();else navigate('data');},
  'data-one-off-toggle':el=>{const id=el.dataset.id,existing=board.tasks.find(t=>t.id===id||t.children.some(c=>c.id===id)),current=existing?.id===id?existing:existing?.children.find(c=>c.id===id);if(!current)throw Error('Task no longer exists.');const nextStatus=!current.oneOff;if(change(b=>{const parent=b.tasks.find(t=>t.id===id||t.children.some(c=>c.id===id)),target=parent?.id===id?parent:parent?.children.find(c=>c.id===id);if(!target)throw Error('Task no longer exists.');target.oneOff=nextStatus;}))notice(nextStatus?'Marked one-off. Existing records are kept.':'One-off status removed.');},
  'data-task-back':()=>{dataTaskId='';render();requestAnimationFrame(()=>window.scrollTo(0,dataReturnScroll));},
+ 'data-bulk-date':()=>openBulkDateCorrection(),
  'data-edit-completion':el=>editDataCompletion(el.dataset.id),
  'data-undo-completion':el=>{const id=el.dataset.id,win=F().wins.find(row=>row.id===id);if(!win)return;confirmDialog('Undo this completion?',`Remove only “${win.title||'this completion'}” and its awarded points. Its saved time stays on its original date.`,()=>{if(!change(b=>M.undoCompletion(b,id,TIME.ownerOf(board))))return false;if(quickFeedback.get(win.taskId)?.winId===id)quickFeedback.delete(win.taskId);notice('One completion was undone. Other history and its saved time were kept.');return true;},'Undo completion')},
  'data-remove-quick-completion':el=>{const id=el.dataset.id,win=F().wins.find(w=>w.id===id&&w._kind==='little-often');if(!win)return;confirmDialog('Remove this Little & Often completion?','This removes only the selected historical completion and its points. The task and other completions are kept.',()=>{if(!change(b=>{if(!CARE.littleUndo(b,win.taskId,id))throw Error('That completion is no longer available.');},{redraw:false}))return false;if(quickFeedback.get(win.taskId)?.winId===id)quickFeedback.delete(win.taskId);render();return true;},'Remove completion');},

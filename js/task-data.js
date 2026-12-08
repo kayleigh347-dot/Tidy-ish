@@ -151,6 +151,37 @@
     board.features.dailyLogRewashes=corrected.rewashes;
     return win;
   }
+  // Capture exact record identity and correction heads. Never use a title
+  // or a displayed day as the identity of a completion.
+  function completionDateSelection(board,ids,core){
+    if(!core?.normalizeState||!core?.completionDate||!core?.correctCompletionDate)throw Error('Daily Log is unavailable. No changes saved.');
+    const state=core.normalizeState({schemaVersion:1,records:board.features.dailyLogRecords||[],rewashes:board.features.dailyLogRewashes||[]});
+    const selected=[...new Set(ids)].sort();
+    if(!selected.length||selected.some(id=>typeof id!=='string'||!id))throw Error('Select recorded completions.');
+    const rows=selected.map(id=>{
+      const matches=(board.features.wins||[]).filter(w=>w.id===id);
+      if(matches.length!==1)throw Error('A selected completion is unavailable or ambiguous. No changes saved.');
+      const win=matches[0],effective=core.completionDate(state,win);
+      if(effective.conflict)throw Error('A selected completion has conflicting dates. Resolve it in Daily Log first.');
+      return {id,win,date:effective.date||completionDay(win),heads:(effective.heads||[]).map(h=>h.id).sort()};
+    });
+    return {state,rows,signature:JSON.stringify(rows.map(r=>[r.id,r.win,r.date,r.heads]))};
+  }
+  function bulkCompletionDate(board,ids,date,signature,core){
+    if(!validDay(date)||!core?.isDay(date))throw Error('Choose a valid completion date.');
+    const plan=completionDateSelection(board,ids,core);
+    if(plan.signature!==signature)throw Error('Selected completions changed. Reopen the date review.');
+    let state=plan.state,count=0;
+    for(const r of plan.rows){
+      if(r.date===date)continue;
+      state=core.correctCompletionDate(state,r.win,date);
+      count++;
+    }
+    // Only commit after every correction has validated. No original wins,
+    // task identities, timer attempts or unrelated log records are rewritten.
+    if(count){board.features.dailyLogRecords=state.records;board.features.dailyLogRewashes=state.rewashes;}
+    return count;
+  }
   function perQuest(board,id,owner=''){
     const task=(board.tasks||[]).find(t=>t.id===id||t.children?.some(c=>c.id===id));
     const rootId=task?.id||id;
@@ -365,5 +396,5 @@
     return {...latest,days,elapsedMs,progress:Math.min(100,Math.max(0,(elapsedMs===null?days:elapsedMs/86400000)*100/7))};
   }
 
-  return Object.freeze({roomLastCleaning,dailyTime,editDailyTime,summarize,summarizeDay,validDay,completionDay,eventDay,todayDay,plusDay,plusMonths,selectCompletionRows,selectTimeCredits,creditedPerson,ownerAccount,sameOwner,editCompletion,perQuest,attemptTitle,planArchive,applyArchive});
+  return Object.freeze({roomLastCleaning,dailyTime,editDailyTime,summarize,summarizeDay,validDay,completionDay,eventDay,todayDay,plusDay,plusMonths,selectCompletionRows,selectTimeCredits,creditedPerson,ownerAccount,sameOwner,editCompletion,completionDateSelection,bulkCompletionDate,perQuest,attemptTitle,planArchive,applyArchive});
 });
