@@ -87,7 +87,13 @@
    return cancelled;
   }
   function stop(){for(const request of queue.splice(0))try{request.onCancel?.();}catch{}if(current){const handle=current;current=null;try{handle.request?.onCancel?.();}catch{}if(handle.source){try{handle.source.stop();}catch{}}if(handle.audio){try{handle.audio.pause();}catch{}activeAudio.delete(handle.audio);}}}
- return Object.freeze({tones:TONES,storedVolume,tone:()=>selected,setTone,setVolume,volume:()=>volume,prime,play,cancel,stop,busy:()=>!!current,queued:()=>queue.length});
+ // Cancel queued automatic requests before the playing one, so none can
+ // advance at the quiet-hours boundary. Keep manually requested previews.
+ function stopAutomatic(){
+  for(let i=queue.length-1;i>=0;i--)if(!queue[i].preview){const [request]=queue.splice(i,1);try{request.onCancel?.();}catch{}}
+  if(current&&!current.request?.preview)cancel(current.key);
+ }
+ return Object.freeze({tones:TONES,storedVolume,tone:()=>selected,setTone,setVolume,volume:()=>volume,prime,play,cancel,stop,stopAutomatic,busy:()=>!!current,queued:()=>queue.length});
  }
  return Object.freeze({TONES,storedVolume,create});
 });
