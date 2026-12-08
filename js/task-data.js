@@ -227,7 +227,7 @@
     const fastestRow=mine.find(r=>learnedMs(r)===fastest);
     const slowest=mine.length?Math.max(...mine.map(learnedMs)):null;
     const slowestRow=mine.find(r=>learnedMs(r)===slowest);
-    const recent=mine.slice(0,8);let weighted=0,weight=0;recent.forEach((r,i)=>{const w=.78**i;weighted+=learnedMs(r)*w;weight+=w;});
+    const averageMs=timing()?.weightedAverageMs(mine)??null;
     const visible=new Set(attempts.slice(0,8));if(fastestRow)visible.add(fastestRow);if(slowestRow)visible.add(slowestRow);for(const r of attempts)if(r.note)visible.add(r);
     const visibleAttempts=attempts.filter(r=>visible.has(r));
     const olderAttempts=attempts.filter(r=>!visible.has(r));
@@ -238,7 +238,7 @@
     const archiveAttemptCount=attemptArchives.reduce((n,a)=>n+(Number(a.count)||0),0);
     const archivedValid=attemptArchives.reduce((n,a)=>n+(Number(a.validCount??(a.attemptKind==='valid'&&!a.excludedFromLearning?a.count:0))||0),0);
     const lastDone=wins[0]?.at||null;
-    return {taskId:id,title:(isChild?task.children.find(c=>c.id===id)?.title:task?.title)||wins[0]?.title||attempts[0]?.taskTitle||'Unknown task',count:wins.length+archiveCompletionCount,points:wins.reduce((n,w)=>n+(Number(w.points)||0),0)+completionArchives.reduce((n,a)=>n+(Number(a.points)||0),0),lastDone,wins,attempts,visibleAttempts,olderWinPeriods,olderAttemptPeriods,archives,validCount:valid.length+archivedValid,attemptCount:attempts.length+archiveAttemptCount,fastestMs:fastest,slowestMs:slowest,averageMs:weight?Math.round(weighted/weight):null};
+    return {taskId:id,title:(isChild?task.children.find(c=>c.id===id)?.title:task?.title)||wins[0]?.title||attempts[0]?.taskTitle||'Unknown task',count:wins.length+archiveCompletionCount,points:wins.reduce((n,w)=>n+(Number(w.points)||0),0)+completionArchives.reduce((n,a)=>n+(Number(a.points)||0),0),lastDone,wins,attempts,visibleAttempts,olderWinPeriods,olderAttemptPeriods,archives,validCount:valid.length+archivedValid,attemptCount:attempts.length+archiveAttemptCount,fastestMs:fastest,slowestMs:slowest,averageMs};
   }
   function attemptTitle(board,record){
     const saved=String(record?.taskTitle||record?.title||'').trim();if(saved)return saved;

@@ -31,14 +31,54 @@
   return worked>0?worked:null;
  }
  function valid(r){return learningDuration(r)!==null&&Number.isFinite(Date.parse(r.at||''));}
- function average(records,id,owner){
-  const rows=(Array.isArray(records)?records:[]).filter(r=>r.taskId===id&&r.owner===owner&&valid(r)).sort((a,b)=>Date.parse(b.at)-Date.parse(a.at)).slice(0,RECENT_LIMIT);
+ function weightedAverageMs(records){
+  const rows=(Array.isArray(records)?records:[]).filter(valid).sort((a,b)=>Date.parse(b.at)-Date.parse(a.at)||String(a.id||'').localeCompare(String(b.id||''))).slice(0,RECENT_LIMIT);
   if(!rows.length)return null;
   let weighted=0,weights=0;rows.forEach((r,i)=>{const w=DECAY**i;weighted+=learningDuration(r)*w;weights+=w;});
-  return Math.max(1,Math.round(weighted/weights/60000*10)/10);
+  return Math.round(weighted/weights);
  }
+ function asEstimate(ms){return ms===null?null:Math.max(1,Math.round(ms/60000*10)/10);}
+ function average(records,id,owner){
+  return asEstimate(weightedAverageMs((Array.isArray(records)?records:[]).filter(r=>r.taskId===id&&r.owner===owner)));
+ }
+ // Reuse only explicit saved-definition identity. A similarly named task,
+ // a child of a reusable task, or an overlapping source is not equivalent.
+ function learningTemplateId(board,item){
+  const root=(board?.tasks||[]).find(t=>t.id===item?.id);
+  if(!root||root.generatedFrom||root.occasionKind||root.scheduleMakerManaged||root.tidyScheduleV3||root.littleOften||['care','laundry','little-often','pet','plant'].includes(root.taskType))return '';
+  const definitions=(board?.features?.templates||[]).filter(t=>t.id&&(t.id===root.templateId||t.sourceTaskId&&(t.sourceTaskId===root.id||t.sourceTaskId===root._sharedId)));
+  if(definitions.length!==1||root.templateId&&root.templateId!==definitions[0].id||!!root.side!==!!definitions[0].side)return '';
+  return definitions[0].id;
+ }
+ function learningSamples(board,item){
+  const records=board?.features?.questTimings||[],owner=ownerOf(board),id=item?.id,template=learningTemplateId(board,item);
+  if(!id)return [];
+  if(!template)return records.filter(r=>r.taskId===id&&r.owner===owner);
+  const definition=board.features.templates.find(t=>t.id===template);
+  const roots=new Set((board.tasks||[]).filter(t=>t.templateId===template||definition.sourceTaskId&&(definition.sourceTaskId===t.id||definition.sourceTaskId===t._sharedId)).filter(t=>learningTemplateId(board,t)===template).map(t=>t.id));
+  const childIds=new Set((board.tasks||[]).flatMap(t=>(t.children||[]).map(c=>c.id)));
+  // A recorded whole-task win can identify a deleted historical root.
+  // Reject conflicting template claims and never infer from child wins.
+  const claims=new Map();
+  for(const w of board.features?.wins||[]){
+   if(!w.taskId||w.taskId!==w.rootId||!w.templateId||w._laundry||w.clearTheWay||w._kind&&!['task','side'].includes(w._kind))continue;
+   if(!claims.has(w.taskId))claims.set(w.taskId,new Set());
+   claims.get(w.taskId).add(w.templateId);
+  }
+  const liveIds=new Set((board.tasks||[]).map(t=>t.id));
+  return records.filter(r=>{
+   if(r.owner!==owner)return false;
+   if(r.taskId===id)return true;
+   if(childIds.has(r.taskId))return false;
+   if(r.learningTemplateId)return r.learningTemplateId===template&&(!liveIds.has(r.taskId)||roots.has(r.taskId));
+   if(roots.has(r.taskId))return true;
+   const historical=claims.get(r.taskId);
+   return !liveIds.has(r.taskId)&&historical?.size===1&&historical.has(template);
+  });
+ }
+ function learnedFor(board,item){return asEstimate(weightedAverageMs(learningSamples(board,item)));}
  function ownerOf(board){const f=board?.features||{};return String(f.browserSync?.account||'local')+'|member:'+String(f.displayName||'Me');}
- function suggested(board,item){const learned=average(board?.features?.questTimings,item?.id,ownerOf(board));const starting=Number(item?.estimate);return learned??(Number.isFinite(starting)&&starting>0?starting:15);}
+ function suggested(board,item){const learned=learnedFor(board,item);const starting=Number(item?.estimate);return learned??(Number.isFinite(starting)&&starting>0?starting:15);}
  function hasAttempt(item){return !!item?.startedAt||Number(item?.elapsed)>0;}
  function focusQuestCompletionId(before,after,route,session){
   if(!['focus','doing-focus'].includes(route)||session?.phase!=='active')return '';
@@ -52,5 +92,5 @@
   return {phase:remaining>0?'countdown':'overtime',shownMs:Math.abs(remaining),overdue:remaining<=0,alarmDue:remaining<=0&&!alarmDismissed&&elapsed>=threshold};
  }
  function format(ms){const seconds=Math.floor(Math.max(0,ms)/1000);return `${String(Math.floor(seconds/60)).padStart(2,'0')}:${String(seconds%60).padStart(2,'0')}`;}
- return Object.freeze({BUFFER_MS,REPEAT_MS,SNOOZE_MS,RECENT_LIMIT,DECAY,average,ownerOf,suggested,hasAttempt,focusQuestCompleted,focusQuestCompletionId,status,format,valid,distraction,elapsedMinutesToMs,learningDuration});
+ return Object.freeze({BUFFER_MS,REPEAT_MS,SNOOZE_MS,RECENT_LIMIT,DECAY,average,weightedAverageMs,learningTemplateId,learningSamples,learnedFor,ownerOf,suggested,hasAttempt,focusQuestCompleted,focusQuestCompletionId,status,format,valid,distraction,elapsedMinutesToMs,learningDuration});
 });
