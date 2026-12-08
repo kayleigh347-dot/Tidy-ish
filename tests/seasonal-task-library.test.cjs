@@ -9,7 +9,7 @@ const add=(b,id,more={})=>{const t=M.task({id,title:id,occasionKind:'occasional'
 const seeded=()=>{const b=M.board();OCC.seed(b,M,now);return b;};
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function renderFixture(board){
- const ctx={OCC,M,board,libraryTab:'seasonal',libraryQuery:'',libraryRoom:'all',libraryPriority:'all',libraryTag:'',roomId:'kitchen',route:'library',rooms:()=>board.rooms,room:id=>board.rooms.find(r=>r.id===id),guardianThumb:()=>'',esc,Date:class extends Date{constructor(...args){super(...(args.length?args:[now.getTime()]));}static now(){return now.getTime();}}};
+ const ctx={OCC,M,OCAL:require('../js/owner-calendar.js'),board,libraryTab:'seasonal',libraryQuery:'',libraryRoom:'all',libraryPriority:'all',libraryTag:'',roomId:'kitchen',route:'library',rooms:()=>board.rooms,room:id=>board.rooms.find(r=>r.id===id),guardianThumb:()=>'',esc,Date:class extends Date{constructor(...args){super(...(args.length?args:[now.getTime()]));}static now(){return now.getTime();}}};
  for(const name of ['button','select','card']){const match=source.match(new RegExp('^const '+name+'=(.+);$','m'));assert.ok(match,name);ctx[name]=vm.runInNewContext('('+match[1]+')',ctx);}
  const stubs={tabs:(arr)=>'<nav class="library-tabs">'+arr.map(([id,label])=>`<button role="tab" data-id="${id}">${label}</button>`).join('')+'</nav>',L:{libraryRows:()=>({saved:[],custom:[]}),availableTags:()=>[]},libraryTab:'seasonal'};Object.assign(ctx,stubs);
  for(const [name,next] of [['managementRoomGroups','schedulePage'],['questLibraryPage','libraryIdeas'],['occasionalLibraryContent','seasonalLibraryContent'],['seasonalLibraryContent','libraryFindExisting']]){
@@ -47,7 +47,7 @@ test('only explicit seasonal metadata qualifies; matching unrelated titles and m
  add(b,others[3],{seasonMonth:9,section:'',nextDue:'2027-09-01'});
  add(b,'known source',{occasionSourceId:known.id,seasonMonth:0,section:'Occasional',nextDue:'2026-10-01'});
  const before=json(b),rows=OCC.seasonalGroups(b,now).flatMap(g=>g.tasks);
- assert.deepEqual(rows.map(t=>t.id).sort(),['custom seasonal','month seasonal','known source'].sort());
+ assert.deepEqual(rows.map(t=>t.id).sort(),['custom seasonal','known source'].sort());
  assert.equal(json(b),before);
 });
 test('Birthday group requires a saved dated Seasonal task; undated entries remain visible in generic group',()=>{

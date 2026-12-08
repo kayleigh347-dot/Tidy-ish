@@ -1,12 +1,12 @@
 /* Owner-controlled calendar dates. No automatic imports or modifications to task history. */
 (function(root,factory){
- const api=factory(typeof module==='object'&&module.exports?require('./schedule-core.js'):root.TidySchedule);
+ const api=factory(typeof module==='object'&&module.exports?require('./schedule-core.js'):root.TidySchedule,typeof module==='object'&&module.exports?require('./occasional.js'):root.TidyOccasional);
  if(typeof module==='object'&&module.exports)module.exports=api;
  if(root)root.TidyOwnerCalendar=api;
-})(typeof globalThis!=='undefined'?globalThis:this,function(S){
+})(typeof globalThis!=='undefined'?globalThis:this,function(S,OCC){
  'use strict';
  const units=new Set(['once','days','months']);
- const eligible=t=>!!t&&!t.side&&!t.archived&&t.taskType!=='laundry';
+ const eligible=t=>!!t&&!t.side&&!t.archived&&t.taskType!=='laundry'&&!t.littleOften&&(OCC?.isOccasional(t)||OCC?.isSeasonal(t));
  const iso=t=>S.parseDay(t)?t:'';
  function settings(t){
   const s=t.calendarSchedule;
@@ -30,9 +30,8 @@
  }
  function apply(tasks,selected){
   const checked=selection(tasks,selected); // Validate everything before a single mutation.
-  for(const task of tasks){if(!eligible(task))continue;
-   task.calendarEnabled=checked.has(task.id);
-   if(checked.has(task.id))task.calendarSchedule=checked.get(task.id);
+  for(const task of tasks){if(!eligible(task)||!checked.has(task.id))continue;
+   task.calendarEnabled=true;task.calendarSchedule=checked.get(task.id);
   }
   return checked.size;
  }
@@ -45,15 +44,33 @@
  }
  function preview(board,from,days){
   if(!iso(from)||!Number.isInteger(days)||days<1||days>366)throw Error('Invalid calendar month.');
-  const by=new Map();let count=0;
-  for(const t of board.tasks||[]){if(!eligible(t)||t.calendarEnabled!==true||t.paused)continue;count++;
-   for(const due of dates(t,from,days)){
-    const item={taskId:t.id,title:t.title,room:t.room,due,date:due,priority:Number(t.priority)||3,minutes:Number(t.estimate)>0?Number(t.estimate):null,moved:false};
-    if(!by.has(due))by.set(due,{date:due,items:[],minutes:0});
-    const row=by.get(due);row.items.push(item);row.minutes+=item.minutes||0;
+  const by=new Map(),counted=new Set();
+  const tasks=new Map((board.tasks||[]).map(t=>[t.id,t])),linked=new Set(),planned=new Set();
+  const put=(t,due,seasonalPlan=false)=>{
+   const key=JSON.stringify([t.id,due]);if(planned.has(key))return;planned.add(key);
+   const item={taskId:t.id,title:t.title,room:t.room,due,date:due,priority:Number(t.priority)||3,minutes:Number(t.estimate)>0?Number(t.estimate):null,moved:false,seasonalPlan,paused:!!t.paused};
+   if(!by.has(due))by.set(due,{date:due,items:[],minutes:0});
+   const row=by.get(due);row.items.push(item);row.minutes+=item.minutes||0;
+  };
+  // Seasonal workflow dates are already stored per occurrence. Do not make
+  // a separate schedule, guess dates or duplicate an underlying task.
+  const plans=new Map((board.features?.occasionPlans?.occurrences||[]).map(x=>[x.id,x.plan]));
+  for(const o of board.features?.occasionOccurrences||[]){
+   const plan=plans.get(o.id)||o.workflow;
+   if(!plan)continue;
+   for(const r of plan.items||[])if(r.taskId&&OCC?.isSeasonal(tasks.get(r.taskId)))linked.add(r.taskId);
+   if(plan.closed||plan.settings?.tasksEnabled===false||!iso(o.eventDate))continue;
+   for(const r of plan.items||[]){
+    const t=tasks.get(r.taskId);if(!r.selected||!eligible(t)||!OCC?.isSeasonal(t)||!Number.isInteger(r.offset))continue;
+    const due=S.addDays(o.eventDate,r.offset);
+    if(!iso(due)||due<from||due>S.addDays(from,days-1)||due<o.preparationStartDate||due>o.endDate||(t.skippedDates||[]).includes(due))continue;
+    put(t,due,true);counted.add(t.id);
    }
   }
-  return {days:[...by.values()].sort((a,b)=>a.date.localeCompare(b.date)),sourceTaskCount:count,from,through:S.addDays(from,days-1)};
+  for(const t of board.tasks||[]){if(!eligible(t)||linked.has(t.id))continue;counted.add(t.id);
+   for(const due of dates(t,from,days))put(t,due);
+  }
+  return {days:[...by.values()].sort((a,b)=>a.date.localeCompare(b.date)),sourceTaskCount:counted.size,from,through:S.addDays(from,days-1)};
  }
  return Object.freeze({eligible,settings,selection,apply,dates,preview});
 });

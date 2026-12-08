@@ -404,22 +404,28 @@
     // check-off or timer anchor. Original check-offs still delimit the real
     // day's gaps, even if that completion is now displayed on another day.
     const eligible=wins.filter(w=>w?.id&&ownWin(w)&&eventDay(actualAt(w))===day&&Number(w.points)!==0&&Number.isFinite(Date.parse(actualAt(w)))).map(w=>({id:w.id,at:actualAt(w),record:w,row:byWin.get(w.id)})).sort((a,b)=>Date.parse(a.at)-Date.parse(b.at)||a.id.localeCompare(b.id));
-    let previous=start;
+    // With no recorded clock session, a gap between real check-offs can
+    // still be an estimate; the first group has no reliable start anchor.
+    const hasClockSession=(f.cleaningSessions||[]).some(s=>{
+      const a=Number(s.startedAt),z=Number(s.finishedAt)||now;
+      return Number.isFinite(a)&&a<end&&z>start;
+    });
+    let previous=start,hasPrevious=false;
     for(let i=0;i<eligible.length;){
       let j=i+1;
       const session=sessionAt(Date.parse(eligible[i].at));
       while(j<eligible.length&&sessionAt(Date.parse(eligible[j].at))===session&&Date.parse(eligible[j].at)-Date.parse(eligible[j-1].at)<60000)j++;
       const group=eligible.slice(i,j),last=Date.parse(group.at(-1).at);
       const untimed=group.filter(r=>!linked.has(r.id)&&!(r.record.measured===true&&Number(r.record.minutes)>0));
-      if(untimed.length&&session){
+      if(untimed.length&&(session||!hasClockSession&&hasPrevious)){
         // Calculate original inferred shares, then apply manual overrides below.
         // Correcting one record must not silently redistribute other records.
-        const available=Math.max(0,Math.floor(free(Math.max(previous,session.start),last)));
+        const available=Math.max(0,Math.floor(session?free(Math.max(previous,session.start),last):last-previous-occupied.reduce((n,[a,b])=>n+overlap(previous,last,a,b),0)));
         if(available>0){const each=Math.floor(available/untimed.length),extra=available%untimed.length;
-          untimed.forEach((r,k)=>{if(r.row&&r.row.durationMs===null&&!r.record._dailyLogCorrectedDate){r.row.durationMs=each+(k<extra?1:0);r.row.kind='Estimated from cleaning clock';}});
+          untimed.forEach((r,k)=>{if(r.row&&r.row.durationMs===null&&!r.record._dailyLogCorrectedDate){r.row.durationMs=each+(k<extra?1:0);r.row.kind=session?'Estimated from cleaning clock':'Estimated between check-offs';}});
         }
       }
-      previous=last;i=j;
+      previous=last;hasPrevious=true;i=j;
     }
     for(const r of rows){
       if(r.winId&&validMs(r.record.dailyChartMs)){r.durationMs=r.record.dailyChartMs;r.kind='Corrected';}

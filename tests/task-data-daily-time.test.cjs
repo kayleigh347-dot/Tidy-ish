@@ -24,10 +24,10 @@ test('recorded time takes precedence, paused clock time is excluded and stored t
  b.features.questTimings.push({id:'r',taskId:'timer',taskTitle:'timer',owner,kind:'valid',at:stamp('10:11:00'),durationMs:180000,completionWinIds:['timer']});
  const d=data();assert.equal(d.rows.find(x=>x.winId==='timer').durationMs,180000);assert.equal(d.rows.find(x=>x.winId==='untimed').durationMs,240000);assert.equal(d.totalMs,420000);
 });
-test('saved-open and combined timer rows are counted once, unknown completions not invented',()=>{
+test('saved-open and combined timer rows counted once, later unclocked check-off estimated',()=>{
  const {b,owner,add,data}=fixture();add('a','10:00:00');add('b','10:00:10');add('c','11:00:00');
  b.features.questTimings.push({id:'combined',taskId:'parent',owner,taskTitle:'Parent',kind:'valid',at:stamp('10:00:10'),durationMs:600000,completionWinIds:['a','b']},{id:'open',taskId:'open',owner,kind:'valid',at:stamp('09:00:00'),durationMs:120000});
- const d=data();assert.equal(d.totalMs,720000);assert.equal(d.rows.filter(x=>x.winId&&x.durationMs===null).length,3);
+ const d=data();assert.equal(d.totalMs,720000+3590000);assert.equal(d.rows.filter(x=>x.winId&&x.durationMs===null).length,2);assert.equal(d.rows.find(x=>x.winId==='c').kind,'Estimated between check-offs');
 });
 test('chart correction affects exactly one entry, round-trips through shared model, keeps learned timers and points intact',()=>{
  const {b,owner,add,session,data}=fixture();session('a','10:00:00','10:30:00');add('one','10:10:00');add('two','10:10:30');

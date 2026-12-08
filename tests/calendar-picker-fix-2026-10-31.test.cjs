@@ -15,28 +15,29 @@ function loadBackup(){
  return M.normalize(b);
 }
 
-test('ordinary backup tasks are eligible, with no old calendar jobs automatically selected',()=>{
+test('ordinary backup tasks are not eligible, even if they have old dates',()=>{
  const b=loadBackup();
  assert.equal(b.tasks.length,165);
  assert.equal(b.features.wins.length,273);
  assert.equal(C.preview(b,'2026-11-01',30).days.length,0);
- assert.ok(b.tasks.filter(C.eligible).length>5);
+ assert.equal(b.tasks.filter(C.eligible).length,0);
 });
-test('selected date-only Change bedding task appears exactly once on 6 Nov 2026',()=>{
+test('ordinary Change bedding cannot be explicitly scheduled; records stay intact',()=>{
  const b=loadBackup();
  const id='8f9c4a53-3a5a-3cd0-95d8-b769a23716b7';
  const found=b.tasks.find(x=>x.id===id);
  assert.ok(found);assert.equal(found.nextDue,'2026-11-06');
  const before=JSON.stringify({wins:b.features.wins,tasks:b.tasks});
- C.apply(b.tasks,[{id,firstDue:'2026-11-06',unit:'once',every:1}]);
- assert.deepEqual(C.preview(b,'2026-11-01',30).days.filter(d=>d.items.some(i=>i.taskId===id)).map(d=>d.date),['2026-11-06']);
+ assert.throws(()=>C.apply(b.tasks,[{id,firstDue:'2026-11-06',unit:'once',every:1}]),/Unknown calendar task/);
+ assert.equal(JSON.stringify({wins:b.features.wins,tasks:b.tasks}),before);
+ assert.equal(C.preview(b,'2026-11-01',30).days.length,0);
  assert.equal(b.tasks.length,165);assert.equal(b.features.wins.length,273);
  assert.equal(found.repeatDays,0);assert.equal(found.repeatMonths,0);
  assert.equal(found.nextDue,'2026-11-06');
  assert.deepEqual(JSON.parse(before).wins,b.features.wins);
 });
-test('any existing saved task can be given a first date and repeat monthly',()=>{
- const b=M.board();b.tasks.push(M.task({id:'a',title:'Dust blinds',room:'living'}));
+test('occasional job can be given a first date and repeat monthly',()=>{
+ const b=M.board();b.tasks.push(M.task({id:'a',title:'Dust blinds',room:'living',occasionKind:'occasional'}));
  C.apply(b.tasks,[{id:'a',firstDue:'2026-11-15',unit:'months',every:4}]);
  const dates=C.preview(b,'2026-11-01',366).days.map(d=>d.date);
  assert.deepEqual(dates,['2026-11-15','2027-03-15','2027-07-15']);
@@ -49,17 +50,17 @@ test('monthly recurrence dates stay consistent when the viewing range starts lat
  const short=S.occurrenceDates(task,'2026-04-01',30).filter(d=>d.startsWith('2026-04'));
  assert.deepEqual(long,short);assert.deepEqual(short,['2026-04-28']);
 });
-test('every N days cadence and uncheck without losing selected settings',()=>{
- const b=M.board();b.tasks.push(M.task({id:'a',title:'Kitchen job'}));
+test('eligible job retains cadence and dates without an opt-in',()=>{
+ const b=M.board();b.tasks.push(M.task({id:'a',title:'Kitchen job',occasionKind:'occasional'}));
  C.apply(b.tasks,[{id:'a',firstDue:'2026-11-01',unit:'days',every:14}]);
  assert.deepEqual(C.preview(b,'2026-11-01',29).days.map(x=>x.date),['2026-11-01','2026-11-15','2026-11-29']);
  const copy=JSON.stringify(b.tasks[0].calendarSchedule);
  C.apply(b.tasks,[]);
- assert.equal(C.preview(b,'2026-11-01',29).days.length,0);
+ assert.equal(C.preview(b,'2026-11-01',29).days.length,3);
  assert.equal(JSON.stringify(b.tasks[0].calendarSchedule),copy);
 });
 test('invalid dates, duplicate IDs, unknown IDs and invalid repeat interval do not mutate any saved tasks',()=>{
- const b=M.board();b.tasks.push(M.task({id:'a',title:'Do me'}));const original=JSON.stringify(b);
+ const b=M.board();b.tasks.push(M.task({id:'a',title:'Do me',occasionKind:'occasional'}));const original=JSON.stringify(b);
  const cases=[
   [{id:'a',firstDue:'2026-02-30',unit:'once',every:1}],
   [{id:'a',firstDue:'2026-11-01',unit:'months',every:0}],
@@ -70,7 +71,7 @@ test('invalid dates, duplicate IDs, unknown IDs and invalid repeat interval do n
  for(const rows of cases){assert.throws(()=>C.apply(b.tasks,rows));assert.equal(JSON.stringify(b),original);}
 });
 test('sync roundtrip preserves calendar schedule even for completed task without losing win history',()=>{
- const b=M.board();b.tasks.push(M.task({id:'a',title:'Clean drawer',done:true}));
+ const b=M.board();b.tasks.push(M.task({id:'a',title:'Clean drawer',done:true,occasionKind:'occasional'}));
  b.features.wins.push({id:'winA',taskId:'a',at:'2026-10-25T12:00:00Z',title:'Clean drawer',points:1});
  C.apply(b.tasks,[{id:'a',firstDue:'2026-11-13',unit:'months',every:4}]);
  const raw=SHARE.project(b,{},'test-account');

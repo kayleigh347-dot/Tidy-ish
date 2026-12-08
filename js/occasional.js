@@ -26,7 +26,9 @@ function isSeasonal(t){
  if(!t||typeof t.id!=='string')return false;
  const source=seasonalSource(t);
  if(source)return source.section==='Seasonal';
- return t.section==='Seasonal'||t.occasionKind==='occasional'&&Number.isInteger(Number(t.seasonMonth))&&Number(t.seasonMonth)>=1&&Number(t.seasonMonth)<=12;
+ // A seasonal month on an occasional job is maintenance timing, not a
+ // celebration. Known source rows take precedence over legacy saved labels.
+ return t.section==='Seasonal'&&!(t.occasionKind==='occasional'&&t.taskType==='maintenance');
 }
 function seasonalDate(t){return [t?.nextDue,t?.calendarSchedule?.firstDue,t?.dueDate].find(validDay)||'';}
 const SEASONAL_GROUPS=Object.freeze([
