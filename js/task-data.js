@@ -294,6 +294,7 @@
     const validMs=x=>typeof x==='number'&&Number.isSafeInteger(x)&&x>=0&&x<=86400000;
     const ownWin=w=>isOwnerWin(w,owner)||!!(owner&&ownerAccount(owner)!=='local'&&!w._actor&&w.person===String(owner).split('|member:')[1]&&!(f.browserSync?.base?.wins||[]).some(v=>v.id===w.id));
     const addWindow=(at,ms)=>{if(Number.isFinite(at)&&ms>0)windows.push([at-ms,at]);};
+    const actualAt=w=>w._dailyLogOriginalAt||w.at;
     for(const w of selectCompletionRows(board,{fromDay:day,toDayExclusive:plusDay(day,1)})){
       const row={id:'win:'+w.id,winId:w.id,taskId:w.taskId,title:w.title||'Completed task',person:creditedPerson(w),room:w.room||'general',durationMs:null,kind:'Unknown',at:w.at,record:w};
       rows.push(row);byWin.set(w.id,row);
@@ -320,7 +321,7 @@
     for(const w of wins){
       if(linked.has(w.id)||w.measured!==true)continue;
       const ms=Math.round(Number(w.minutes)*60000);
-      if(Number.isSafeInteger(ms)&&ms>0){if(ownWin(w))addWindow(Date.parse(w.at||''),ms);const row=byWin.get(w.id);if(row){row.durationMs=ms;row.kind='Recorded time';}}
+      if(Number.isSafeInteger(ms)&&ms>0){if(ownWin(w))addWindow(Date.parse(actualAt(w)||''),ms);const row=byWin.get(w.id);if(row){row.durationMs=ms;row.kind='Recorded time';}}
     }
     const localMidnight=value=>{
       const utc=Date.parse(value+'T00:00:00Z');
@@ -346,20 +347,23 @@
     // Only infer from the current member's real check-off timestamps while
     // this device was clocked in. Corrected dates and other members have no
     // reliable local clock anchor. Aggregate parent check-offs add no time.
-    const eligible=rows.filter(r=>r.winId&&ownWin(r.record)&&eventDay(r.at)===day&&Number(r.record.points)!==0&&Number.isFinite(Date.parse(r.at))).sort((a,b)=>Date.parse(a.at)-Date.parse(b.at)||a.id.localeCompare(b.id));
+    // Corrected dates use a synthetic display timestamp. Never use it as a
+    // check-off or timer anchor. Original check-offs still delimit the real
+    // day's gaps, even if that completion is now displayed on another day.
+    const eligible=wins.filter(w=>w?.id&&ownWin(w)&&eventDay(actualAt(w))===day&&Number(w.points)!==0&&Number.isFinite(Date.parse(actualAt(w)))).map(w=>({id:w.id,at:actualAt(w),record:w,row:byWin.get(w.id)})).sort((a,b)=>Date.parse(a.at)-Date.parse(b.at)||a.id.localeCompare(b.id));
     let previous=start;
     for(let i=0;i<eligible.length;){
       let j=i+1;
       const session=sessionAt(Date.parse(eligible[i].at));
       while(j<eligible.length&&sessionAt(Date.parse(eligible[j].at))===session&&Date.parse(eligible[j].at)-Date.parse(eligible[j-1].at)<60000)j++;
       const group=eligible.slice(i,j),last=Date.parse(group.at(-1).at);
-      const untimed=group.filter(r=>r.durationMs===null&&!linked.has(r.winId));
+      const untimed=group.filter(r=>!linked.has(r.id)&&!(r.record.measured===true&&Number(r.record.minutes)>0));
       if(untimed.length&&session){
         // Calculate original inferred shares, then apply manual overrides below.
         // Correcting one record must not silently redistribute other records.
         const available=Math.max(0,Math.floor(free(Math.max(previous,session.start),last)));
         if(available>0){const each=Math.floor(available/untimed.length),extra=available%untimed.length;
-          untimed.forEach((r,k)=>{r.durationMs=each+(k<extra?1:0);r.kind='Estimated from cleaning clock';});
+          untimed.forEach((r,k)=>{if(r.row&&r.row.durationMs===null&&!r.record._dailyLogCorrectedDate){r.row.durationMs=each+(k<extra?1:0);r.row.kind='Estimated from cleaning clock';}});
         }
       }
       previous=last;i=j;
