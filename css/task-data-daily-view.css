@@ -113,3 +113,6 @@
 .data-daily-detail>strong{font-size:2rem}
 .data-daily-detail>span{font-size:1rem}
 @media(max-width:380px){.data-daily-nav{grid-template-columns:42px minmax(0,1fr) 42px}.data-daily-nav button:last-child{grid-column:1/-1}.data-daily-record-main strong{font-size:.9rem}}
+
+.data-clock-session{min-width:0;max-width:100%;margin:8px 0}
+.data-clock-session select{box-sizing:border-box;width:100%;min-width:0;min-height:44px;background:#362943;color:#f7f4fc;font-size:1rem}

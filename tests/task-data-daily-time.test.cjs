@@ -46,3 +46,51 @@ test('other members and corrected dates do not receive invented clock credit; re
  add('other','10:05:00',{person:'Andy'});add('corrected','10:20:00',{at:'2026-12-05T10:20:00Z',_dailyLogCorrectedDate:day});add('measured','10:30:00',{person:'Andy',minutes:3,measured:true});
  const d=data();assert.equal(d.rows.find(x=>x.winId==='other').durationMs,null);assert.equal(d.rows.find(x=>x.winId==='corrected').durationMs,null);assert.equal(d.totalMs,180000);
 });
+
+test('session filter reuses daily credits, isolates selected sessions and does not add clock time',()=>{
+ const {b,add,session,data}=fixture();
+ session('morning','09:00:00','09:30:00');
+ session('afternoon','14:00:00','14:40:00',[{start:ms('14:00:00'),end:ms('14:10:00')},{start:ms('14:20:00'),end:ms('14:40:00')}]);
+ add('one','09:10:00');add('two','14:05:00');add('paused','14:15:00');add('three','14:25:00');
+ add('other','14:30:00',{person:'Andy',minutes:2,measured:true});add('moved','14:35:00',{_dailyLogOriginalAt:'2026-12-05T14:35:00Z',_dailyLogCorrectedDate:day});add('outside','16:00:00');
+ const before=JSON.stringify(b),all=data(),a=TD.dailySessionView(all,'morning'),z=TD.dailySessionView(all,'afternoon');
+ assert.deepEqual(a.rows.map(r=>r.winId),['one']);
+ assert.deepEqual(new Set(z.rows.map(r=>r.winId)),new Set(['two','three']));
+ assert.equal(z.session.activeMs,1800000);
+ for(const row of [...a.rows,...z.rows])assert.equal(row.durationMs,all.rows.find(x=>x.id===row.id).durationMs);
+ assert.equal(z.totalMs,z.rows.reduce((n,r)=>n+(r.durationMs||0),0));
+ assert.equal(TD.dailySessionView(all,'missing').rows.length,all.rows.length);
+ assert.equal(JSON.stringify(b),before);
+ TD.editDailyTime(b,'win:two',123456);
+ assert.equal(TD.dailySessionView(data(),'afternoon').rows.find(r=>r.winId==='two').durationMs,123456);
+ assert.equal(TD.dailySessionView(data(),'morning').totalMs,a.totalMs);
+});
+
+test('shared attempts are counted once; mixed session, foreign and moved records remain whole-day only',()=>{
+ const {b,owner,add,session,data}=fixture();
+ session('a','09:00:00','10:00:00');session('b','11:00:00','12:00:00');
+ add('one','09:10:00');add('two','09:11:00');add('three','11:10:00');add('four','09:20:00');
+ b.features.questTimings.push(
+ {id:'combined',taskId:'parent',owner,kind:'valid',durationMs:300000,at:stamp('09:11:00'),completionWinIds:['one','two']},
+ {id:'cross',taskId:'other-parent',owner,kind:'valid',durationMs:600000,at:stamp('11:10:00'),completionWinIds:['four','three']},
+ {id:'foreign',taskId:'other',owner:'local|member:Andy',kind:'valid',durationMs:120000,at:stamp('09:25:00'),completionWinIds:[]}
+ );
+ const all=data(),a=TD.dailySessionView(all,'a'),z=TD.dailySessionView(all,'b');
+ assert.equal(a.rows.filter(r=>r.durationMs>0).length,1);
+ assert.equal(a.totalMs,300000);assert.equal(z.totalMs,0);
+ assert.equal(all.totalMs,1020000);
+ assert.ok(all.rows.find(r=>r.attemptId==='cross'));
+});
+
+test('session charts use only selected UK calendar day portion, not forgotten-session estimates',()=>{
+ const {b,owner,add}=fixture();
+ b.features.cleaningSessions.push({id:'cross-midnight',startedAt:Date.parse('2026-12-05T23:00:00Z'),state:'finished',finishedAt:ms('01:00:00'),finishKind:'normal',intervals:[{start:Date.parse('2026-12-05T23:00:00Z'),end:ms('01:00:00')}]});
+ b.features.cleaningSessions.push({id:'forgotten',startedAt:ms('19:00:00'),state:'finished',finishedAt:Date.parse('2026-12-07T03:00:00Z'),finishKind:'forgotten-late',intervals:[{start:ms('19:00:00'),end:Date.parse('2026-12-07T03:00:00Z')}]});
+ add('after-midnight','00:15:00');add('late','19:30:00');
+ const d=TD.dailyTime(b,{day,owner,now:ms('23:59:00')});
+ assert.equal(d.clockSessions.length,1);
+ const view=TD.dailySessionView(d,'cross-midnight');
+ assert.equal(view.session.activeMs,3600000);
+ assert.deepEqual(view.rows.map(r=>r.winId),['after-midnight']);
+ assert.equal(view.totalMs,900000);
+});

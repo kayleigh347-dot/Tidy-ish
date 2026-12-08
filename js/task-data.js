@@ -405,7 +405,7 @@
       }
       return merged;
     }
-    const sessions=(f.cleaningSessions||[]).filter(s=>!s.finishKind||s.finishKind==='normal').map(s=>({start:Math.max(start,s.startedAt),intervals:mergeIntervals((s.intervals||[]).map(i=>[Math.max(start,i.start),Math.min(end,i.end??now)]))}));
+    const sessions=(f.cleaningSessions||[]).filter(s=>!s.finishKind||s.finishKind==='normal').map(s=>({id:s.id,startedAt:s.startedAt,finishedAt:s.finishedAt,state:s.state,start:Math.max(start,s.startedAt),intervals:mergeIntervals((s.intervals||[]).map(i=>[Math.max(start,i.start),Math.min(end,i.end??now)]))}));
     const active=mergeIntervals(sessions.flatMap(s=>s.intervals));
     const occupied=mergeIntervals(windows);
     const sessionAt=at=>sessions.find(s=>s.intervals.some(([a,b])=>at>=a&&at<=b));
@@ -449,7 +449,33 @@
       }
       if(r.winId&&r.durationMs===null&&linked.has(r.winId))r.kind='Time saved separately or no time recorded';
     }
-    return {rows,totalMs:rows.reduce((n,r)=>n+(r.durationMs||0),0),unknown:rows.filter(r=>r.durationMs===null).length};
+    // Session views are a filter over the same daily credits, not another
+    // allocation. Ambiguous/moved events remain in the whole-day view only.
+    const uniqueSession=at=>{
+      if(!Number.isFinite(at))return '';
+      const candidates=sessions.filter(s=>s.id&&s.intervals.some(([a,b])=>at>=a&&at<=b));
+      return candidates.length===1?candidates[0].id:'';
+    };
+    const winSession=w=>w&&ownWin(w)&&!w._dailyLogCorrectedDate&&eventDay(actualAt(w))===day?uniqueSession(Date.parse(actualAt(w))):'';
+    const attemptSession=a=>{
+      if(!sameOwner(a?.owner,owner)||eventDay(a.at)!==day)return '';
+      const id=uniqueSession(Date.parse(a.at));
+      return id&&(a.completionWinIds||[]).every(wid=>winSession(byId.get(wid))===id)?id:'';
+    };
+    const attemptsByWin=new Map();
+    for(const a of timings)for(const id of (a.completionWinIds||[])){if(!attemptsByWin.has(id))attemptsByWin.set(id,[]);attemptsByWin.get(id).push(a);}
+    for(const r of rows){
+      const id=r.winId?winSession(r.record):attemptSession(r.record);
+      if(id&&(!r.winId||(attemptsByWin.get(r.winId)||[]).every(a=>attemptSession(a)===id)))r.sessionId=id;
+    }
+    const clockSessions=sessions.filter(s=>s.id&&s.intervals.length).map(s=>({id:s.id,startedAt:s.startedAt,finishedAt:s.finishedAt,state:s.state,from:s.intervals[0][0],to:s.intervals.at(-1)[1],activeMs:s.intervals.reduce((n,[a,b])=>n+b-a,0)})).sort((a,b)=>a.startedAt-b.startedAt||a.id.localeCompare(b.id));
+    return {rows,clockSessions,totalMs:rows.reduce((n,r)=>n+(r.durationMs||0),0),unknown:rows.filter(r=>r.durationMs===null).length};
+  }
+  function dailySessionView(data,id=''){
+    const session=(data.clockSessions||[]).find(s=>s.id===id)||null;
+    if(!session)return {...data,session:null};
+    const rows=data.rows.filter(r=>r.sessionId===session.id);
+    return {...data,session,rows,totalMs:rows.reduce((n,r)=>n+(r.durationMs||0),0),unknown:rows.filter(r=>r.durationMs===null).length};
   }
   function editDailyTime(board,recordId,ms){
     const parts=String(recordId).split(':'),type=parts.shift(),id=parts.join(':');
@@ -500,5 +526,5 @@
     return {...latest,days,elapsedMs,progress:Math.min(100,Math.max(0,(elapsedMs===null?days:elapsedMs/86400000)*100/7))};
   }
 
-  return Object.freeze({roomLastCleaning,dailyTime,editDailyTime,summarize,summarizeDay,validDay,completionDay,eventDay,todayDay,plusDay,plusMonths,selectCompletionRows,selectTimeCredits,creditedPerson,ownerAccount,sameOwner,taskDataCategory,sortTaskDataEntries,editCompletion,completionUndoPlan,applyCompletionUndo,completionTitleSnapshot,editCompletionTitle,completionDateSelection,bulkCompletionDate,perQuest,attemptTitle,planArchive,applyArchive});
+  return Object.freeze({roomLastCleaning,dailyTime,dailySessionView,editDailyTime,summarize,summarizeDay,validDay,completionDay,eventDay,todayDay,plusDay,plusMonths,selectCompletionRows,selectTimeCredits,creditedPerson,ownerAccount,sameOwner,taskDataCategory,sortTaskDataEntries,editCompletion,completionUndoPlan,applyCompletionUndo,completionTitleSnapshot,editCompletionTitle,completionDateSelection,bulkCompletionDate,perQuest,attemptTitle,planArchive,applyArchive});
 });
