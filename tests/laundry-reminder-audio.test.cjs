@@ -6,6 +6,7 @@ const Alarm=require('../js/timer-alarm-audio.js');
 
 const app=fs.readFileSync(require('node:path').join(__dirname,'..','js','app.js'),'utf8');
 const speechReminderSource=app.split('\n').find(line=>line.startsWith('function speakLaundryReminder('));
+const messageSource=app.split('\n').find(line=>line.startsWith('function laundryReminderMessage('));
 assert.ok(speechReminderSource,'laundry speech reminder helper should exist');
 
 test('timed-out laundry speech is cancelled before the shared alarm queue advances',async()=>{
@@ -21,12 +22,12 @@ test('timed-out laundry speech is cancelled before the shared alarm queue advanc
  const jobs=new Map(),record={key:'laundry:standard:1:1:123'};
  jobs.set(record.key,record);
  const synth={speak(value){utterance=value;},cancel(){if(utterance)utterance.cancelled=true;}};
- const context={window:{speechSynthesis:synth,SpeechSynthesisUtterance:FakeUtterance},timerAlarmAudio:alarm,laundryReminderAudioJobs:jobs,laundryReminderAudioValid:()=>true,Promise,Map,setTimeout(fn,ms){timeout=fn;timeoutDelay=ms;return 1;},clearTimeout(){}};
- const speak=vm.runInNewContext(`(${speechReminderSource})`,context);
+ const context={window:{speechSynthesis:synth,SpeechSynthesisUtterance:FakeUtterance},timerAlarmAudio:alarm,laundryReminderAudioJobs:jobs,laundryReminderAudioValid:()=>true,laundryReminderAudioLoad:()=>({slot:1,startedAt:Date.now()-7200000}),Date,Promise,Map,setTimeout(fn,ms){timeout=fn;timeoutDelay=ms;return 1;},clearTimeout(){}};
+ const speak=vm.runInNewContext(messageSource+';('+speechReminderSource+')',context);
  assert.equal(alarm.play({key:record.key,after:()=>speak(record),onCancel:()=>record.cancelSpeech?.()}),true);
  assert.equal(alarm.play({key:'timer:task-1'}),true);
  played[0].events.ended();
- assert.equal(utterance.text,'Time to put out the washing.');
+ assert.equal(utterance.text,'Washing load 1 is ready to dry.');
  assert.equal(alarm.busy(),true);
  assert.equal(alarm.queued(),1);
  assert.equal(timeoutDelay,15000);
@@ -85,13 +86,16 @@ test('Owner quiet hours silence all automatic alarms, preserve warnings and resu
    laundryRewashHost:()=>''
   };
   vm.createContext(context);
-  vm.runInContext(['laundryReminderAudioRecord','laundryReminderAudioLoad','laundryQuietHours','laundryReminderAudioValid','cancelStaleLaundryReminderAudio','speakLaundryReminder','queueLaundryReminderAudio','dispatchLaundryReminder','reminders','customLaundryReminders','playTimerAlert'].map(source).concat(app.slice(clockStart,clockEnd)).join('\n'),context);
+  vm.runInContext(['laundryReminderAudioRecord','laundryReminderAudioLoad','laundryQuietHours','laundryReminderAudioValid','cancelStaleLaundryReminderAudio','laundryReminderMessage','speakLaundryReminder','queueLaundryReminderAudio','dispatchLaundryReminder','reminders','customLaundryReminders','playTimerAlert'].map(source).concat(app.slice(clockStart,clockEnd)).join('\n'),context);
   const dispatch=()=>{context.reminders();context.customLaundryReminders();};
   return {context,alarm,played,spoken,notifications,notices,writes,jobs,standard,custom,paused,features,dispatch,setNow:value=>{now=value;},setBreakDue:()=>{breakDue=true;},permission:value=>{FakeNotification.permission=value;}};
  }
  const f=fixture(local(5,18,59));
  const pauseSnapshot=JSON.stringify(f.paused),winsSnapshot=JSON.stringify(f.features.wins);
  assert.equal(f.context.laundryQuietHours(),false);
+ assert.equal(f.context.laundryReminderMessage('standard',{slot:1,startedAt:local(5,15,0)},local(5,17,0)),'Washing load 1 is ready to dry.');
+ assert.equal(f.context.laundryReminderMessage('standard',{slot:2,startedAt:local(5,15,0)},local(5,18,0)),'Washing load 2 has been ready for 1 hour.');
+ assert.equal(f.context.laundryReminderMessage('custom',{name:'Bedding',startedAt:local(5,15,0)},local(5,19,32)),'Bedding has been ready for 2 hours and 32 minutes.');
  f.dispatch();
  assert.equal(f.played.length,1);assert.equal(f.alarm.queued(),1);assert.equal(f.jobs.size,2);
  assert.equal(f.notifications.length,2);
@@ -113,11 +117,13 @@ test('Owner quiet hours silence all automatic alarms, preserve warnings and resu
  f.setNow(local(6,11,0));assert.equal(f.context.laundryQuietHours(),false);f.dispatch();
  assert.equal(f.played.length,3);assert.equal(f.alarm.queued(),1);assert.equal(f.notifications.length,4);
  assert.equal(f.standard.lastReminderAt,local(6,11,0));assert.equal(f.custom.lastReminderAt,local(6,11,0));
+ assert.equal(f.notifications[2].options.body,'Washing load 1 has been ready for 18 hours.');
+ assert.equal(f.notifications[3].options.body,'Bedding has been ready for 18 hours.');
  assert.equal(JSON.stringify(f.paused),pauseSnapshot);assert.equal(JSON.stringify(f.features.wins),winsSnapshot);
  assert.equal(f.standard.startedAt,start);assert.equal(f.custom.startedAt,start);
  f.dispatch();assert.equal(f.notifications.length,4);
- assert.equal(Model.laundryReminderDue(f.standard,local(6,11,29)),false);
- assert.equal(Model.laundryReminderDue(f.standard,local(6,11,30)),true);
+ assert.equal(Model.laundryReminderDue(f.standard,local(6,11,59)),false);
+ assert.equal(Model.laundryReminderDue(f.standard,local(6,12,0)),true);
  f.alarm.stop();
  for(const at of [local(5,19,0),local(6,10,59)]){
   const quiet=fixture(at);quiet.dispatch();
@@ -131,5 +137,5 @@ test('Owner quiet hours silence all automatic alarms, preserve warnings and resu
  await new Promise(resolve=>setImmediate(resolve));
  assert.equal(race.spoken.length,0);assert.equal(race.jobs.size,0);assert.equal(race.alarm.queued(),0);assert.equal(race.played.length,1);
  race.alarm.stop();
- assert.match(fs.readFileSync(require('node:path').join(__dirname,'..','index.html'),'utf8'),/js\/app\.js\?v=[^"]+-alarmquiet1-completionsounds1"/);
+ assert.match(fs.readFileSync(require('node:path').join(__dirname,'..','index.html'),'utf8'),/js\/app\.js\?v=[^"]+-alarmquiet1-completionsounds1-acoustichourly1"/);
 });

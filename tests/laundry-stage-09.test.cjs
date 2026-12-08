@@ -17,13 +17,13 @@ test('only the built-in rail label is updated; household custom wording stays in
  standard.features.railFinish='Hang up the dark clothes';assert.equal(M.normalize(standard).features.railFinish,'Hang up the dark clothes');
 });
 
-test('laundry alerts begin at two hours and repeat every thirty minutes until transfer',()=>{
+test('laundry alerts begin at two hours and repeat every hour until transfer',()=>{
  const load={step:1,startedAt:1000,lastReminderAt:0};
  assert.equal(M.laundryNeedsAttention(load,7200999),false);assert.equal(M.laundryNeedsAttention(load,7201000),true);
  assert.equal(M.laundryReminderDue(load,7201000),true);load.lastReminderAt=7201000;
- assert.equal(M.laundryReminderDue(load,9000999),false);assert.equal(M.laundryReminderDue(load,9001000),true);
- assert.equal(M.laundryNeedsAttention({...load,step:2},9001000),false);
- assert.equal(M.laundryNeedsAttention({step:1,startedAt:0},9001000),false);
+ assert.equal(M.laundryReminderDue(load,10800999),false);assert.equal(M.laundryReminderDue(load,10801000),true);
+ assert.equal(M.laundryNeedsAttention({...load,step:2},10801000),false);
+ assert.equal(M.laundryNeedsAttention({step:1,startedAt:0},10801000),false);
 });
 
 test('a fresh wash clears the prior alert timer and finished-cycle start time',()=>{

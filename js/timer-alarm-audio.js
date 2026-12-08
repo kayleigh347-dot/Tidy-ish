@@ -2,9 +2,9 @@
 (function(root,factory){const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;if(root)root.TidyTimerAlarmAudio=api;})(typeof globalThis!=='undefined'?globalThis:this,function(){
  'use strict';
  const TONES=Object.freeze([
-  Object.freeze({id:'upbeat-rise',label:'Upbeat rise',file:'upbeat-rise.wav'}),
-  Object.freeze({id:'bright-steps',label:'Bright steps',file:'bright-steps.wav'}),
-  Object.freeze({id:'soft-double-tap',label:'Soft double tap',file:'soft-double-tap.wav'})
+  Object.freeze({id:'upbeat-rise',label:'Wind chimes (12 sec)',file:'upbeat-rise.wav'}),
+  Object.freeze({id:'bright-steps',label:'Gong and chimes (13 sec)',file:'bright-steps.wav'}),
+  Object.freeze({id:'soft-double-tap',label:'Soft gong (11 sec)',file:'soft-double-tap.wav'})
  ]);
  function storedVolume(raw,fallback=.12){if(raw===null||raw===undefined||String(raw).trim()==='')return fallback;const n=Number(raw);return Number.isFinite(n)&&n>=0&&n<=.3?n:fallback;}
  function create({AudioCtor=globalThis.Audio,AudioContextCtor=globalThis.AudioContext||globalThis.webkitAudioContext,fetchFn=globalThis.fetch?.bind(globalThis),urlForTone=file=>'sounds/'+file,onError=()=>{}}={}){

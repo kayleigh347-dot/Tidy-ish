@@ -125,3 +125,20 @@ test('queued reminders are revalidated before any stale request can start',()=>{
  assert.equal(alarm.busy(),false);
  assert.equal(alarm.queued(),0);
 });
+
+test('each recorded replacement alarm is PCM, at least ten seconds long and not silent',()=>{
+ const fs=require('node:fs'),path=require('node:path');
+ for(const tone of Alarm.TONES){
+  const b=fs.readFileSync(path.join(__dirname,'..','sounds',tone.file));
+  assert.equal(b.toString('ascii',0,4),'RIFF');
+  let pos=12,rate=0,data=0,peak=0;
+  while(pos+8<=b.length){
+   const size=b.readUInt32LE(pos+4),id=b.toString('ascii',pos,pos+4);
+   if(id==='fmt '){assert.equal(b.readUInt16LE(pos+8),1);rate=b.readUInt32LE(pos+16);assert.equal(b.readUInt16LE(pos+22),16);}
+   if(id==='data'){data=size;for(let i=pos+8;i+1<Math.min(b.length,pos+8+size);i+=2)peak=Math.max(peak,Math.abs(b.readInt16LE(i)));}
+   pos+=8+size+(size%2);
+  }
+  assert.ok(data/rate>=10&&data/rate<=15,tone.label);
+  assert.ok(peak>1000&&peak<32767,tone.label+' should contain non-clipped recorded sound');
+ }
+});
