@@ -91,19 +91,29 @@ function returnLinkDialog(id){
 function taskLabel(t,board){const m=Q.estimate(t,board),due=t.occasionKind==='occasional'||t.section==='Seasonal'?t.nextDue||t.dueDate||'':'';return `${duration(m)}${due?' · Due '+due:''}`;}
 function choiceRow(t,i,selected,board,roomLabel=''){const searchText=(t.title+' '+(t.notes||'')+' '+(t.children||[]).map(c=>c.title).join(' ')+' '+roomLabel).toLowerCase(),show=!query||searchText.includes(query),meta=taskLabel(t,board);return `<label class="quest-choice-row quest-alt-${i%4}" data-quest-row="${esc(t.id)}" ${show?'':'hidden'} data-search-text="${esc(searchText)}"><input type="checkbox" data-quest-select="${esc(t.id)}" ${selected.has(t.id)?'checked':''}><span class="quest-line-title">${esc(t.title)}</span><span class="quest-inline-meta" title="Priority ${Number(t.priority)||3} · ${esc(meta)}">${esc(meta)}</span></label>`;}
 const roomName=(board,id)=>board.rooms.find(r=>r.id===id)?.name||(id?'Other tasks':'No room');
+function savedFocusSection(board,rows,selected){
+ const html=rows.map((t,i)=>{
+  const plan=t.focusPlan||{},current=plan.taskId&&selected.has(plan.taskId),blocked=plan.status==='review';
+  const text=(t.title+' '+(t.notes||'')+' '+(t.children||[]).map(c=>c.title).join(' ')).toLowerCase(),show=!query||text.includes(query);
+  const reason=blocked?plan.reason:current?'Already selected':t.attentionStatus?.label||'Saved task';
+  return '<div class="quest-choice-row quest-saved-row quest-alt-'+i%4+'" data-quest-row="'+esc(t.id)+'" data-search-text="'+esc(text)+'" '+(show?'':'hidden')+'><div class="quest-saved-copy"><strong>'+esc(t.title)+'</strong><small>'+esc(reason)+' · '+esc(duration(Q.estimate(t,board)))+'</small></div>'+btn(current?'Selected':blocked?'Unavailable':'Choose','quest-choose-saved',t.id,'quest-no',(current||blocked)?'disabled':'')+'</div>';
+ }).join('');
+ return '<details class="quest-category" data-quest-section="saved" '+(opened.has('saved')||query?'open':'')+'><summary>Saved tasks in this room <small>'+rows.length+'</small></summary><div class="quest-compact-list">'+(html||'<p class="quest-empty">No saved tasks in this room.</p>')+'</div></details>';
+}
 function picking(board){
- const selected=new Set(session.questIds),metrics=Q.metrics(board,session.questIds),method=session.addMethod||'manual';let sections='',emptyText='No tasks in this section.';
+ const selected=new Set(session.questIds),metrics=Q.metrics(board,session.questIds),method=session.addMethod||'manual';let sections='',emptyText='No tasks in this section.',savedRows=[];
  if(scope==='doing'){
-  const groups=new Map();for(const t of Q.doingEligible(board,api.date())){const id=t.room||'';if(!groups.has(id))groups.set(id,[]);groups.get(id).push(t);}
-  sections=[...groups].map(([id,list])=>`<details class="quest-category" data-quest-section="room-${esc(id||'none')}" open><summary>${esc(roomName(board,id))} <small>${list.length}</small></summary><div class="quest-compact-list">${list.map((t,i)=>choiceRow(t,i,selected,board,roomName(board,id))).join('')}</div></details>`).join('');emptyText='No active Doing Now tasks across your rooms.';
+  const groups=new Map(),attention=new Map();for(const t of Q.doingEligible(board,api.date())){const id=t.room||'';if(!groups.has(id))groups.set(id,[]);groups.get(id).push(t);attention.set(t.id,api.focusAttention?.(t));}
+  sections=[...groups].map(([id,list])=>`<details class="quest-category" data-quest-section="room-${esc(id||'none')}" open><summary>${esc(roomName(board,id))} <small>${list.length}</small></summary><div class="quest-compact-list">${[['Due to check',list.filter(t=>attention.get(t.id)?.dueCheck)],['Needs doing',list.filter(t=>!attention.get(t.id)?.dueCheck)]].filter(([,items])=>items.length).map(([label,items])=>'<h4 class="quest-need-heading">'+label+'</h4>'+items.map((t,i)=>choiceRow(t,i,selected,board,roomName(board,id))).join('')).join('')}</div></details>`).join('');emptyText='No active Doing Now tasks across your rooms.';
  }else{
   const groups=Q.eligible(board,room,api.date()),defs=[['mine','My Tasks'],['main','Main Tasks'],['bonus','Bonus Tasks'],['optional','Optional Tasks'],['side','Side Tasks'],['future','Future Tasks']];
   sections=defs.map(([id,title])=>{const list=groups[id];return `<details class="quest-category" data-quest-section="${id}" ${opened.has(id)||query?'open':''}><summary>${title} <small>${list.length}</small></summary><div class="quest-compact-list">${list.map((t,i)=>choiceRow(t,i,selected,board)).join('')||'<p class="quest-empty">No tasks in this section.</p>'}</div></details>`;}).join('');
  }
+ if(scope==='room'&&api.savedFocusChoices){savedRows=api.savedFocusChoices(room);sections+=savedFocusSection(board,savedRows,selected);}
  const defs=`<div class="quest-plan-actions" aria-label="Task selection limits">${btn('Set Time','quest-pick-method','time',method==='time'?'quest-yes':'quest-no')}${btn('Set Amount','quest-pick-method','amount',method==='amount'?'quest-yes':'quest-no')}</div>`;
  const amount=method==='amount'?`<label class="quest-limit">Task amount<select id="quest-count"><option value="" ${session.limitCount===null?'selected':''}>No limit</option>${Array.from({length:30},(_,i)=>i+1).map(n=>`<option value="${n}" ${session.limitCount===n?'selected':''}>${n}</option>`).join('')}</select></label>`:'';
  const time=method==='time'?`<label class="quest-limit">Task time<select id="quest-time"><option value="" ${session.limitMinutes===null?'selected':''}>No limit</option>${[5,10,15,20,30,45,60,90,120,180,240].map(n=>`<option value="${n}" ${session.limitMinutes===n?'selected':''}>${duration(n)}</option>`).join('')}</select></label>`:'';
- const available=scope==='doing'?Q.doingEligible(board,api.date()):Object.values(Q.eligible(board,room,api.date())).flat(),eligibleIds=new Set(available.map(t=>t.id)),lockedReview=session.replaceStarted?session.startedIds.map(id=>board.tasks.find(t=>t.id===id)).filter(t=>t&&!t.done&&!eligibleIds.has(t.id)):[],lockedSection=lockedReview.length?`<details class="quest-category" open><summary>Current Focus tasks <small>${lockedReview.length}</small></summary><div class="quest-compact-list">${lockedReview.map((t,i)=>choiceRow(t,i,selected,board,scope==='doing'?roomName(board,t.room):'')).join('')}</div></details>`:'',noMatches=!!query&&!available.concat(lockedReview).some(t=>(t.title+' '+(t.notes||'')+' '+(t.children||[]).map(c=>c.title).join(' ')+' '+(scope==='doing'?roomName(board,t.room):'')).toLowerCase().includes(query));
+ const available=scope==='doing'?Q.doingEligible(board,api.date()):Object.values(Q.eligible(board,room,api.date())).flat(),eligibleIds=new Set(available.map(t=>t.id)),lockedReview=session.replaceStarted?session.startedIds.map(id=>board.tasks.find(t=>t.id===id)).filter(t=>t&&!t.done&&!eligibleIds.has(t.id)):[],lockedSection=lockedReview.length?`<details class="quest-category" open><summary>Current Focus tasks <small>${lockedReview.length}</small></summary><div class="quest-compact-list">${lockedReview.map((t,i)=>choiceRow(t,i,selected,board,scope==='doing'?roomName(board,t.room):'')).join('')}</div></details>`:'',noMatches=!!query&&!available.concat(lockedReview,savedRows).some(t=>(t.title+' '+(t.notes||'')+' '+(t.children||[]).map(c=>c.title).join(' ')+' '+(scope==='doing'?roomName(board,t.room):'')).toLowerCase().includes(query));
  const body=`<section class="quest-sheet quest-selection"><div class="quest-plan-bar">${defs}<div class="quest-fields">${amount}${time}</div>${btn('+ Add a Task','quest-add-task','','quest-no')}</div><div class="quest-search-wrap"><label class="quest-search-label" for="quest-search">Search</label><input type="search" id="quest-search" value="${esc(query)}" placeholder="Search tasks…" autocomplete="off"><button type="button" class="quest-search-clear" data-action="quest-clear-search" aria-label="Clear search" title="Clear search">×</button>${btn('🎙','quest-search-voice','','quest-search-mic','aria-label="Search by voice" title="Search by voice"')}</div><p class="quest-counter">${metrics.count} tasks · ${duration(metrics.minutes)}</p><div id="quest-categories">${lockedSection}${sections||`<p class="quest-empty">${emptyText}</p>`}</div><p id="quest-search-empty" class="quest-empty" ${noMatches?'':'hidden'}>No matching tasks.</p></section>`;
  return layout(body,session.phase);
 }
@@ -195,6 +205,17 @@ function handle(el){if(!api||!el?.dataset?.action?.startsWith('quest-'))return f
  case 'quest-add-more':{const selected=session.startedIds.filter(taskId=>{const t=board.tasks.find(x=>x.id===taskId);return canUseTask(board,t)&&!t.done&&!t.archived;});set({phase:'pick',addMethod:'manual',questIds:selected,replaceStarted:selected.length>0,limitMinutes:null,limitCount:null});break;}
  case 'quest-pick-method':{const method=['amount','time','manual'].includes(id)?id:'manual';set({phase:'pick',addMethod:method,questIds:session.replaceStarted?session.questIds:[],limitCount:method==='amount'?session.limitCount:null,limitMinutes:method==='time'?(session.limitMinutes||15):null});break;}
  case 'quest-cancel-change':if(session.phase==='pick'&&session.replaceStarted)set({phase:'active',questIds:[],replaceStarted:false});break;
+ case 'quest-choose-saved':{
+  if(scope!=='room'||!['pick','plan'].includes(session.phase)||error)break;
+  if((storage().getItem(key)||'')!==last){api.notice('Another tab changed Focus. Reload before selecting.');break;}
+  const row=api.savedFocusChoices?.(room).find(t=>t.id===id),plan=row?.focusPlan;
+  if(!row||!plan||plan.status==='review'||session.questIds.includes(plan.taskId))break;
+  if(session.limitCount!==null&&session.questIds.length>=session.limitCount){api.notice('Your task count limit is reached. Increase it to choose more.');break;}
+  const actual=plan.taskId&&board.tasks.find(t=>t.id===plan.taskId),extra=Q.estimate(actual||row,board)||0,metrics=Q.metrics(board,session.questIds);
+  const over=session.limitMinutes!==null&&metrics.minutes+extra>session.limitMinutes;
+  api.activateFocusSaved?.(id,room,taskId=>set({phase:'pick',questIds:Q.uniqueIds([...session.questIds,taskId])}),over?'This exceeds your selected time limit. Choose only if you want to add it anyway.':'');
+  break;
+ }
  case 'quest-add-task':api.addTask?.();break;
  case 'quest-edit-task':api.editTask?.(id);break;
  case 'quest-child-edit':api.editChild?.(id,el.dataset.child);break;

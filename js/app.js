@@ -619,6 +619,35 @@ function roomProgressMeter(r){
 }
 
 function roomPage(){const r=room(roomId);if(!r)return '<p class="empty">Choose a room from House.</p>';return `${r.id==='bathroom'?'<section class="room-preview-bathroom">':''}<div class="row spread"><h1>${esc(r.name)}</h1>${button('◎ Focus!','focus',r.id)}</div>${roomScene(r,true)}${whatDoIReadOnly(r.id)}${button('Clear the Way','clearway',r.id,'ghost clear-way-entry')}${tabs([['tasks','Tasks'],['side','Side tasks'],['homeless','Homeless'],['saved','Task Library']],tab,'room-tab','nested room-saved-tabs')}${tab==='side'?tabs(sideChoices(),sideTab,'side-tab','nested'):''}${tab==='homeless'?homelessPage(r):tab==='saved'?roomSavedTasks(r):`${taskToolbar()}${tab==='tasks'?roomScheduledTasks(r):taskList(visibleTasks())+pausedTaskSection('room',r.id,tab)}`}${detail('Room options',button('Adjust mess level','calibrate',r.id)+button(roomMeterPreference(r)==='off'?'Enable elapsed meter':'Disable elapsed meter','room-meter-enable',r.id,'ghost')+button('Occasional Essentials','library-occasional','','ghost'))}${r.id==='bathroom'?'</section>':''}`;}
+// Saved choices are read-only until the member explicitly confirms an addition.
+function focusSavedChoices(id){
+ const history=dailyLogHistoryBoard(),rows=L.sortSavedAttention(history,L.libraryRows(history,{room:id}).saved.filter(t=>!t.hidden));
+ return rows.map(t=>{
+  if(!L.kindAllowed({...t,side:false})||t.occasionKind||t.section==='Seasonal'||t.seasonMonth||t.generatedFrom)return {...t,focusPlan:{status:'review',reason:'Use its own workflow'}};
+  try{return {...t,focusPlan:L.savedActivationPlan(board,t.id,id,M)};}catch(e){return {...t,focusPlan:{status:'review',reason:e.message}};}
+ });
+}
+function focusAttention(t){
+ const history=dailyLogHistoryBoard(),now=new Date(),saved=L.linkedTemplate(history,t);
+ const status=saved&&saved.room===t.room?L.savedAttention(history,{...saved,checkDays:t.checkDays,repeatDays:t.repeatDays,repeatMonths:t.repeatMonths,conditionMode:t.conditionMode},now):L.attentionStatus(t,L.wholeTaskLast(history,t,now),now);
+ return {dueCheck:status.due&&(Number(t.checkDays)>0||t.conditionMode==='condition'),label:status.label};
+}
+function activateFocusSaved(id,targetRoom,accept,review){
+ const row=focusSavedChoices(targetRoom).find(t=>t.id===id);
+ if(!row||row.focusPlan.status==='review'){notice(row?.focusPlan.reason||'Saved task no longer available.');return;}
+ const session=Q.get(),signature=JSON.stringify(row.focusPlan),source=JSON.stringify(F().templates.find(t=>t.id===id));
+ const note=row.focusPlan.status==='existing'?'Select the existing unfinished task.':row.focusPlan.status==='reopened'?'Add this saved task again and preserve its past completion history.':'Add a new room task from this saved definition.';
+ confirmDialog('Choose '+row.title,note+(review?' '+review:''),()=>{
+  if(pendingExternal||route!=='focus'||roomId!==targetRoom||Q.get()!==session){notice('Focus or tasks changed. Choose again.');return false;}
+  let taskId='';
+  if(!change(b=>{
+   if(JSON.stringify(b.features.templates.find(t=>t.id===id))!==source||JSON.stringify(L.savedActivationPlan(b,id,targetRoom,M))!==signature)throw Error('Saved task changed. Choose again.');
+   taskId=L.activateSaved(b,id,[targetRoom],false,M)[0].taskId;
+  },{redraw:false}))return false;
+  if(!accept(taskId)){render();notice('Task is available in the room; select it again to add it to Focus.');}
+  return true;
+ },'Add to Focus');
+}
 function focusRoomOverview(id,scope='room'){
  if(scope==='doing'){
   const list=CQ?.doingEligible(board,M.date())||M.doing(board),groups=[...new Set(list.map(t=>t.room||''))];
@@ -2765,7 +2794,7 @@ function customLaundryReminders(){for(const load of F().customLaundryLoads)dispa
 function reminders(){for(const load of F().laundry)dispatchLaundryReminder('standard',load);}
 if(Z)Z.init({board:()=>board,model:M,change,render,notice,confirmDialog,date:()=>M.date(),storage:localStorage});
 window.TidyUI={getBoard:()=>board,assertReadableBoard,change,render,notice,dialog,closeDialog,confirmDialog,button,field,area,check,select,card,detail,esc,navigate,exportBoard,storageKey:KEY,editing:()=>editor.open,acceptSync(next){next.features.cleaningSessions=M.clone(F().cleaningSessions);persist(next);if(!editor.open)render();},onSyncStatus(){if(route==='settings'&&settingsTab==='household'&&!editor.open)render();}};
-if(Q)Q.init({board:()=>board,room:()=>roomId,date:()=>M.date(),notice,render,storage:localStorage,isTaskCompletionVisible:t=>M.isTaskCompletionVisible(board,t,Date.now()),taskCompletionTime:t=>M.taskCompletionTime(board,t),renderFocusTask:(t,pos)=>focusTaskCard(t,pos),roomOverview:(_board,id,scope)=>focusRoomOverview(id,scope),legacyDoingFocus:()=>{loadDoingFocus();return {phase:doingFocusState.phase,ids:[...doingFocusState.ids]};},
+if(Q)Q.init({board:()=>board,room:()=>roomId,date:()=>M.date(),notice,render,storage:localStorage,isTaskCompletionVisible:t=>M.isTaskCompletionVisible(board,t,Date.now()),taskCompletionTime:t=>M.taskCompletionTime(board,t),renderFocusTask:(t,pos)=>focusTaskCard(t,pos),savedFocusChoices:focusSavedChoices,activateFocusSaved,focusAttention,roomOverview:(_board,id,scope)=>focusRoomOverview(id,scope),legacyDoingFocus:()=>{loadDoingFocus();return {phase:doingFocusState.phase,ids:[...doingFocusState.ids]};},
  memberId:()=>String(F().browserSync?.account||'local')+'|member:'+String(F().displayName||'Me'),makeId:M.uid,openFocus:()=>openQuestFocus(roomId),openTimer:(id,childId='')=>timerDialog(task(id),childId),addTask:()=>taskEditor(),editTask:id=>taskEditor(task(id)),editChild:(id,childId)=>{const t=task(id);if(t)childEditor(t,t.children.find(c=>c.id===childId));},
  editor:()=>editor,dialog,closeDialog,showClearWay:id=>{if(route==='clearway'&&roomId===id)render();else navigate('clearway',id);},leave:leaveCurrentFocus,leaveForLater:()=>{const current=Q?.get();navigate(current?.scope==='doing'?'doing':'room',current?.room||roomId);},showTools:focusToolsDialog,completeFloor:(id)=>change(b=>CARE.littleOften(b,id,M.uid)),openFloorRoom:(id)=>navigate('room',id),returnTasks:()=>clearUnfinished(Q?.get()?.room||roomId,Q?.get()?.scope==='doing'),completeReturn:completeCollectedReturn,returnTarget:clearWayReturnTarget,linkableQuests:clearWayLinkableQuests,setReturnQuestLink:setClearWayQuestLink,
  addShared:routine=>change(b=>{
