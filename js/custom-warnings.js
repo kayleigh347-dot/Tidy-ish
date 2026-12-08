@@ -9,5 +9,12 @@ function status(task,today){if(!task?.warningEnabled)return null;const due=task.
 function shouldReactivate(task,today){if(!task?.warningEnabled||!task.done)return false;const due=task.warningNextDue||(!task.warningLastCompletedAt?task.warningFirstDue:'');return Number(task.warningRepeatDays)>0&&validDay(due)&&due<=today;}
 function taskIcon(task){const text=((task?.title||'')+' '+(task?.taskType||'')).toLowerCase();if(/cat|kitten|litter/.test(text))return ICONS.cat;if(/fish|tank|aquatic/.test(text))return ICONS.fish;if(/plant|flower|water/.test(text))return ICONS.plant;if(/pet|dog|animal|feed/.test(text))return ICONS.pet;if(/laundry|wash|dryer/.test(text))return ICONS.laundry;return ICONS.default;}
 function list(board,today){return (board?.tasks||[]).filter(task=>task.warningEnabled&&!task.archived).map(task=>({task,state:status(task,today),icon:taskIcon(task)})).sort((a,b)=>(ORDER[b.state?.state]||0)-(ORDER[a.state?.state]||0)||String(a.task.title||'').localeCompare(String(b.task.title||'')));}
-return Object.freeze({ORDER,ICONS,validDay,addDays,dayDelta,status,shouldReactivate,taskIcon,list});
+// Explicit opt-in reminders; delivery is device-local.
+function openingTasks(board,today){return (board?.tasks||[]).filter(t=>t.openingReminder===true&&!t.done&&!t.archived&&!(t.paused&&(!t.pauseUntil||t.pauseUntil>today))&&!t.littleOften&&!t.careTask&&!t.dailyGrind&&!t.scheduleMakerManaged&&!t.tidyScheduleV3&&t.section!=='Seasonal'&&!t.occasionKind);}
+function openingKey(board,key){const f=board.features||{},sync=f.browserSync;return key+'-opening-reminder-v1:'+encodeURIComponent(String(sync?.house||'local')+'|'+String(sync?.account||f.displayName||'Me'));}
+function claimOpening(storage,key,now){
+ if(!Number.isSafeInteger(now)||now<=0)return false;
+ try{const last=Number(storage.getItem(key)||0);if(Number.isFinite(last)&&last>0&&now-last<1800000)return false;storage.setItem(key,String(now));return true;}catch{return false;}
+}
+return Object.freeze({ORDER,ICONS,validDay,addDays,dayDelta,status,shouldReactivate,taskIcon,list,openingTasks,openingKey,claimOpening});
 });
