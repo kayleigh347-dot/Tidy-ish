@@ -135,6 +135,59 @@
       points:wins.reduce((n,w)=>n+Math.max(0,Number(w.points)||0),0),
       minutes:owner?selectTimeCredits(board,{fromDay:day,toDayExclusive:plusDay(day,1),roomId,owner}).reduce((n,row)=>n+row.minutes,0):null};
   }
+  // Every Undo path must name the exact recorded win. Stateful workflows
+  // can only reverse the latest step for which their own undo snapshot exists.
+  function completionUndoPlan(board,id){
+    const f=board?.features||{},rows=(f.wins||[]).filter(w=>w.id===id),blocked=reason=>({allowed:false,reason});
+    if(rows.length!==1)return blocked('Completion missing or ambiguous.');
+    const w=rows[0],kind=w._kind||'task',taskId=String(w.taskId||'');
+    const offer=(action,key,state)=>({allowed:true,action,key,signature:JSON.stringify([w,action,key,state])});
+    if(!taskId||w.aggregate||Number(w.points)===0)return blocked('This is not an individual awarded completion.');
+    if(kind==='care'&&taskId.startsWith('tidy-care:'))return offer('care',taskId.slice('tidy-care:'.length),null);
+    if(kind==='little-often')return offer('quick',taskId,null);
+    if(kind==='occasional'){
+      const matches=(board.tasks||[]).filter(t=>t.id===taskId&&t.occasionKind==='occasional');
+      if(matches.length===1&&matches[0]._occasionalUndo?.winId===id)return offer('occasional',taskId,matches[0]);
+      return blocked('Only the latest occasional completion can restore its previous due date safely.');
+    }
+    if(w._laundry||kind==='laundry'||w.room==='laundry'||/^(laundry-|uniform-)/.test(taskId)){
+      const custom=(f.customLaundryLoads||[]).filter(l=>l.undo?.winId===id&&l.step===l.undo.step+1&&taskId==='laundry-custom:'+l.id+':'+l.undo.step);
+      const standard=(f.laundry||[]).filter(l=>l._undo?.win===id&&taskId.startsWith('laundry-'+l.slot+'-')&&l.revision===Number(l._undo.load?.revision||0)+1);
+      const uniform=f._uniformUndo?.win===id&&taskId.startsWith('uniform-')&&(!f._uniformUndo.handoff||((f.laundry||[]).some(l=>l.slot===f._uniformUndo.handoff&&!l.revision)));
+      if(custom.length+standard.length+Number(!!uniform)!==1)return blocked('This laundry step no longer has a safe matching Undo snapshot. Later steps are kept.');
+      if(custom.length)return offer('custom-laundry',custom[0].id,custom[0]);
+      if(standard.length)return offer('laundry',standard[0].slot,standard[0]);
+      return offer('uniform','',f._uniformUndo);
+    }
+    const roots=(board.tasks||[]).filter(t=>t.id===taskId||(t.children||[]).some(c=>c.id===taskId));
+    if(!['task','side'].includes(kind)||roots.length!==1)return blocked('The original task or workflow cannot be identified safely.');
+    const root=roots[0],child=(root.children||[]).find(c=>c.id===taskId);
+    if(root.scheduleMakerManaged||root.tidyScheduleV3||root.section==='Seasonal'||root.occasionKind||root.littleOften||root._cycle)return blocked('Use the original workflow to Undo this managed completion.');
+    if(w.rootId&&w.rootId!==root.id&&w.rootId!==root._sharedId)return blocked('Completion belongs to a different task family.');
+    if(!child&&root.done&&root._completionIds?.includes(id)&&root._canUndoFamily===false)return blocked('The original device is needed to restore this completion.');
+    // If a completed legacy card has no identifiable current award, do not
+    // remove its award while leaving the card falsely completed.
+    if((child?.done&&!child._winId)||(!child&&root.done&&!root.children?.length&&!root._completionIds?.length))return blocked('This older completed card has no exact Undo identity.');
+    return offer('ordinary',root.id,root);
+  }
+  function applyCompletionUndo(board,id,signature,{M,CARE,OCC,owner=''}={}){
+    const p=completionUndoPlan(board,id);
+    if(!p.allowed||p.signature!==signature)throw Error(p.allowed?'Completion changed. Reopen its Undo review.':p.reason);
+    const before=(board.features.wins||[]).map(w=>w.id);
+    switch(p.action){
+      case 'care':if(!CARE?.undo(board,p.key,id))throw Error('Care completion unavailable.');break;
+      case 'quick':if(!CARE?.littleUndo(board,p.key,id))throw Error('Quick completion unavailable.');break;
+      case 'occasional':if(!OCC?.undo(board,p.key))throw Error('Occasional completion unavailable.');break;
+      case 'custom-laundry':M.undoCustomStep(board,p.key,id);break;
+      case 'laundry':M.undoLaundry(board,p.key);break;
+      case 'uniform':M.undoUniform(board);break;
+      case 'ordinary':if(!M.undoCompletion(board,id,owner).removed)throw Error('Completion unavailable.');break;
+      default:throw Error('Unsupported completion.');
+    }
+    const after=board.features.wins.map(w=>w.id);
+    if(JSON.stringify(after)!==JSON.stringify(before.filter(x=>x!==id)))throw Error('Undo would change other completion records. No changes saved.');
+    return p.action;
+  }
   function completionTitleSnapshot(board,id){
     const rows=(board?.features?.wins||[]).filter(w=>w?.id===id);
     if(rows.length!==1)throw Error('This completion is unavailable or ambiguous. No changes saved.');
@@ -427,5 +480,5 @@
     return {...latest,days,elapsedMs,progress:Math.min(100,Math.max(0,(elapsedMs===null?days:elapsedMs/86400000)*100/7))};
   }
 
-  return Object.freeze({roomLastCleaning,dailyTime,editDailyTime,summarize,summarizeDay,validDay,completionDay,eventDay,todayDay,plusDay,plusMonths,selectCompletionRows,selectTimeCredits,creditedPerson,ownerAccount,sameOwner,taskDataCategory,sortTaskDataEntries,editCompletion,completionTitleSnapshot,editCompletionTitle,completionDateSelection,bulkCompletionDate,perQuest,attemptTitle,planArchive,applyArchive});
+  return Object.freeze({roomLastCleaning,dailyTime,editDailyTime,summarize,summarizeDay,validDay,completionDay,eventDay,todayDay,plusDay,plusMonths,selectCompletionRows,selectTimeCredits,creditedPerson,ownerAccount,sameOwner,taskDataCategory,sortTaskDataEntries,editCompletion,completionUndoPlan,applyCompletionUndo,completionTitleSnapshot,editCompletionTitle,completionDateSelection,bulkCompletionDate,perQuest,attemptTitle,planArchive,applyArchive});
 });

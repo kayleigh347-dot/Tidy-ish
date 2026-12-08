@@ -1020,9 +1020,17 @@ function taskDataRoomChart(entries,total){
 function taskDataMemberChart(entries,max){
  return `<div class="data-member-chart" role="group" aria-label="Recorded member completion comparison">${entries.map(entry=>`<button type="button" class="data-member-bar-row" data-action="data-chart-select-member" data-id="${esc(entry.id)}" aria-label="Open ${esc(entry.id)} completion records, ${entry.count} recorded"><span>${esc(entry.id)}</span><span class="data-member-track"><span style="width:${Math.round(entry.count/max*100)}%"></span></span><strong>${entry.count}</strong></button>`).join('')}</div>`;
 }
-function taskDataUndoAllowed(win){
- const kind=win?._kind||'task',root=board.tasks.find(row=>row.id===win?.taskId||row.children.some(child=>child.id===win?.taskId));
- return !!root&&['task','side'].includes(kind)&&!root.scheduleMakerManaged&&!root.tidyScheduleV3&&root.section!=='Seasonal'&&!root.littleOften;
+function taskDataUndoAllowed(win){return !!window.TidyTaskData?.completionUndoPlan(board,win?.id).allowed;}
+function undoDataRecord(id){
+ const TD=window.TidyTaskData,win=F().wins.find(w=>w.id===id),plan=TD.completionUndoPlan(board,id);
+ if(!win||!plan.allowed){notice(plan.reason||'Completion unavailable.');return;}
+ const detail=['laundry','custom-laundry','uniform'].includes(plan.action)?' Its latest laundry step is restored.':plan.action==='occasional'?' Its previous due date is restored.':' Its original task history is retained.';
+ confirmDialog('Undo this completion?', 'Remove only “'+(win.title||'this completion')+'” and its awarded points.'+detail+' Other completion records and saved time are kept.',()=>{
+  if(pendingExternal){notice('Data changed on another device. Reopen the review.');return false;}
+  if(!change(b=>TD.applyCompletionUndo(b,id,plan.signature,{M,CARE,OCC,owner:TIME.ownerOf(b)})))return false;
+  if(quickFeedback.get(win.taskId)?.winId===id)quickFeedback.delete(win.taskId);
+  notice('One completion undone.');return true;
+ },'Undo completion');
 }
 function taskDataOpenHistory(selection){
  const entering=dataView!=='history';
@@ -1081,7 +1089,7 @@ function dailyTimeRecord(id){const r=dailyTaskData(window.TidyTaskData).rows.fin
 function dailyTimeDetail(id,menu=false){
  const r=dailyTimeRecord(id),win=r.winId?F().wins.find(w=>w.id===r.winId):null;
  const canEditTime=!(r.kind==='Time saved separately or no time recorded');
- const buttons=(canEditTime?button('Edit time','data-daily-edit-time',r.id,'wide'):'')+(menu&&win?button('Edit completion','data-edit-completion',win.id,'wide ghost'):'')+(menu&&win&&taskDataUndoAllowed(win)?button('Undo completion','data-undo-completion',win.id,'wide ghost'):'')+(menu&&win?button('View time detail','data-daily-detail',r.id,'wide ghost'):'');
+ const buttons=(canEditTime?button('Edit time','data-daily-edit-time',r.id,'wide'):'')+(menu&&win?button('Edit completion','data-edit-completion',win.id,'wide ghost'):'')+(menu&&win?(taskDataUndoAllowed(win)?button('Undo completion','data-undo-completion',win.id,'wide ghost'):'<p class="small">Undo unavailable: '+esc(window.TidyTaskData.completionUndoPlan(board,win.id).reason)+'</p>'):'')+(menu&&win?button('View time detail','data-daily-detail',r.id,'wide ghost'):'');
  dialog(r.title,`<div class="data-daily-detail"><strong>${esc(dailyTimeLabel(r.durationMs))}</strong><span>${esc(r.kind)}</span><p>${esc(r.person)} · ${esc(taskDataDayLabel(dataDay))}</p></div>${buttons}`);
 }
 function editDailyTime(id){
@@ -2169,8 +2177,8 @@ const actions={
  'data-edit-completion':el=>editDataCompletion(el.dataset.id),
  'data-rename-completion':el=>renameDataCompletion(el.dataset.id),
  'data-date-person-completion':el=>editDataCompletionDatePerson(el.dataset.id),
- 'data-undo-completion':el=>{const id=el.dataset.id,win=F().wins.find(row=>row.id===id);if(!win)return;confirmDialog('Undo this completion?',`Remove only “${win.title||'this completion'}” and its awarded points. Its saved time stays on its original date.`,()=>{if(!change(b=>M.undoCompletion(b,id,TIME.ownerOf(board))))return false;if(quickFeedback.get(win.taskId)?.winId===id)quickFeedback.delete(win.taskId);notice('One completion was undone. Other history and its saved time were kept.');return true;},'Undo completion')},
- 'data-remove-quick-completion':el=>{const id=el.dataset.id,win=F().wins.find(w=>w.id===id&&w._kind==='little-often');if(!win)return;confirmDialog('Remove this Little & Often completion?','This removes only the selected historical completion and its points. The task and other completions are kept.',()=>{if(!change(b=>{if(!CARE.littleUndo(b,win.taskId,id))throw Error('That completion is no longer available.');},{redraw:false}))return false;if(quickFeedback.get(win.taskId)?.winId===id)quickFeedback.delete(win.taskId);render();return true;},'Remove completion');},
+ 'data-undo-completion':el=>undoDataRecord(el.dataset.id),
+ 'data-remove-quick-completion':el=>undoDataRecord(el.dataset.id),
  'data-export-quest':el=>{const id=el.dataset.id,rootTask=task(id)||board.tasks.find(x=>x.children.some(c=>c.id===id)),found=rootTask?.id===id?rootTask:rootTask?.children.find(c=>c.id===id);if(!rootTask||!found)throw Error('Task no longer available. No export was created.');const rows=window.TidyTaskData?.perQuest(board,id,TIME.ownerOf(board));if(!rows)throw Error('Task Data is unavailable.');const safeTitle=String(found.title||'Task').replace(/[^a-z0-9_-]+/gi,'-').slice(0,48).replace(/^-+|-+$/g,'')||'Task';const backup={format:'tidyish-quest-history-v2',exportedAt:new Date().toISOString(),task:{id:found.id,room:rootTask.room,title:found.title},completed:rows.wins,attempts:rows.attempts,olderSummaries:rows.archives};download(`Tidyish-${safeTitle}-${M.date()}.json`,JSON.stringify(backup,null,2));},
  'data-pick-task':()=>dialog('Open Task Data',board.tasks.map(t=>button(esc(t.title),'data-open-task',t.id,'wide ghost')).join('')||'<p>No tasks available.</p>'),
  'data-exclude-time':el=>confirmDialog('Exclude this time from learning?', 'Only the estimate changes. The saved duration and note stay here, and any existing shared copy is left unchanged.',()=>change(b=>{const row=b.features.questTimings.find(r=>r.id===el.dataset.id);if(!row)throw Error('Attempt not found.');row.excludedFromLearning=true;}),'Exclude time'),
