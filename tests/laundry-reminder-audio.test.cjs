@@ -76,7 +76,7 @@ test('Owner quiet hours silence all automatic alarms, preserve warnings and resu
    Date:FakeDate,Map,Promise,window:{Notification:FakeNotification,speechSynthesis:synth,SpeechSynthesisUtterance:FakeUtterance},
    Notification:FakeNotification,timerAlarmAudio:alarm,laundryReminderAudioJobs:jobs,F:()=>features,board,
    M:{...Model,laundryNeedsAttention:(l,t=now)=>Model.laundryNeedsAttention(l,t),customLaundryNeedsAttention:(l,t=now)=>Model.customLaundryNeedsAttention(l,t),laundryReminderPaused:(l,t=now)=>Model.laundryReminderPaused(l,t),cleaningActive:()=>null,cleaningElapsed:()=>0,nextTaskCompletionExpiry:()=>0},
-   TIME:{format:()=>''},nextCompletionExpiry:0,expireCleaningClock:()=>false,route:'home',
+   TIME:{format:()=>''},nextCompletionExpiry:0,expireCleaningClock:()=>false,reconcileCleaningDisplays(){},route:'home',
    document:{querySelector:()=>null,querySelectorAll:()=>[]},$:()=>null,editor:{open:false},
    focusBreakTimer:{check:()=>{const result=breakDue?{state:'due'}:{state:'idle'};breakDue=false;return result;},peek:()=>({state:'idle'})},
    notice:message=>notices.push(message),render:()=>{throw Error('Unexpected render');},
@@ -137,5 +137,5 @@ test('Owner quiet hours silence all automatic alarms, preserve warnings and resu
  await new Promise(resolve=>setImmediate(resolve));
  assert.equal(race.spoken.length,0);assert.equal(race.jobs.size,0);assert.equal(race.alarm.queued(),0);assert.equal(race.played.length,1);
  race.alarm.stop();
- assert.match(fs.readFileSync(require('node:path').join(__dirname,'..','index.html'),'utf8'),/js\/app\.js\?v=[^"]+-alarmquiet1-completionsounds1-acoustichourly1"/);
+ assert.match(fs.readFileSync(require('node:path').join(__dirname,'..','index.html'),'utf8'),/js\/app\.js\?v=[^"]+-alarmquiet1-completionsounds1-acoustichourly1[^"]*-clockdisplay1"/);
 });

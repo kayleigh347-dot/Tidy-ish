@@ -312,14 +312,28 @@ function home(){const catSelection=F().catTrayDoingNow;
 const activeCatTray=typeof catSelection==='string'&&!CARE.wins(board,'cat').some(w=>w.id===catSelection);
 const body=`<div class="house"><div class="house-canvas"><img src="${asset('house.png')}" alt="Tidy-ish illustrated house with named rooms" fetchpriority="high">${rooms().map(r=>{const p=positions[houseKey(r)];if(!p)return '';const m=M.mess(board,r);return button(`<span class="home-meter"><span class="home-meter-fill" style="width:${M.cleanPercent(m)}%"></span><span class="phrase">${esc(M.phrase(m))}</span></span>`,'room',r.id,'house-hit',`style="left:${p[0]}%;top:${p[1]}%;width:${p[2]}%;height:${p[3]}%" aria-label="Open ${esc(r.name)}. Cleanliness ${Math.round(M.cleanPercent(m))} percent"`)}).join('')}</div></div>`;
 return body+`<div class="padded"><div class="meter-label">${esc(M.phrase(M.householdMess(board)))}</div><div class="home-links">${button('Extra rooms','extra')}${button('All rooms','all-rooms')}</div>${cleaningClockPanel()}${seasonalHomeSection()}${homeOccasionalReminders()}${whatDoIReadOnly()}${dailyGrindTiles()}${customWarningHomeIcons()}${homeSortingOrFloors()}${button(`Doing Now · ${M.doing(board).filter(t=>!t.done).length+Number(activeCatTray)}`,'navigate','doing','wide')}${card(`${totalPoints()} points · ${F().wins.length+(F().taskDataArchives||[]).filter(a=>a.kind==='completion').reduce((n,a)=>n+(Number(a.count)||0),0)} completed`,'small')}</div>`;}
+function cleaningClockState(){const row=M.cleaningActive(board);return row?row.id+':'+row.state:'idle';}
 function cleaningClockPanel(){
  const row=M.cleaningActive(board),state=row?.state||'idle';
  const controls=state==='idle'?button('Clock in','cleaning-start','','primary'):button(state==='running'?'Pause':'Resume',state==='running'?'cleaning-pause':'cleaning-resume','','ghost')+button('Clock out','cleaning-finish','','primary');
- return card(`<h2>Cleaning timer</h2><p>${state==='idle'?'Ready to clock in':state==='paused'?'Paused':'Clocked in'} · <strong data-cleaning-clock>${TIME.format(M.cleaningElapsed(row,Date.now()))}</strong></p><div class="row">${controls}</div><p class="small">Separate from task timers · saved on this device</p>`,'cleaning-clock');
+ return card(`<h2>Cleaning timer</h2><p data-cleaning-state="${esc(cleaningClockState())}">${state==='idle'?'Ready to clock in':state==='paused'?'Paused':'Clocked in'} · <strong data-cleaning-clock>${TIME.format(M.cleaningElapsed(row,Date.now()))}</strong></p><div class="row">${controls}</div><p class="small">Separate from task timers · saved on this device</p>`,'cleaning-clock');
 }
 function cleaningClockTop(){
  const row=M.cleaningActive(board);if(!row)return '';const paused=row.state==='paused';
- return `<div class="cleaning-clock-top" data-cleaning-top role="group" aria-label="Overall cleaning timer"><div class="cleaning-clock-readout"><span>Cleaning${paused?' · Paused':''}</span><strong data-cleaning-clock>${TIME.format(M.cleaningElapsed(row,Date.now()))}</strong></div><div class="cleaning-clock-actions">${button(paused?'Resume':'Pause',paused?'cleaning-resume':'cleaning-pause','','ghost','aria-label="'+(paused?'Resume':'Pause')+' cleaning timer"')}${button('Clock out','cleaning-finish','','primary','aria-label="Clock out of cleaning timer"')}</div></div>`;
+ return `<div class="cleaning-clock-top" data-cleaning-top data-cleaning-state="${esc(cleaningClockState())}" role="group" aria-label="Overall cleaning timer"><div class="cleaning-clock-readout"><span>Cleaning${paused?' · Paused':''}</span><strong data-cleaning-clock>${TIME.format(M.cleaningElapsed(row,Date.now()))}</strong></div><div class="cleaning-clock-actions">${button(paused?'Resume':'Pause',paused?'cleaning-resume':'cleaning-pause','','ghost','aria-label="'+(paused?'Resume':'Pause')+' cleaning timer"')}${button('Clock out','cleaning-finish','','primary','aria-label="Clock out of cleaning timer"')}</div></div>`;
+}
+// Both rendered controls are projections of the same saved cleaning session.
+function reconcileCleaningDisplays(){
+ const state=cleaningClockState(),row=M.cleaningActive(board);
+ const panel=$('.card.cleaning-clock'),top=$('[data-cleaning-top]'),homeTop=$('[data-cleaning-home-top]');
+ if(panel&&panel.querySelector('[data-cleaning-state]')?.dataset.cleaningState!==state)panel.outerHTML=cleaningClockPanel();
+ if(!row){if(homeTop)homeTop.outerHTML=globals(true);else top?.remove();return;}
+ if(top){if(top.dataset.cleaningState!==state)top.outerHTML=cleaningClockTop();return;}
+ // Repair a missing strip without replacing an open form or room content.
+ if(route==='home'){
+  const globalsNode=homeTop||$('.home-global');
+  if(globalsNode)globalsNode.outerHTML='<header class="top cleaning-home-top" data-cleaning-home-top>'+globals(true)+cleaningClockTop()+'</header>';
+ }else{const header=$('header.top');if(header)header.insertAdjacentHTML('beforeend',cleaningClockTop());}
 }
 let cleaningFailedExpiry='';
 function expireCleaningClock(now){
@@ -337,7 +351,7 @@ function startCleaningClock(){
 function actCleaningClock(action,alreadySpentMs=0){
  const now=Date.now(),row=M.cleaningActive(board);
  if(row&&now>=M.cleaningDeadline(row)){cleaningFailedExpiry='';if(expireCleaningClock(now))render();return;}
- const next=M.clone(board);M.cleaningAction(next,action,now,{alreadySpentMs});persist(next);cleaningFailedExpiry='';render();
+ const next=M.clone(board);M.cleaningAction(next,action,now,{alreadySpentMs});persist(next);cleaningFailedExpiry='';reconcileCleaningDisplays();render();
 }
 function totalPoints(){return F().wins.reduce((n,w)=>n+(w.points??1),0)+F().completionSummaries.reduce((n,w)=>n+w.count,0)+(F().taskDataArchives||[]).filter(a=>a.kind==='completion').reduce((n,a)=>n+(Number(a.points)||0),0);}
 function roomScene(r,showProgress=false){const m=M.mess(board,r),state=m>=100?3:m>=5/14*100?2:m>0?1:0,key=houseKey(r)==='storage'?'craft':houseKey(r),suffix=['spotless','clean','messy','disaster'][state];const known=['craft','cats','print','penny','hall','bathroom','master','living','kitchen','entrance'].includes(key);const catArt={spotless:'tidyish-catroom-spotless-open-trays.png',clean:'tidyish-catroom-clean-open-trays.png',messy:'tidyish-catroom-messy-open-trays.png',disaster:'tidyish-catroom-disaster-open-trays.png'};const file=key==='cats'?`room-art/${catArt[suffix]}`:known?`room-art/room-${key==='hall'?'main-landing':key}-${suffix}.${key==='penny'&&state===0?'jpg':'png'}`:r.art;const staticLiving=key==='living',guardianArt=staticLiving?asset(`sprites/living-room/still-${suffix}.png`):asset(`sprites/${key}-states.webp`),christmas=typeof seasonalTheme!=='undefined'&&seasonalTheme?.resolve(board,M.date(),seasonalDisplay)?.key==='christmas',tree=christmas&&['living','master','penny','bathroom'].includes(key)?`<img class="seasonal-room-tree seasonal-room-tree-${key}" src="${asset('seasonal/christmas/tree.webp')}" alt="" aria-hidden="true" loading="lazy">`:'';return `<div class="room-scene"><img src="${asset(file)}" alt="${esc(r.name)} · ${esc(M.phrase(m))}" loading="lazy">${tree}${known?button('<span class="guardian-speech" aria-hidden="true"></span>','creature-react',r.id,`guardian guardian-tap${staticLiving?' guardian-static':''}${christmas?' christmas-costume':''}`,`data-state="${state}" style="background-image:url('${guardianArt}')" aria-label="Tap ${esc(r.name)} creature for a reaction to the room's mess level"`):''}</div>${showProgress?roomProgressMeter(r):meter(r)}`;}
@@ -1866,6 +1880,7 @@ function updateClocks(){
  if(route==='room')updateRoomElapsedMeter(now);
  if(laundryQuietHours(now)){timerAlarmAudio?.stopAutomatic?.();if(laundryReminderAudioJobs.size)cancelStaleLaundryReminderAudio();}
  if(expireCleaningClock(now)){if(!editor.open){render();return;}const homeTop=$('[data-cleaning-home-top]');if(homeTop)homeTop.outerHTML=globals(true);else $('[data-cleaning-top]')?.remove();const panel=$('.card.cleaning-clock');if(panel)panel.outerHTML=cleaningClockPanel();}
+ reconcileCleaningDisplays();
  const cleaningTime=TIME.format(M.cleaningElapsed(M.cleaningActive(board),now));document.querySelectorAll('[data-cleaning-clock]').forEach(face=>face.textContent=cleaningTime);
  const breakState=focusBreakTimer?.check(now);if(breakState?.state==='due'){if(F().sound)playTimerAlert(false,'focus-break');notice('Your five-minute Focus break is over.');document.querySelector('[data-focus-break]')?.remove();}
  const breakFace=$('[data-focus-break-clock]'),breakView=focusBreakTimer?.peek(now);if(breakFace&&breakView?.state==='running')breakFace.textContent=TIME.format(breakView.remainingMs);
