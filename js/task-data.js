@@ -135,6 +135,19 @@
       points:wins.reduce((n,w)=>n+Math.max(0,Number(w.points)||0),0),
       minutes:owner?selectTimeCredits(board,{fromDay:day,toDayExclusive:plusDay(day,1),roomId,owner}).reduce((n,row)=>n+row.minutes,0):null};
   }
+  function completionTitleSnapshot(board,id){
+    const rows=(board?.features?.wins||[]).filter(w=>w?.id===id);
+    if(rows.length!==1)throw Error('This completion is unavailable or ambiguous. No changes saved.');
+    return {win:rows[0],signature:JSON.stringify(rows[0])};
+  }
+  function editCompletionTitle(board,id,value,signature){
+    const {win,signature:current}=completionTitleSnapshot(board,id),title=String(value??'').trim();
+    if(current!==signature)throw Error('This completion changed. Reopen the editor.');
+    if(!title||title.length>140)throw Error('Enter a completed-task title of 1–140 characters.');
+    if(win.title===title)return false;
+    win.title=title;
+    return true;
+  }
   function editCompletion(board,id,{title,person,date}={},core){
     const wins=board?.features?.wins,win=Array.isArray(wins)?wins.find(w=>w?.id===id):null;
     if(!win)throw Error('This completion is unavailable or archived. No changes saved.');
@@ -396,5 +409,5 @@
     return {...latest,days,elapsedMs,progress:Math.min(100,Math.max(0,(elapsedMs===null?days:elapsedMs/86400000)*100/7))};
   }
 
-  return Object.freeze({roomLastCleaning,dailyTime,editDailyTime,summarize,summarizeDay,validDay,completionDay,eventDay,todayDay,plusDay,plusMonths,selectCompletionRows,selectTimeCredits,creditedPerson,ownerAccount,sameOwner,editCompletion,completionDateSelection,bulkCompletionDate,perQuest,attemptTitle,planArchive,applyArchive});
+  return Object.freeze({roomLastCleaning,dailyTime,editDailyTime,summarize,summarizeDay,validDay,completionDay,eventDay,todayDay,plusDay,plusMonths,selectCompletionRows,selectTimeCredits,creditedPerson,ownerAccount,sameOwner,editCompletion,completionTitleSnapshot,editCompletionTitle,completionDateSelection,bulkCompletionDate,perQuest,attemptTitle,planArchive,applyArchive});
 });

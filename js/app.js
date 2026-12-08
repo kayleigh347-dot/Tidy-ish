@@ -952,6 +952,19 @@ function openBulkDateCorrection(){
 }
 
 function editDataCompletion(id){
+ const win=F().wins.find(w=>w.id===id);if(!win){notice('Completion unavailable.');return;}
+ dialog('Edit completed task','<p><strong>'+esc(win.title||'Completed task')+'</strong></p><p class="small">Choose what to correct in this historical record. The original Task and timer are kept.</p>'+button('Edit name only','data-rename-completion',id,'wide')+button('Edit date or credited person','data-date-person-completion',id,'wide ghost')+(win._kind==='little-often'?button('Remove this completion','data-remove-quick-completion',win.id,'ghost',`aria-label="Remove completion: ${esc(win.title)}"`):''));
+}
+function renameDataCompletion(id){
+ const TD=window.TidyTaskData,snapshot=TD.completionTitleSnapshot(board,id);
+ dialog('Edit completed task name','<p class="small">Only this completion name changes. Date, credited person, saved Task, points and timer records stay unchanged.</p>'+field('Completed task title','title',snapshot.win.title||'','text','required maxlength="140"'),fd=>{
+  if(pendingExternal)throw Error('Data changed on another device. Reopen the editor.');
+  const value=fd.get('title');
+  if(!TD.editCompletionTitle(M.clone(board),id,value,snapshot.signature)){closeDialog(true);return;}
+  if(change(b=>TD.editCompletionTitle(b,id,value,snapshot.signature),{redraw:false})){closeDialog(true);render();notice('Completion name corrected.');}
+ },{saveLabel:'Save name'});
+}
+function editDataCompletionDatePerson(id){
  const win=(F().wins||[]).find(w=>w?.id===id),core=window.TidyDailyLogCore,TD=window.TidyTaskData;
  if(!win||!core?.completionDate||!TD?.editCompletion){notice('Completion editing is unavailable. No changes were saved.');return;}
  let effective;
@@ -959,9 +972,11 @@ function editDataCompletion(id){
  if(effective.conflict){notice('Resolve this completion date conflict in Daily Log before editing.');return;}
  const day=effective.date||TD.completionDay(win);
  if(!day){notice('This completion has no valid date to correct.');return;}
- const content=`<p class="small">This edits the historical record only. The Task, original time, points and timers stay unchanged.</p>`+(win._kind==='little-often'?button('Remove this completion','data-remove-quick-completion',win.id,'ghost',`aria-label="Remove completion: ${esc(win.title)}"`):'')+field('Completed task title','title',win.title||'','text','required maxlength="140"')+field('Completed by (display name)','person',win.person||'Unattributed','text','required maxlength="100"')+field('Completion date','date',day,'date','required');
- dialog('Edit completed task',content,fd=>{
-  const values={title:fd.get('title'),person:fd.get('person'),date:fd.get('date')};
+ const signature=TD.completionDateSelection(board,[id],core).signature;
+ const content=`<p><strong>${esc(win.title||'Completed task')}</strong></p><p class="small">This changes the credited person or completion date only. Original time, points and timers stay unchanged.</p>`+field('Completed by (display name)','person',win.person||'Unattributed','text','required maxlength="100"')+field('Completion date','date',day,'date','required');
+ dialog('Edit date or credited person',content,fd=>{
+  if(pendingExternal||TD.completionDateSelection(board,[id],core).signature!==signature)throw Error('This completion changed. Reopen the editor.');
+  const values={title:win.title,person:fd.get('person'),date:fd.get('date')};
   if(change(b=>TD.editCompletion(b,id,values,core))){
    closeDialog(true);
    if(route==='data'&&dataView==='day'&&dataDay!==String(values.date)){dataDay=String(values.date);render();}
@@ -2146,6 +2161,8 @@ const actions={
  'data-task-back':()=>{dataTaskId='';render();requestAnimationFrame(()=>window.scrollTo(0,dataReturnScroll));},
  'data-bulk-date':()=>openBulkDateCorrection(),
  'data-edit-completion':el=>editDataCompletion(el.dataset.id),
+ 'data-rename-completion':el=>renameDataCompletion(el.dataset.id),
+ 'data-date-person-completion':el=>editDataCompletionDatePerson(el.dataset.id),
  'data-undo-completion':el=>{const id=el.dataset.id,win=F().wins.find(row=>row.id===id);if(!win)return;confirmDialog('Undo this completion?',`Remove only “${win.title||'this completion'}” and its awarded points. Its saved time stays on its original date.`,()=>{if(!change(b=>M.undoCompletion(b,id,TIME.ownerOf(board))))return false;if(quickFeedback.get(win.taskId)?.winId===id)quickFeedback.delete(win.taskId);notice('One completion was undone. Other history and its saved time were kept.');return true;},'Undo completion')},
  'data-remove-quick-completion':el=>{const id=el.dataset.id,win=F().wins.find(w=>w.id===id&&w._kind==='little-often');if(!win)return;confirmDialog('Remove this Little & Often completion?','This removes only the selected historical completion and its points. The task and other completions are kept.',()=>{if(!change(b=>{if(!CARE.littleUndo(b,win.taskId,id))throw Error('That completion is no longer available.');},{redraw:false}))return false;if(quickFeedback.get(win.taskId)?.winId===id)quickFeedback.delete(win.taskId);render();return true;},'Remove completion');},
  'data-export-quest':el=>{const id=el.dataset.id,rootTask=task(id)||board.tasks.find(x=>x.children.some(c=>c.id===id)),found=rootTask?.id===id?rootTask:rootTask?.children.find(c=>c.id===id);if(!rootTask||!found)throw Error('Task no longer available. No export was created.');const rows=window.TidyTaskData?.perQuest(board,id,TIME.ownerOf(board));if(!rows)throw Error('Task Data is unavailable.');const safeTitle=String(found.title||'Task').replace(/[^a-z0-9_-]+/gi,'-').slice(0,48).replace(/^-+|-+$/g,'')||'Task';const backup={format:'tidyish-quest-history-v2',exportedAt:new Date().toISOString(),task:{id:found.id,room:rootTask.room,title:found.title},completed:rows.wins,attempts:rows.attempts,olderSummaries:rows.archives};download(`Tidyish-${safeTitle}-${M.date()}.json`,JSON.stringify(backup,null,2));},
