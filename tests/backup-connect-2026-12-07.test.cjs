@@ -16,12 +16,12 @@ function restoredBoard(){
  const empty=M.board(),restored=B.applyRestore(empty,B.prepareRestore(empty,JSON.stringify(original),M),M);
  return {original,restored};
 }
-function fixture(board,{failFirst=false}={}){
+function fixture(board,{failFirst=false,storageGuard=()=>{}}={}){
  let current=board,dialog=null,created=false,failed=false,notices=[],rpc=[],renders=0;
  const local=new Map(),storage=new Map(),timerCallbacks=new Map();let timerId=0;
  const store=m=>({getItem:k=>m.has(k)?m.get(k):null,setItem:(k,v)=>m.set(k,String(v)),removeItem:k=>m.delete(k)});
  const user={id:owner,email:'owner@example.invalid'};
- const ui={getBoard:()=>current,storageKey:'qa',onSyncStatus(){renders++;},notice:m=>notices.push(m),navigate(){},editing:()=>!!dialog,
+ const ui={getBoard:()=>current,assertReadableBoard:storageGuard,storageKey:'qa',onSyncStatus(){renders++;},notice:m=>notices.push(m),navigate(){},editing:()=>!!dialog,
   button:(label,action)=>'<button data-action="'+action+'">'+label+'</button>',
   field:(label,name,value='')=>'<label>'+label+'<input name="'+name+'" value="'+value+'"></label>',
   card:x=>x,detail:(title,body,open)=>'<details'+(open?' open':'')+'>'+title+body+'</details>',select:()=>'<select></select>',esc:x=>String(x??'').replace(/&/g,'&amp;').replace(/"/g,'&quot;'),
@@ -110,4 +110,15 @@ test('local restore clears sharing state and routes to the household connection 
  assert.equal(f.rpc.length,0);
  assert.match(f.api.panel(),/Backup saved locally/);
  assert.match(app,/board=next;route='settings';settingsTab='household';[^\n]+localBoardRestored/);
+});
+
+test('invalid storage blocks household transfer before preview or remote write, and after review',async()=>{
+ const {restored}=restoredBoard();let invalid=true;
+ const f=fixture(restored,{storageGuard(){if(invalid)throw Error('Saved data could not be opened. No transfer.');}});
+ assert.match(f.api.panel(),/Household connection paused/);
+ assert.doesNotMatch(f.api.panel(),/data-action="house-connect-local"/);
+ await assert.rejects(f.api.actions['house-connect-local'](),/No transfer/);
+ assert.equal(f.rpc.length,0);assert.equal(f.local.size,0);
+ invalid=false;await f.api.actions['house-connect-local']();const review=f.dialog();invalid=true;
+ await assert.rejects(review.save(),/No transfer/);assert.equal(f.rpc.length,0);assert.equal(f.local.size,0);
 });
