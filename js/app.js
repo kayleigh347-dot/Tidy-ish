@@ -374,8 +374,36 @@ function taskToolbar(){return `<div class="toolbar">${button(detailed?'Detailed 
 let uiSearch=false;
 function visibleTasks(forRoute=route,forRoom=typeof roomId==='undefined'?'':roomId,forTab=typeof tab==='undefined'?'tasks':tab){const today=M.date(),upcomingOccasional=t=>t.occasionKind==='occasional'&&!!t.nextDue&&t.nextDue>today;let list=forRoute==='doing'?(doingTab==='attention'?board.tasks.filter(t=>t.attention&&!M.paused(t)):M.doing(board)):forRoute==='room'?board.tasks.filter(t=>t.room===forRoom&&!M.paused(t)&&(forTab==='side'?t.side:forTab==='homeless'?false:!t.side)):board.tasks.filter(t=>t.side&&!M.paused(t)&&(sideTab==='all'||t.sideKind===sideTab));
 if(forRoute==='room'&&forTab==='tasks')list=list.filter(t=>!upcomingOccasional(t)&&(!V?.isManaged(t)||t.scheduleActive));if(forRoute==='doing'){const seasonal=new Set((SW?.activeGroups(board,today)||[]).flatMap(g=>g.tasks.map(t=>t.id)));list=list.filter(t=>!upcomingOccasional(t)||seasonal.has(t.id));}if(forRoute==='room'&&forTab==='side'&&sideTab!=='all')list=list.filter(t=>t.sideKind===sideTab);if(search)list=list.filter(t=>(t.title+' '+t.notes+' '+t.children.map(c=>c.title).join(' ')).toLowerCase().includes(search.toLowerCase()));return M.orderTaskList(board,list,Date.now());}
+// Presentation only: show dated work, including upcoming/inactive occurrences,
+// without reopening a completed occurrence or creating new scheduling records.
+function roomScheduledDate(t){
+ const valid=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v+'T12:00:00Z'))&&new Date(v+'T12:00:00Z').toISOString().slice(0,10)===v;
+ return [t.nextDue,t.dueDate,t.calendarEnabled===true?t.calendarSchedule?.firstDue:''].find(valid)||'';
+}
+function isRoomScheduled(t){
+ return !t.side&&!t.archived&&t.taskType!=='laundry'&&!t.littleOften&&(!!roomScheduledDate(t)||t.calendarEnabled===true||t.scheduleMakerManaged===true||M.repeat(t));
+}
+function roomScheduledGroups(b,roomKey,visible,query='',today=M.date(),now=Date.now()){
+ const ordinary=visible.filter(t=>!isRoomScheduled(t)),visibleIds=new Set(visible.map(t=>t.id));
+ const rows=b.tasks.filter(t=>t.room===roomKey&&isRoomScheduled(t)&&!M.paused(t)&&(!query||(t.title+' '+t.notes+' '+t.children.map(c=>c.title).join(' ')).toLowerCase().includes(query.toLowerCase()))).map(t=>{
+  const date=roomScheduledDate(t),retained=t.done&&M.isTaskCompletionVisible(b,t,now);
+  if(t.done&&!retained&&!(M.repeat(t)&&date))return null;
+  const state=retained?'Completed':!date?'Date not set':date<today?'Overdue':date===today?'Due today':'Upcoming';
+  return {task:t,date,state,actionable:retained||visibleIds.has(t.id)};
+ }).filter(Boolean);
+ rows.sort((a,z)=>Number(a.state==='Completed')-Number(z.state==='Completed')||(a.state==='Completed'?M.taskCompletionTime(b,z.task)-M.taskCompletionTime(b,a.task):(a.date||'9999-12-31').localeCompare(z.date||'9999-12-31'))||a.task.title.localeCompare(z.task.title)||a.task.id.localeCompare(z.task.id));
+ return {ordinary,rows};
+}
+function roomScheduledTasks(r){
+ const {ordinary,rows}=roomScheduledGroups(board,r.id,visibleTasks('room',r.id,'tasks'),search);
+ const body=rows.map(({task:t,date,state,actionable},i)=>{
+  const label=esc(state)+(date&&state!=='Completed'?' · '+esc(date.split('-').reverse().join('/')):date&&M.repeat(t)?' · Next due '+esc(date.split('-').reverse().join('/')):'');
+  return '<div class="room-scheduled-entry"><div class="small room-scheduled-date">'+label+'</div>'+(actionable?taskCard(t,ordinary.length+i,true):'<article class="task room-scheduled-summary position-colour-'+D.palette(ordinary.length+i)+'"><strong>'+esc(t.title)+'</strong><p class="small">'+(t.done?'Next occurrence · previous completion retained in history':'Scheduled occurrence')+'</p></article>')+'</div>';
+ }).join('');
+ return (ordinary.length?taskList(ordinary):rows.length?'<p class="empty">No unscheduled tasks</p>':taskList(ordinary))+pausedTaskSection('room',r.id,'tasks')+(rows.length?'<section class="room-scheduled-section"><h2>Scheduled tasks ('+rows.length+')</h2>'+body+'</section>':'');
+}
 function taskList(list,offset=0){if(!list.length)return '<p class="empty">No tasks to show</p>';return list.map((t,i)=>taskCard(t,offset+i)).join('');}
-function taskCard(t,pos=0){if(route==='doing')return doingTaskCard(t,pos);const expanded=openTasks.has(t.id);return `<article class="task compact-task-card position-colour-${D.palette(pos)} ${t.children.length?'has-subtasks':''} ${t.done?'done':''}" data-task-id="${esc(t.id)}"><div class="row room-task-main">${button(t.doing?'Not on it':"I’m on it!",'select-task',t.id,'select-task',`aria-pressed="${t.doing}" aria-label="${t.doing?'Remove from':'Add to'} Doing Now: ${esc(t.title)}"`)}<div class="compact-task-center">${button(`${esc(t.title)}${t.children.length?` <span class="small room-subtask-count">${t.children.filter(c=>c.done).length}/${t.children.length}</span> <span class="room-expand-indicator" aria-hidden="true">${expanded?'▾':'▸'}</span>`:''}`,'expand',t.id,'ghost grow task-title',`aria-expanded="${expanded}"`)}<div class="actions compact-task-actions ${t.done?'compact-three-actions':''}">${button(addSubtaskArtwork,'add-child',t.id,'ghost add-subtask','aria-label="Add subtask to '+esc(t.title)+'"')}${!t.done?button('First','first',t.id,'first')+button('Last','last',t.id,'last'):''}${seasonalGiftButton(t,'icon-button')||button(stopwatch,'timer',t.id,'icon-button',`aria-label="Stopwatch for ${esc(t.title)}"`)}${button('🔧','task-menu',t.id,'room-task-menu',`aria-label="Edit and actions for ${esc(t.title)}"`)}</div></div>${button(t.done?'Undo':t.children.length?'Done em all':'✓ I did a thing!','complete',t.id,'complete room-complete')}</div>${detailed?`<div class="task-meta">${esc(room(t.room)?.name||'Homeless')} · Priority ${t.priority}${t.estimate?' · '+t.estimate+' min':''}${t.assigned?' · '+esc(t.assigned):''}${t.dueDate?' · '+esc(t.dueDate):''}</div>`:''}${expanded?childrenHtml(t):''}</article>`;}
+function taskCard(t,pos=0,scheduled=false){if(route==='doing')return doingTaskCard(t,pos);const expanded=openTasks.has(t.id);return `<article class="task compact-task-card position-colour-${D.palette(pos)} ${t.children.length?'has-subtasks':''} ${t.done?'done':''}" data-task-id="${esc(t.id)}"><div class="row room-task-main">${button(t.doing?'Not on it':"I’m on it!",'select-task',t.id,'select-task',`aria-pressed="${t.doing}" aria-label="${t.doing?'Remove from':'Add to'} Doing Now: ${esc(t.title)}"`)}<div class="compact-task-center">${button(`${esc(t.title)}${t.children.length?` <span class="small room-subtask-count">${t.children.filter(c=>c.done).length}/${t.children.length}</span> <span class="room-expand-indicator" aria-hidden="true">${expanded?'▾':'▸'}</span>`:''}`,'expand',t.id,'ghost grow task-title',`aria-expanded="${expanded}"`)}<div class="actions compact-task-actions ${t.done?'compact-three-actions':''}">${button(addSubtaskArtwork,'add-child',t.id,'ghost add-subtask','aria-label="Add subtask to '+esc(t.title)+'"')}${!t.done&&!scheduled?button('First','first',t.id,'first')+button('Last','last',t.id,'last'):''}${seasonalGiftButton(t,'icon-button')||button(stopwatch,'timer',t.id,'icon-button',`aria-label="Stopwatch for ${esc(t.title)}"`)}${button('🔧','task-menu',t.id,'room-task-menu',`aria-label="Edit and actions for ${esc(t.title)}"`)}</div></div>${button(t.done?'Undo':t.children.length?'Done em all':'✓ I did a thing!','complete',t.id,'complete room-complete')}</div>${detailed?`<div class="task-meta">${esc(room(t.room)?.name||'Homeless')} · Priority ${t.priority}${t.estimate?' · '+t.estimate+' min':''}${t.assigned?' · '+esc(t.assigned):''}${t.dueDate?' · '+esc(t.dueDate):''}</div>`:''}${expanded?childrenHtml(t):''}</article>`;}
 function focusTaskCard(t,pos=0){const expanded=openTasks.has(t.id),count=t.children.filter(c=>c.done).length;return `<article class="task focus-active-card compact-task-card position-colour-${D.palette(pos)} ${t.children.length?'has-subtasks':''} ${t.done?'done':''}" data-focus-task-id="${esc(t.id)}"><div class="row room-task-main ${t.done?'compact-focus-done':''}">${t.done?'':`<button type="button" class="quest-focus-grip" data-focus-reorder="${esc(t.id)}" aria-label="Drag to reorder ${esc(t.title)}; hold and use Alt plus arrow keys">⠿</button>`}<div class="compact-task-center">${button(`${esc(t.title)}${t.children.length?` <span class="small room-subtask-count">${count}/${t.children.length}</span> <span class="room-expand-indicator" aria-hidden="true">${expanded?'▾':'▸'}</span>`:''}`,'expand',t.id,'ghost grow task-title',`aria-expanded="${expanded}"`)}<div class="actions compact-task-actions">${button(addSubtaskArtwork,'add-child',t.id,'ghost add-subtask','aria-label="Add subtask to '+esc(t.title)+'"')}${seasonalGiftButton(t,'icon-button')||button(stopwatch,'timer',t.id,'icon-button',`aria-label="Stopwatch for ${esc(t.title)}"`)}${button('🔧','task-menu',t.id,'room-task-menu',`aria-label="Edit and actions for ${esc(t.title)}"`)}${button('Remove','quest-remove-focus',t.id,'ghost focus-remove',`aria-label="Remove ${esc(t.title)} from Focus"`)}</div></div>${button(t.done?'Undo':t.children.length?'Done em all':'✓ I did a thing!','complete',t.id,'complete room-complete')}</div>${detailed?`<div class="task-meta">${esc(room(t.room)?.name||'Homeless')} · Priority ${t.priority}${t.estimate?' · '+t.estimate+' min':''}${t.assigned?' · '+esc(t.assigned):''}${t.dueDate?' · '+esc(t.dueDate):''}</div>`:''}${expanded?childrenHtml(t,'',0,true):''}</article>`;}
 function safeImage(src){return /^(data:image\/(png|jpeg|webp|gif);base64,|blob:)/.test(src)?esc(src):'';}
 function childrenHtml(t,parent='',depth=0,compactFocus=false){
@@ -554,7 +582,7 @@ function roomProgressMeter(r){
  return `<section class="room-elapsed-meter" aria-label="Time since last cleaning task" ${info?.at!=null?`data-room-elapsed-at="${info.at}"`:emptyRoomElapsedDay(info)}><span class="small">Since last cleaning task</span><strong data-room-elapsed-value>${esc(value)}</strong>${info?`<span class="room-meter-last">Last: ${esc(info.title)}</span><div class="room-elapsed-track" role="meter" aria-label="Elapsed time, seven-day scale" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(info.progress)}" aria-valuetext="${esc(value)}"><span style="width:${info.progress}%"></span></div><span class="small">7-day scale · not a cleanliness score</span>`:''}${switcher}</section>`;
 }
 
-function roomPage(){const r=room(roomId);if(!r)return '<p class="empty">Choose a room from House.</p>';return `${r.id==='bathroom'?'<section class="room-preview-bathroom">':''}<div class="row spread"><h1>${esc(r.name)}</h1>${button('◎ Focus!','focus',r.id)}</div>${roomScene(r,true)}${whatDoIReadOnly(r.id)}${button('Clear the Way','clearway',r.id,'ghost clear-way-entry')}${tabs([['tasks','Tasks'],['side','Side tasks'],['homeless','Homeless'],['saved','Saved tasks']],tab,'room-tab','nested room-saved-tabs')}${tab==='side'?tabs(sideChoices(),sideTab,'side-tab','nested'):''}${tab==='homeless'?homelessPage(r):tab==='saved'?roomSavedTasks(r):`${taskToolbar()}${taskList(visibleTasks())}${pausedTaskSection('room',r.id,tab)}`}${detail('Room options',button('Adjust mess level','calibrate',r.id)+button(roomMeterPreference(r)==='off'?'Enable elapsed meter':'Disable elapsed meter','room-meter-enable',r.id,'ghost')+button('Occasional jobs','navigate','schedule','ghost'))}${r.id==='bathroom'?'</section>':''}`;}
+function roomPage(){const r=room(roomId);if(!r)return '<p class="empty">Choose a room from House.</p>';return `${r.id==='bathroom'?'<section class="room-preview-bathroom">':''}<div class="row spread"><h1>${esc(r.name)}</h1>${button('◎ Focus!','focus',r.id)}</div>${roomScene(r,true)}${whatDoIReadOnly(r.id)}${button('Clear the Way','clearway',r.id,'ghost clear-way-entry')}${tabs([['tasks','Tasks'],['side','Side tasks'],['homeless','Homeless'],['saved','Saved tasks']],tab,'room-tab','nested room-saved-tabs')}${tab==='side'?tabs(sideChoices(),sideTab,'side-tab','nested'):''}${tab==='homeless'?homelessPage(r):tab==='saved'?roomSavedTasks(r):`${taskToolbar()}${tab==='tasks'?roomScheduledTasks(r):taskList(visibleTasks())+pausedTaskSection('room',r.id,tab)}`}${detail('Room options',button('Adjust mess level','calibrate',r.id)+button(roomMeterPreference(r)==='off'?'Enable elapsed meter':'Disable elapsed meter','room-meter-enable',r.id,'ghost')+button('Occasional jobs','navigate','schedule','ghost'))}${r.id==='bathroom'?'</section>':''}`;}
 function focusRoomOverview(id,scope='room'){
  if(scope==='doing'){
   const list=CQ?.doingEligible(board,M.date())||M.doing(board),groups=[...new Set(list.map(t=>t.room||''))];
@@ -2237,6 +2265,7 @@ function resetChildGesture(){
 }
 function childTargetAt(g,x,y){
  const underneath=document.elementFromPoint(x,y);
+ if(underneath?.closest?.('.room-scheduled-section'))return null;
  const row=underneath?.closest?.('[data-child-id]');
  if(row&&row.dataset.rootId===g.root&&row.dataset.parentId===g.parent&&row.dataset.childId!==g.child){
   const rect=row.getBoundingClientRect();
@@ -2245,6 +2274,7 @@ function childTargetAt(g,x,y){
  // Only the edge of a card or the actual gap can lift a subtask to top-level.
  // Do not accidentally promote when dragging across sibling rows or task buttons.
  const cards=[...document.querySelectorAll('.task[data-task-id]')].filter(card=>{
+  if(card.closest?.('.room-scheduled-section'))return false;
   const id=card.dataset.taskId,rect=card.getBoundingClientRect();
   if(rect.width<=0||rect.height<=0)return false;
   return (id===g.root||D.canMove(board,g.root,id,g.view))&&board.tasks.some(t=>t.id===id&&!t.done&&!t.paused&&!M.repeat(t));
@@ -2296,7 +2326,7 @@ function armChildDrag(g){
 document.addEventListener('dragstart',e=>{if(e.target.closest('.child,.child-grip,.task'))e.preventDefault();});
 document.addEventListener('pointerdown',e=>{
  if(!rootDragPage()||editor.open||childGesture||e.button>0)return;
- const row=e.target.closest('[data-child-id]');if(!row)return;
+ const row=e.target.closest('[data-child-id]');if(!row||row.closest('.room-scheduled-section'))return;
  const grip=Boolean(e.target.closest('.child-grip'));
  if(!grip&&e.target.closest('button,a,input,textarea,select,details,summary,[contenteditable]'))return;
  const root=task(row.dataset.rootId),child=root?.children.find(c=>c.id===row.dataset.childId);
@@ -2363,10 +2393,13 @@ function offerRootNesting(from,to,view){
 }
 function indicateRootDrop(x,y){
  const g=rootGesture;if(!g?.armed)return;
- const under=document.elementFromPoint(x,y)?.closest?.('.task[data-task-id]');
+ const element=document.elementFromPoint(x,y);
+ if(element?.closest?.('.room-scheduled-section')){clearRootDrop();return;}
+ const under=element?.closest?.('.task[data-task-id]');
  // Moving within the dragged card itself is not a drop target.
  if(under?.dataset.taskId===g.id){clearRootDrop();return;}
  const cards=[...document.querySelectorAll('.task[data-task-id]')].filter(card=>{
+  if(card.closest?.('.room-scheduled-section'))return false;
   const id=card.dataset.taskId,rect=card.getBoundingClientRect();
   return id!==g.id&&rect.width>0&&rect.height>0&&D.canMove(board,g.id,id,g.view);
  });
@@ -2413,7 +2446,7 @@ function rootAutoscroll(){
 }
 document.addEventListener('pointerdown',e=>{
  if(!rootDragPage()||editor.open||rootGesture||e.button>0||e.target.closest('.child,.child-grip,input,textarea,select,a,[contenteditable],details'))return;
- const card=e.target.closest('.task[data-task-id]');if(!card)return;
+ const card=e.target.closest('.task[data-task-id]');if(!card||card.closest('.room-scheduled-section'))return;
  const el=e.target.closest('button');if(el&&el.dataset.action!=='expand')return;
  const id=card.dataset.taskId,t=task(id);if(!t||t.done||M.repeat(t)||t.paused)return;
  const g={pointer:e.pointerId,id,view:rootDragView(),card,x:e.clientX,y:e.clientY,startX:e.clientX,startY:e.clientY,armed:false,holdTimer:null};

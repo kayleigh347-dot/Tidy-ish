@@ -709,3 +709,10 @@ body.kayleigh-writing-active .tac h3 {
 .paused-task-info{display:grid;gap:3px;min-width:0;overflow-wrap:anywhere}
 .paused-task-info .small{color:#eee5f6}
 .paused-task-row button{min-height:44px;white-space:normal}
+
+/* Room scheduled occurrences: chronological display, no changes to scheduling. */
+.room-scheduled-section{margin-top:14px;padding-top:8px;border-top:1px solid #655079;min-width:0}
+.room-scheduled-entry{margin:8px 0;min-width:0}
+.room-scheduled-date{padding:2px 6px;color:#e3d4f3;overflow-wrap:anywhere}
+.room-scheduled-summary{padding:8px 12px;min-width:0;overflow-wrap:anywhere}
+.room-scheduled-summary p{margin:3px 0 0}
