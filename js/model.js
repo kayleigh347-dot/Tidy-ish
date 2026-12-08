@@ -619,10 +619,26 @@
     return deadlines.length?Math.min(...deadlines):0;
   }
   const leaf=t=>t.children.filter(c=>!t.children.some(other=>other.parentId===c.id));
-  function followup(b,parent,source){
-    // Only an explicitly selected Clear the Way pickup step may generate a sorting task.
-    if(!source.clearTheWayPickup||!source.followupTitle||b.tasks.some(t=>t.generatedFrom===source.id))return;
-    add(b,task({room:parent.room,title:source.followupTitle,generatedFrom:source.id,priority:source.importantPickup?1:4,doing:false}));
+  function followup(b,parent,source,winId=''){
+    const title=String(source.followupTitle||'').trim();
+    // Ordinary leaf subtasks are opt-in. Preserve the existing legacy pickup
+    // entry point; never guess the event of a pre-existing sorting task.
+    if(!title||source===parent&&!source.clearTheWayPickup)return;
+    const stableSource=source._sharedId||source.id;
+    if(b.tasks.some(t=>t.generatedFromWinId===winId&&winId||(!t.done&&(t.generatedFrom===stableSource||t.generatedFrom===source.id))))return;
+    const id=winId?'sorting-followup:'+winId:uid();
+    if(b.tasks.some(t=>t.id===id))return;
+    add(b,task({id,room:parent.room,title,generatedFrom:stableSource,...(winId?{generatedFromWinId:winId}:{}),priority:source.importantPickup?1:4,doing:false}));
+  }
+  function removeUndoneFollowups(b,winIds){
+    if(!winIds.size)return;
+    const removed=new Set();
+    b.tasks=b.tasks.filter(t=>{
+      const drop=!!t.generatedFromWinId&&winIds.has(t.generatedFromWinId)&&!t.touched&&!t.done&&!t.doing&&!t.paused&&!t.startedAt&&!t.elapsed&&!t.children?.length&&!b.features.wins.some(w=>w.taskId===t.id||w.rootId===t.id)&&!b.features.questTimings.some(r=>r.taskId===t.id);
+      if(drop)removed.add(t.id);
+      return !drop;
+    });
+    if(removed.size)b.doingOrder=b.doingOrder.filter(id=>!removed.has(id));
   }
   function finish(b,id,done=true){
     const t=b.tasks.find(x=>x.id===id);if(!t||!!t.done===!!done)return;
@@ -632,7 +648,7 @@
         if(c.done)continue;
         const win=winner(b,c,t.id,t.room);added.push(win);
         if(c!==t)c._winId=win;
-        followup(b,t,c);
+        followup(b,t,c,win);
       }
       t.undoChildren=before.map(c=>c.done);t._finishState={before,added,nextDue:t.nextDue||'',scheduleActive:!!t.scheduleActive,warningNextDue:t.warningNextDue||'',warningLastCompletedAt:t.warningLastCompletedAt||''};
       t._canUndoFamily=true;t._completionIds=added;
@@ -641,7 +657,7 @@
       const completedDay=ukCompletionDay(t.completedAt);
       if(repeat(t))t.nextDue=next(t,completedDay);
       if(t.warningEnabled){t.warningUndo={warningNextDue:t.warningNextDue||'',warningLastCompletedAt:t.warningLastCompletedAt||''};t.warningLastCompletedAt=t.completedAt;t.warningNextDue=Number(t.warningRepeatDays)>0?plus(completedDay,Number(t.warningRepeatDays)):'';}
-      followup(b,t,t);
+      if(t.children.length)followup(b,t,t);
     }else{
       if(t._canUndoFamily===false)throw Error('This completion needs Undo from the original device. No saved records changed.');
       const state=t._finishState;
@@ -651,9 +667,7 @@
       b.features.questTimings=b.features.questTimings.filter(r=>!Array.isArray(r.completionWinIds)||!r.completionWinIds.some(id=>undoIds.has(id)));
       t.children.forEach((c,i)=>{const previous=state?.before.find(x=>x.id===c.id);c.done=previous?previous.done:!!t.undoChildren[i];if(previous){if(previous.winId)c._winId=previous.winId;else delete c._winId;}else if(undoIds.has(c._winId))delete c._winId;});
       t.done=false;t.completedAt='';if(state){t.nextDue=state.nextDue;if(t.scheduleMakerManaged)t.scheduleActive=!!state.scheduleActive;}const warningBefore=state||t.warningUndo;if(warningBefore){t.warningNextDue=warningBefore.warningNextDue||'';t.warningLastCompletedAt=warningBefore.warningLastCompletedAt||'';}delete t.warningUndo;delete t._finishState;delete t._completionIds;
-      const touched=new Set([t.id,...t.children.map(c=>c.id)]);
-      b.tasks=b.tasks.filter(x=>!touched.has(x.generatedFrom)||x.touched||x.done||x.startedAt||x.elapsed);
-      b.doingOrder=b.doingOrder.filter(x=>b.tasks.some(t=>t.id===x));
+      removeUndoneFollowups(b,undoIds);
     }
   }
   // Restart a repeatable / as-needed Task without pretending the previous win never happened.
@@ -681,10 +695,10 @@
     for(const kid of t.children){
       if(!family.has(kid.id))continue;
       if(done&&!kid.done&&!t.children.some(x=>x.parentId===kid.id)){
-        kid._winId=winner(b,kid,t.id,t.room);changedWinIds.push(kid._winId);followup(b,t,kid);
+        kid._winId=winner(b,kid,t.id,t.room);changedWinIds.push(kid._winId);followup(b,t,kid,kid._winId);
       }
       if(!done&&kid._winId){const winId=kid._winId;removedWinIds.add(winId);b.features.wins=b.features.wins.filter(w=>w.id!==winId);delete kid._winId;
-        b.tasks=b.tasks.filter(x=>x.generatedFrom!==kid.id||x.touched||x.done||x.startedAt||x.elapsed);
+        removeUndoneFollowups(b,new Set([winId]));
       }
       kid.done=!!done;kid.elapsed=time(kid);kid.startedAt=0;
     }
@@ -704,12 +718,12 @@
     b.features.questTimings=b.features.questTimings.map(row=>Array.isArray(row.completionWinIds)&&row.completionWinIds.includes(winId)&&isMine(row)?{...row,completionWinIds:row.completionWinIds.filter(id=>id!==winId)}:row);
     if(isCurrent&&root&&!child&&root._completionIds.length===1){finish(b,root.id,false);for(const row of foreignLinked)if(!b.features.questTimings.some(current=>current.id===row.id))b.features.questTimings.push(row);return {removed:true,taskUpdated:true};}
     b.features.wins=b.features.wins.filter(row=>row.id!==winId);
+    removeUndoneFollowups(b,new Set([winId]));
     if(!isCurrent||!root)return {removed:true,taskUpdated:false};
     const state=root._finishState;
     if(child){
       const before=state?.before?.find(row=>row.id===child.id);child.done=!!before?.done;
       if(before?.winId)child._winId=before.winId;else delete child._winId;
-      b.tasks=b.tasks.filter(row=>row.generatedFrom!==child.id||row.touched||row.done||row.startedAt||row.elapsed);
       for(let i=0;i<root.children.length;i++)for(const parent of root.children){const descendants=root.children.filter(row=>row.parentId===parent.id);if(descendants.length)parent.done=descendants.every(row=>row.done);}
     }
     root.done=false;root.completedAt='';root._completionIds=(root._completionIds||[]).filter(id=>id!==winId);
@@ -808,7 +822,7 @@
   function undoLaundry(b,slot){const l=b.features.laundry.find(x=>x.slot===slot);if(!l?._undo)return;const u=l._undo;b.features.wins=b.features.wins.filter(w=>w.id!==u.win);Object.keys(l).forEach(k=>delete l[k]);Object.assign(l,clone(u.load));}
   function uniform(b){const f=b.features;if(f.uniformIndex<0||f.uniformPaused)return;const snapshot={index:f.uniformIndex,steps:clone(f.uniformSteps),startedAt:f.uniformStartedAt||0};const win=winner(b,{id:`uniform-${uid()}`,title:f.uniformSteps[f.uniformIndex],room:'laundry'},'','laundry');f._uniformUndo={...snapshot,win};f.uniformStartedAt=/^Wash/.test(f.uniformSteps[f.uniformIndex])?Date.now():0;f.uniformIndex++;if(f.uniformIndex>=f.uniformSteps.length-1){const slot=Math.max(0,...f.laundry.map(l=>l.slot))+1;f.laundry.push({slot,step:2,route:'rail',selected:true,uniformWeek:f.uniformWeek,revision:0});f._uniformUndo.handoff=slot;f.uniformIndex=-1;}}
   function undoUniform(b){const f=b.features,u=f._uniformUndo;if(!u)return;if(u.handoff&&f.laundry.find(x=>x.slot===u.handoff)?.revision>0)throw Error('The laundry load has progressed. Undo was not applied.');f.laundry=f.laundry.filter(x=>x.slot!==u.handoff);f.uniformIndex=u.index;f.uniformSteps=u.steps;f.uniformStartedAt=u.startedAt;f.wins=f.wins.filter(w=>w.id!==u.win);delete f._uniformUndo;}
-  function templateCopy(source,room,doing=false){const t=clone(source),ids=new Map(t.children.map(c=>[c.id,uid()]));return task({...t,id:uid(),room,templateId:source.id,done:false,doing:!!doing,elapsed:0,startedAt:0,nextDue:'',generatedFrom:'',mergedSavedDefinitions:undefined,mergedSavedSourceIds:undefined,savedMergeUndo:undefined,savedSubsection:undefined,completedAt:'',_completionIds:[],_finishState:undefined,children:t.children.map(c=>child({...c,id:ids.get(c.id),parentId:ids.get(c.parentId)||'',done:false,elapsed:0,startedAt:0,_winId:undefined}))});}
+  function templateCopy(source,room,doing=false){const t=clone(source),ids=new Map(t.children.map(c=>[c.id,uid()]));return task({...t,id:uid(),room,templateId:source.id,done:false,doing:!!doing,elapsed:0,startedAt:0,nextDue:'',generatedFrom:'',generatedFromWinId:undefined,mergedSavedDefinitions:undefined,mergedSavedSourceIds:undefined,savedMergeUndo:undefined,savedSubsection:undefined,completedAt:'',_completionIds:[],_finishState:undefined,children:t.children.map(c=>child({...c,id:ids.get(c.id),parentId:ids.get(c.parentId)||'',done:false,elapsed:0,startedAt:0,_winId:undefined}))});}
   function merge(b,incoming,options={}){const n=normalize(incoming),result=normalize(b);const roomIds=new Set(result.rooms.map(r=>r.id)),taskIds=new Set(result.tasks.map(t=>t.id));for(const r of n.rooms)if(!roomIds.has(r.id)){result.rooms.push(r);roomIds.add(r.id);}for(const t of n.tasks)if(!taskIds.has(t.id)){result.tasks.push(t);taskIds.add(t.id);}for(const id of n.doingOrder)if(taskIds.has(id)&&!result.doingOrder.includes(id))result.doingOrder.push(id);for(const key of ['items','wins','completionSummaries','templates','routines','customLaundryCycles','customLaundryLoads','careDefinitions','locationTabs','locationAreas','locationEntries','locationMoves','locationTrash','questTimings','taskDataArchives','dailyLogRecords','dailyLogRewashes']){const have=new Set(result.features[key].map(x=>x.id));for(const item of n.features[key])if(!have.has(item.id)){result.features[key].push(item);have.add(item.id);}}if(options.backupGifts===true)mergeBackupGifts(result.features,n.features);mergeOccasions(result,n,options.backupGifts===true);return result;}
   function focus(b,roomId,routine,steps,selected){
     // Called ONLY after explicit user confirmation in the Focus dialog.
