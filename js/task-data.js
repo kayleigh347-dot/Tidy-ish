@@ -65,6 +65,29 @@
       return (!fromDay||day>=fromDay)&&(!toDayExclusive||day<toDayExclusive);
     }).slice().sort((a,b)=>completionDay(b).localeCompare(completionDay(a))||(Date.parse(b.at||'')||0)-(Date.parse(a.at||'')||0));
   }
+  // Monthly archives carry counts, not individual dates. Include only complete
+  // months in a filtered total; never assign aggregate points to a guessed day.
+  function completionArchiveView(board,{fromDay='',toDayExclusive='',roomId='all',memberId='all',taskId='all'}={}){
+    if(fromDay&&!validDay(fromDay)||toDayExclusive&&!validDay(toDayExclusive)||fromDay&&toDayExclusive&&fromDay>=toDayExclusive)throw Error('Choose a valid Task Data date range.');
+    const family=taskFamily(board,taskId),included=[],partial=[],undated=[],seen=new Set();
+    for(const row of board?.features?.taskDataArchives||[]){
+      if(row?.kind!=='completion'||!row.id||seen.has(row.id))continue;seen.add(row.id);
+      if(roomId!=='all'&&(row.room||'general')!==roomId)continue;
+      if(memberId!=='all'&&creditedPerson(row)!==memberId)continue;
+      if(family&&!family.has(row.taskId)&&!family.has(row.rootId))continue;
+      const first=String(row.period||'')+'-01';
+      if(!validDay(first)){undated.push(row);continue;}
+      const end=plusMonths(first,1);
+      if((fromDay&&end<=fromDay)||(toDayExclusive&&first>=toDayExclusive))continue;
+      if((fromDay&&first<fromDay)||(toDayExclusive&&end>toDayExclusive))partial.push(row);else included.push(row);
+    }
+    const sum=rows=>({count:rows.reduce((n,r)=>n+(Number(r.count)||0),0),points:rows.reduce((n,r)=>n+(Number(r.points)||0),0)});
+    const groups=new Map();
+    for(const r of included){const g=groups.get(r.period)||{period:r.period,count:0,points:0,rows:[]};g.count+=Number(r.count)||0;g.points+=Number(r.points)||0;g.rows.push(r);groups.set(r.period,g);}
+    // Legacy totals without a month cannot be assigned to a period or a member.
+    const legacy=roomId==='all'&&memberId==='all'&&taskId==='all'?(board?.features?.completionSummaries||[]).reduce((n,r)=>n+(Number(r.count)||0),0):null;
+    return {included,partial,undated,totals:sum(included),partialTotals:sum(partial),undatedTotals:sum(undated),legacy,months:[...groups.values()].sort((a,b)=>b.period.localeCompare(a.period))};
+  }
   function ownerAccount(owner){const key=String(owner||''),split=key.indexOf('|member:');return split<0?key:key.slice(0,split);}
   function sameOwner(recordOwner,owner){
     if(!recordOwner||!owner)return false;
@@ -526,5 +549,5 @@
     return {...latest,days,elapsedMs,progress:Math.min(100,Math.max(0,(elapsedMs===null?days:elapsedMs/86400000)*100/7))};
   }
 
-  return Object.freeze({roomLastCleaning,dailyTime,dailySessionView,editDailyTime,summarize,summarizeDay,validDay,completionDay,eventDay,todayDay,plusDay,plusMonths,selectCompletionRows,selectTimeCredits,creditedPerson,ownerAccount,sameOwner,taskDataCategory,sortTaskDataEntries,editCompletion,completionUndoPlan,applyCompletionUndo,completionTitleSnapshot,editCompletionTitle,completionDateSelection,bulkCompletionDate,perQuest,attemptTitle,planArchive,applyArchive});
+  return Object.freeze({roomLastCleaning,dailyTime,dailySessionView,editDailyTime,summarize,summarizeDay,validDay,completionDay,eventDay,todayDay,plusDay,plusMonths,selectCompletionRows,completionArchiveView,selectTimeCredits,creditedPerson,ownerAccount,sameOwner,taskDataCategory,sortTaskDataEntries,editCompletion,completionUndoPlan,applyCompletionUndo,completionTitleSnapshot,editCompletionTitle,completionDateSelection,bulkCompletionDate,perQuest,attemptTitle,planArchive,applyArchive});
 });
