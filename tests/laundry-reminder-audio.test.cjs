@@ -131,5 +131,5 @@ test('Owner quiet hours silence all automatic alarms, preserve warnings and resu
  await new Promise(resolve=>setImmediate(resolve));
  assert.equal(race.spoken.length,0);assert.equal(race.jobs.size,0);assert.equal(race.alarm.queued(),0);assert.equal(race.played.length,1);
  race.alarm.stop();
- assert.match(fs.readFileSync(require('node:path').join(__dirname,'..','index.html'),'utf8'),/js\/app\.js\?v=[^"]+-alarmquiet1"/);
+ assert.match(fs.readFileSync(require('node:path').join(__dirname,'..','index.html'),'utf8'),/js\/app\.js\?v=[^"]+-alarmquiet1-completionsounds1"/);
 });

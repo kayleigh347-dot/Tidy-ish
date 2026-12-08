@@ -47,16 +47,16 @@ test('Christmas jingle plays locally only during Christmas with sound enabled, w
  assert.ok(source.includes('function playChristmasJingle('),'Christmas jingle helper should be defined');
  const start=source.indexOf('function isChristmasActive()'),end=source.indexOf('\nfunction dailyLogState()',start),code=source.slice(start,end);
  assert.ok(start>=0&&end>start,'Christmas audio helpers and change() should be defined together');
- assert.match(source,/CHRISTMAS_JINGLE_CACHE_VERSION='20261127-sleigh-bells1'/);
+ assert.match(source,/CHRISTMAS_JINGLE_CACHE_VERSION='20261208-completion-sounds1'/);
  FakeAudio.played=[];
  const board=christmasBoard(),linkedId=board.features.occasionOccurrences[0].taskLinks[0].taskId;board.features.sound=true;
- const bodyClasses=new Set(),ctx={board,SW,M:{clone:M.clone,date:()=> '2026-11-27'},F:()=>ctx.board.features,Audio:FakeAudio,CHRISTMAS_JINGLE_CACHE_VERSION:'20261127-sleigh-bells1',christmasJingle:null,christmasJinglePending:false,seasonalDisplay:{decorations:true,animation:true},window:{TidySharing:{transition(){},queue(){}}},document:{hidden:false,body:{classList:{add:x=>bodyClasses.add(x),remove:x=>bodyClasses.delete(x)},get offsetWidth(){return 1;}}},asset:p=>'sounds/'+p.replace(/^audio\//,''),soundVolume:.12,setTimeout(){},stampTaskEdits(){},persist(next){ctx.board=next;},render(){},showDialogSaveError(){},notice(){},storageError:'',route:'room',TIME:Time,Q:{get:()=>null},focusBreakTimer:{cancelIfTaskUndone(){},start(){}}};
+ const bodyClasses=new Set(),ctx={board,SW,M:{clone:M.clone,date:()=> '2026-11-27'},F:()=>ctx.board.features,Audio:FakeAudio,CHRISTMAS_JINGLE_CACHE_VERSION:'20261208-completion-sounds1',christmasJingle:null,christmasJinglePending:false,seasonalDisplay:{decorations:true,animation:true},window:{TidySharing:{transition(){},queue(){}}},document:{hidden:false,body:{classList:{add:x=>bodyClasses.add(x),remove:x=>bodyClasses.delete(x)},get offsetWidth(){return 1;}}},asset:p=>'sounds/'+p.replace(/^audio\//,''),soundVolume:.12,setTimeout(){},stampTaskEdits(){},persist(next){ctx.board=next;},render(){},showDialogSaveError(){},notice(){},storageError:'',route:'room',TIME:Time,Q:{get:()=>null},focusBreakTimer:{cancelIfTaskUndone(){},start(){}}};
  vm.runInNewContext(code+';this.audioApi={playChristmasJingle,stopChristmasJingle,change};',ctx);
  const {playChristmasJingle,stopChristmasJingle,change}=ctx.audioApi;
  assert.equal(playChristmasJingle(),true);assert.equal(FakeAudio.played.length,1);
- assert.equal(FakeAudio.played[0].src,'sounds/christmas-jingle.wav?v=20261127-sleigh-bells1');assert.equal(FakeAudio.played[0].volume,.12);
- const file=fs.readFileSync(require.resolve('../sounds/christmas-jingle.wav'));assert.equal(file.toString('ascii',0,4),'RIFF');assert.equal(file.toString('ascii',8,12),'WAVE');
- assert.equal(file.readUInt16LE(20),1,'locally synthesised audio remains uncompressed PCM');assert.equal(file.readUInt32LE(24),22050);assert.ok(file.length>96000,'short sleigh-bell cue has room for its decays');
+ assert.equal(FakeAudio.played[0].src,'sounds/christmas-completion.wav?v=20261208-completion-sounds1');assert.equal(FakeAudio.played[0].volume,.12);
+ const crypto=require('node:crypto');
+ for(const [file,hash] of [['christmas-completion.wav','b4faf69db5fa13af25aa3738ae236645245149ed460aa2448545753caf339aad'],['normal-completion.wav','07c5c93bc6079405d661162c0815f1aa1b9dc72babba9a27b9a889c2d7553683']]){const data=fs.readFileSync(require.resolve('../sounds/'+file));assert.equal(crypto.createHash('sha256').update(data).digest('hex'),hash);assert.equal(data.toString('ascii',0,4),'RIFF');assert.equal(data.toString('ascii',8,12),'WAVE');}
  assert.equal(playChristmasJingle(),false,'a live jingle is not overlapped');
  stopChristmasJingle();
  const before=FakeAudio.played.length;
@@ -65,4 +65,11 @@ test('Christmas jingle plays locally only during Christmas with sound enabled, w
  change(()=>{});assert.equal(FakeAudio.played.length,before+1,'a redraw without a new completion stays silent');
  stopChristmasJingle();ctx.board.features.sound=false;assert.equal(playChristmasJingle(),false);
  ctx.board.features.sound=true;ctx.M.date=()=> '2027-02-01';assert.equal(playChristmasJingle(),false);
+ const beforeNormal=FakeAudio.played.length;
+ assert.equal(change(b=>b.features.wins.push({id:'ordinary-win',taskId:'ordinary-task',title:'Ordinary task'})),true);
+ assert.equal(FakeAudio.played.length,beforeNormal+1);assert.equal(FakeAudio.played.at(-1).src,'sounds/normal-completion.wav?v=20261208-completion-sounds1');
+ stopChristmasJingle();change(b=>b.features.wins=b.features.wins.filter(w=>w.id!=='ordinary-win'));assert.equal(FakeAudio.played.length,beforeNormal+1);
+ ctx.board.features.sound=false;change(b=>b.features.wins.push({id:'muted-win',taskId:'ordinary-task'}));assert.equal(FakeAudio.played.length,beforeNormal+1);
+ ctx.board.features.sound=true;ctx.document.hidden=true;assert.equal(playChristmasJingle(true),false);
+
 });

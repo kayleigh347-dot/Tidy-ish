@@ -23,3 +23,10 @@ Original short sleigh-bell cue synthesized locally for Tidy-ish from inharmonic 
 Task timer alarm tunes
 Files: upbeat-rise.wav, bright-steps.wav
 Original short tunes synthesized locally for Tidy-ish from simple waveforms; no third-party recordings or samples used.
+
+Completion cues (CC0 1.0; owner-selected and supplied 8 Dec 2026)
+Christmas: christmas-completion.wav — Shimmering Small Bell Ding 07, https://sfxmint.com/sounds/small-bell-ding-07
+Normal: normal-completion.wav — Rising Chimes Magic Wand 01, https://sfxmint.com/sounds/magic-wand-01
+Source board: https://sfxmint.com/soundboard/christmas
+License: https://sfxmint.com/license
+Unmodified WAV files, verified SHA-256 against board metadata. Source audio is not verified as recorded live instruments.
