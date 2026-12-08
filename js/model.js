@@ -590,8 +590,38 @@
   function winner(b,subject,rootId,roomId){const id=uid();b.features.wins.push({id,taskId:subject.id,rootId,title:subject.title,room:roomId||'',at:new Date().toISOString(),minutes:Math.floor(time(subject)/60000),measured:time(subject)>0,points:1,person:b.features.displayName,templateId:subject.templateId||''});return id;}
   // Completed task cards stay visible for the completion cleaning day and the following cleaning day (03:00 UK boundary).
   // These helpers only affect display ordering; they never delete task or win history.
+  // Date corrections are display-only and must identify the current
+  // occurrence, not any earlier completion with the same task ID.
+  const completionDateCache=new WeakMap();
+  function correctedCardTime(b,t){
+    const core=globalThis.TidyDailyLogCore,records=b?.features?.dailyLogRecords,wins=b?.features?.wins;
+    if(!t?.done||!records?.length||!wins?.length||!core?.revisionGroups||!core?.normalizeState)return null;
+    let index=completionDateCache.get(b);
+    if(!index||index.records!==records||index.wins!==wins||index.recordCount!==records.length||index.winCount!==wins.length||index.core!==core){
+      const dates=new Map(),byId=new Map(),ambiguous=new Set();
+      try{
+        const state=core.normalizeState({schemaVersion:1,records,rewashes:b.features.dailyLogRewashes||[]});
+        for(const g of core.revisionGroups(state,'completion-date'))if(g.current&&!g.conflict&&core.isDay(g.current.date))dates.set(g.current.completionId,g.current.date);
+      }catch{return null;}
+      if(dates.size)for(const w of wins){if(byId.has(w.id))ambiguous.add(w.id);byId.set(w.id,w);}
+      index={records,wins,recordCount:records.length,winCount:wins.length,core,dates,byId,ambiguous};completionDateCache.set(b,index);
+    }
+    if(!index.dates.size)return null;
+    const children=t.children||[],subjects=children.length?children.filter(c=>!children.some(k=>k.parentId===c.id)):[t];
+    if(!subjects.length||subjects.some(c=>!c.done))return null;
+    const rootIds=[...new Set([...(t._completionIds||[]),t._completionUndo?.winId].filter(Boolean))];
+    const current=subjects.map(c=>{
+      const candidates=c._winId?[c._winId]:rootIds.filter(id=>index.byId.get(id)?.taskId===c.id);
+      if(candidates.length!==1||index.ambiguous.has(candidates[0]))return null;
+      const win=index.byId.get(candidates[0]);
+      return win?.taskId===c.id&&(!children.length||win.rootId===t.id)?win:null;
+    });
+    if(current.some(w=>!w)||!current.some(w=>index.dates.has(w.id)))return null;
+    const times=current.map(w=>index.dates.has(w.id)?cleaningWall(index.dates.get(w.id),12):Date.parse(w.at||''));
+    return times.every(Number.isFinite)?Math.max(...times):null;
+  }
   function taskCompletionTime(b,t){
-    if(!t?.id)return 0;const ids=new Set([t.id,...(t.children||[]).map(c=>c.id)]);
+    if(!t?.id)return 0;const corrected=correctedCardTime(b,t);if(corrected!==null)return corrected;const ids=new Set([t.id,...(t.children||[]).map(c=>c.id)]);
     const values=[t.completedAt,t._cycle?.at,t.doneAt,...(b?.features?.wins||[]).filter(w=>ids.has(w.taskId)||w.rootId===t.id).map(w=>w.at)];
     const times=values.map(value=>value?Date.parse(value):NaN).filter(Number.isFinite);return times.length?Math.max(...times):0;
   }
