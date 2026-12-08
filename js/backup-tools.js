@@ -10,8 +10,8 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
   const MAX_BYTES = 15 * 1024 * 1024;
-  const COLLECTIONS = ['rooms', 'tasks', 'items', 'wins', 'completionSummaries', 'templates', 'routines', 'dailyLogRecords', 'dailyLogRewashes', 'customLaundryCycles', 'customLaundryLoads', 'careDefinitions', 'occasionTemplates', 'occasionOccurrences', 'gifts', 'giftPeople'];
-  const FEATURE_KEYS = new Set(['items', 'wins', 'completionSummaries', 'templates', 'routines', 'dailyLogRecords', 'dailyLogRewashes', 'customLaundryCycles', 'customLaundryLoads', 'careDefinitions', 'occasionTemplates', 'occasionOccurrences', 'gifts', 'giftPeople']);
+  const COLLECTIONS = ['rooms', 'tasks', 'items', 'wins', 'completionSummaries', 'templates', 'routines', 'dailyLogRecords', 'dailyLogRewashes', 'customLaundryCycles', 'customLaundryLoads', 'careDefinitions', 'occasionTemplates', 'occasionOccurrences', 'gifts', 'giftPeople', 'organiser'];
+  const FEATURE_KEYS = new Set(['items', 'wins', 'completionSummaries', 'templates', 'routines', 'dailyLogRecords', 'dailyLogRewashes', 'customLaundryCycles', 'customLaundryLoads', 'careDefinitions', 'occasionTemplates', 'occasionOccurrences', 'gifts', 'giftPeople', 'organiser']);
   const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 
   function ids(records, collection) {
@@ -125,7 +125,7 @@
     const original=JSON.stringify(current);
     if(typeof original!=='string')throw Error('The current board is unavailable. Nothing was restored.');
     const source=fromText(text,model);
-    return {original,source,summary:{rooms:source.rooms.length,tasks:source.tasks.length,wins:source.features.wins.length,items:source.features.items.length,templates:source.features.templates.length,routines:source.features.routines.length,customLaundryCycles:source.features.customLaundryCycles.length,customLaundryLoads:source.features.customLaundryLoads.length,careDefinitions:source.features.careDefinitions.length,occasionTemplates:source.features.occasionTemplates.length,occasionOccurrences:source.features.occasionOccurrences.length,gifts:source.features.gifts.length,giftPeople:source.features.giftPeople.length,unresolvedSeasonalLinks:unresolvedSeasonalLinks(source,model)}};
+    return {original,source,summary:{rooms:source.rooms.length,tasks:source.tasks.length,wins:source.features.wins.length,items:source.features.items.length,templates:source.features.templates.length,routines:source.features.routines.length,customLaundryCycles:source.features.customLaundryCycles.length,customLaundryLoads:source.features.customLaundryLoads.length,careDefinitions:source.features.careDefinitions.length,occasionTemplates:source.features.occasionTemplates.length,occasionOccurrences:source.features.occasionOccurrences.length,gifts:source.features.gifts.length,giftPeople:source.features.giftPeople.length,organiser:source.features.organiser.length,unresolvedSeasonalLinks:unresolvedSeasonalLinks(source,model)}};
   }
 
   function applyRestore(current,prepared,model){
@@ -135,7 +135,7 @@
   }
 
   function describeRestore(summary){
-    return `Replace this browser’s entire local board with ${summary.rooms} rooms, ${summary.tasks} task families, ${summary.wins} completion records, ${summary.items} saved items, ${summary.templates} reusable definitions and ${summary.routines} routines, ${summary.customLaundryCycles||0} custom laundry cycles, ${summary.customLaundryLoads||0} custom loads and ${summary.careDefinitions||0} care definitions, ${summary.occasionTemplates||0} Seasonal templates and ${summary.occasionOccurrences||0} Seasonal occurrences, plus ${summary.gifts||0} gifts and ${summary.giftPeople||0} gift recipients. Current local board data will be replaced. The restore does not write to a live household.${summary.unresolvedSeasonalLinks?` ${summary.unresolvedSeasonalLinks} Seasonal link(s) will remain unresolved; their identities are retained, not reassigned.`:''}`;
+    return `Replace this browser’s entire local board with ${summary.rooms} rooms, ${summary.tasks} task families, ${summary.wins} completion records, ${summary.items} saved items, ${summary.templates} reusable definitions and ${summary.routines} routines, ${summary.customLaundryCycles||0} custom laundry cycles, ${summary.customLaundryLoads||0} custom loads and ${summary.careDefinitions||0} care definitions, ${summary.occasionTemplates||0} Seasonal templates and ${summary.occasionOccurrences||0} Seasonal occurrences, plus ${summary.gifts||0} gifts and ${summary.giftPeople||0} gift recipients and ${summary.organiser||0} organiser records. Current local board data will be replaced. The restore does not write to a live household.${summary.unresolvedSeasonalLinks?` ${summary.unresolvedSeasonalLinks} Seasonal link(s) will remain unresolved; their identities are retained, not reassigned.`:''}`;
   }
 
   function apply(current, prepared, model) {
@@ -155,7 +155,7 @@
       ['rooms','rooms'], ['tasks','task families'], ['wins','completion records'],
       ['items','saved items'], ['completionSummaries','completion summaries'],
       ['templates','reusable definitions'], ['routines','saved routines'],
-      ['customLaundryCycles','custom laundry cycles'], ['customLaundryLoads','custom laundry loads'], ['careDefinitions','care definitions'], ['occasionTemplates','Seasonal templates'], ['occasionOccurrences','Seasonal occurrences'], ['gifts','gifts'], ['giftPeople','gift recipients']
+      ['customLaundryCycles','custom laundry cycles'], ['customLaundryLoads','custom laundry loads'], ['careDefinitions','care definitions'], ['occasionTemplates','Seasonal templates'], ['occasionOccurrences','Seasonal occurrences'], ['gifts','gifts'], ['giftPeople','gift recipients'], ['organiser','organiser records']
     ].map(([key,label])=>`${c[key]} new ${label}`);
     return fragments.join(' · ') + '. Existing matching identities, household settings and history stay unchanged. ' + summary.notes.join(' ');
   }

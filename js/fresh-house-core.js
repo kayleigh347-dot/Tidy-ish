@@ -11,7 +11,7 @@
   original.features.householdName='';
   // Preserve the browser copy but do not implicitly share these plans with a new household.
   delete original.features.seasonalSharedHouse;
-  original.features.locationTabs=[{id:'household',name:'Household',order:0}];original.features.locationAreas=[];original.features.locationEntries=[];original.features.locationMoves=[];original.features.locationTrash=[];
+  original.features.locationTabs=[{id:'household',name:'Household',order:0}];original.features.locationAreas=[];original.features.locationEntries=[];original.features.locationMoves=[];original.features.locationTrash=[];original.features.organiser=[];
   const chooseAll=selection==='all';
   if(!chooseAll){
    if(!Array.isArray(selection)||selection.some(id=>typeof id!=='string'))throw Error('Choose All, None or an explicit set of task IDs. No work changed.');

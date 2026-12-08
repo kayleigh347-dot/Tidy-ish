@@ -160,7 +160,7 @@
       wash:'Put a load on',railTransfer:'Put out washing',dryerTransfer:'Put in dryer',
       railFinish:'Move dry clothes from rail',dryerFinish:'Empty dryer',
       uniformSteps:[...STANDARD_UNIFORM],uniformIndex:-1,uniformWeek:'',uniformPaused:false,
-      routines:[],occasionalScheduleDefaultsVersion:0,occasionalDefaultsInitialised:false,areas:{},tools:[],focusSessions:[],sideTabs:[],locationTabs:[{id:'household',name:'Household',order:0}],locationAreas:[],locationEntries:[],locationMoves:[],locationTrash:[],questTimings:[],taskDataArchives:[],dailyLogRecords:[],dailyLogRewashes:[],gifts:[],giftPeople:[],occasionTemplates:[],occasionOccurrences:[],activityDiary:{annotations:{},earned:[]},
+      organiser:[],routines:[],occasionalScheduleDefaultsVersion:0,occasionalDefaultsInitialised:false,areas:{},tools:[],focusSessions:[],sideTabs:[],locationTabs:[{id:'household',name:'Household',order:0}],locationAreas:[],locationEntries:[],locationMoves:[],locationTrash:[],questTimings:[],taskDataArchives:[],dailyLogRecords:[],dailyLogRewashes:[],gifts:[],giftPeople:[],occasionTemplates:[],occasionOccurrences:[],activityDiary:{annotations:{},earned:[]},
       displayName:'Me',householdName:'',simple:false,sound:true,reduceMotion:false,pauseWandering:false,
       dialogue:'Gentle teasing',timeFactor:1,flexibleMode:false,revealed:[],rewardPrizeIndices:{},
       scheduleDraft:null,hiddenGuardians:[]
@@ -478,6 +478,52 @@
       current.gifts.push(g);ids.add(g.id);
     }
   }
+  // Household organiser records are independent of chores, points and task history.
+  const organiserKinds=['shopping','errands','appointments'];
+  const organiserFields=['title','quantity','aisle','date','start','end','location','person','notes'];
+  function validateOrganiser(rows){
+    if(!Array.isArray(rows))throw Error('Invalid saved organiser; original saved data preserved.');
+    const ids=new Set(),clock=v=>/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(v);
+    for(const r of rows){
+      if(!isObject(r)||typeof r.id!=='string'||!r.id.trim()||r.id.length>160||ids.has(r.id)||!organiserKinds.includes(r.kind)||typeof r.title!=='string'||!r.title.trim()||r.title.length>300||!Number.isSafeInteger(r.order)||r.order<0||typeof r.checked!=='boolean'||typeof r.remind!=='boolean'||typeof r.deleted!=='boolean'||!Number.isFinite(Date.parse(r.updatedAt))||
+       organiserFields.some(k=>typeof r[k]!=='string'||r[k].length>(k==='notes'?3000:300))||
+       (r.date&&!parseDay(r.date))||(r.kind==='appointments'&&(!r.date||!clock(r.start)||!clock(r.end)||r.end<r.start))||
+       (r.kind!=='appointments'&&(r.start||r.end))||(r.kind==='shopping'&&(r.date||r.person||r.location))||(r.kind!=='shopping'&&(r.quantity||r.aisle)))
+        throw Error('Invalid saved organiser record; original saved data preserved.');
+      ids.add(r.id);
+    }
+    return rows;
+  }
+  function organiserRows(b,kind,includeDeleted=false){
+    return (b.features.organiser||[]).filter(r=>r.kind===kind&&(includeDeleted||!r.deleted)).sort((a,z)=>kind==='appointments'?a.date.localeCompare(z.date)||a.start.localeCompare(z.start)||a.title.localeCompare(z.title)||a.id.localeCompare(z.id):Number(a.checked)-Number(z.checked)||a.order-z.order||a.id.localeCompare(z.id));
+  }
+  function organiserSave(b,kind,values,id='',now=new Date().toISOString()){
+    if(!organiserKinds.includes(kind))throw Error('Invalid organiser list.');
+    const rows=b.features.organiser,old=id?rows.find(r=>r.id===id&&!r.deleted&&r.kind===kind):null;
+    if(id&&!old)throw Error('Item changed or was removed. Reopen the list.');
+    const r={id:old?.id||uid(),kind,order:old?.order??Math.max(-1,...rows.filter(x=>x.kind===kind).map(x=>x.order))+1,checked:old?.checked||false,deleted:false,remind:values.remind===true,updatedAt:now};
+    for(const key of organiserFields)r[key]=String(values[key]??'').trim();
+    if(kind==='shopping'){r.date=r.start=r.end=r.location=r.person='';}
+    else{r.quantity=r.aisle='';if(kind==='errands')r.start=r.end='';}
+    validateOrganiser([r]);if(old)rows[rows.indexOf(old)]=r;else rows.push(r);
+    return r;
+  }
+  function organiserMark(b,id,checked,now=new Date().toISOString()){
+    const r=b.features.organiser.find(x=>x.id===id&&!x.deleted);if(!r)throw Error('Item no longer exists.');if(typeof checked!=='boolean')throw Error('Choose a valid check-off state.');r.checked=checked;r.updatedAt=now;return r;
+  }
+  function organiserRemove(b,id,now=new Date().toISOString()){
+    const r=b.features.organiser.find(x=>x.id===id&&!x.deleted);if(!r)throw Error('Item no longer exists.');r.deleted=true;r.updatedAt=now;
+  }
+  function organiserMove(b,id,targetId,after=false,now=new Date().toISOString()){
+    const source=b.features.organiser.find(r=>r.id===id&&!r.deleted),target=b.features.organiser.find(r=>r.id===targetId&&!r.deleted);
+    if(!source||!target||source.kind==='appointments'||source.kind!==target.kind||source.checked!==target.checked||id===targetId)return false;
+    const list=organiserRows(b,source.kind).filter(r=>r.checked===source.checked&&r.id!==id);
+    list.splice(list.findIndex(r=>r.id===targetId)+(after?1:0),0,source);
+    list.forEach((r,i)=>{if(r.order!==i){r.order=i;r.updatedAt=now;}});return true;
+  }
+  function organiserOpening(b,today=date()){
+    return (b.features.organiser||[]).filter(r=>!r.deleted&&!r.checked&&r.remind&&(!r.date||r.date<=today));
+  }
   function normalize(raw) {
     if (!isObject(raw)||raw.version!==1||!Array.isArray(raw.rooms)||!Array.isArray(raw.tasks)||!Array.isArray(raw.doingOrder))
       throw Error('Unrecognised Tidyish board format. Original saved data was not changed.');
@@ -518,6 +564,7 @@
     if(b.features.railFinish==='Put away clothes on rail')b.features.railFinish='Move dry clothes from rail';
     for(const name of ['items','wins','completionSummaries','templates','hiddenTemplates','hiddenCustomLibraryIds','laundry','customLaundryCycles','customLaundryLoads','careDefinitions','routines','tools','focusSessions','sideTabs','locationTabs','locationAreas','locationEntries','locationMoves','locationTrash','uniformSteps','questTimings','taskDataArchives','dailyLogRecords','dailyLogRewashes','gifts','giftPeople'])
       if(!Array.isArray(b.features[name]))throw Error(`Invalid saved ${name}; original saved data preserved.`);
+    validateOrganiser(b.features.organiser);
     validateRoutineDefinitions(b.features);
     validateOccasions(b.features);
     validateSeasonalContent(b.features);
@@ -880,7 +927,7 @@
   function uniform(b){const f=b.features;if(f.uniformIndex<0||f.uniformPaused)return;const snapshot={index:f.uniformIndex,steps:clone(f.uniformSteps),startedAt:f.uniformStartedAt||0};const win=winner(b,{id:`uniform-${uid()}`,title:f.uniformSteps[f.uniformIndex],room:'laundry'},'','laundry');f._uniformUndo={...snapshot,win};f.uniformStartedAt=/^Wash/.test(f.uniformSteps[f.uniformIndex])?Date.now():0;f.uniformIndex++;if(f.uniformIndex>=f.uniformSteps.length-1){const slot=Math.max(0,...f.laundry.map(l=>l.slot))+1;f.laundry.push({slot,step:2,route:'rail',selected:true,uniformWeek:f.uniformWeek,revision:0});f._uniformUndo.handoff=slot;f.uniformIndex=-1;}}
   function undoUniform(b){const f=b.features,u=f._uniformUndo;if(!u)return;if(u.handoff&&f.laundry.find(x=>x.slot===u.handoff)?.revision>0)throw Error('The laundry load has progressed. Undo was not applied.');f.laundry=f.laundry.filter(x=>x.slot!==u.handoff);f.uniformIndex=u.index;f.uniformSteps=u.steps;f.uniformStartedAt=u.startedAt;f.wins=f.wins.filter(w=>w.id!==u.win);delete f._uniformUndo;}
   function templateCopy(source,room,doing=false){const t=clone(source),ids=new Map(t.children.map(c=>[c.id,uid()]));return task({...t,id:uid(),room,templateId:source.id,done:false,doing:!!doing,elapsed:0,startedAt:0,nextDue:'',generatedFrom:'',generatedFromWinId:undefined,mergedSavedDefinitions:undefined,mergedSavedSourceIds:undefined,savedMergeUndo:undefined,savedSubsection:undefined,completedAt:'',_completionIds:[],_finishState:undefined,children:t.children.map(c=>child({...c,id:ids.get(c.id),parentId:ids.get(c.parentId)||'',done:false,elapsed:0,startedAt:0,_winId:undefined}))});}
-  function merge(b,incoming,options={}){const n=normalize(incoming),result=normalize(b);const roomIds=new Set(result.rooms.map(r=>r.id)),taskIds=new Set(result.tasks.map(t=>t.id));for(const r of n.rooms)if(!roomIds.has(r.id)){result.rooms.push(r);roomIds.add(r.id);}for(const t of n.tasks)if(!taskIds.has(t.id)){result.tasks.push(t);taskIds.add(t.id);}for(const id of n.doingOrder)if(taskIds.has(id)&&!result.doingOrder.includes(id))result.doingOrder.push(id);for(const key of ['items','wins','completionSummaries','templates','routines','customLaundryCycles','customLaundryLoads','careDefinitions','locationTabs','locationAreas','locationEntries','locationMoves','locationTrash','questTimings','taskDataArchives','dailyLogRecords','dailyLogRewashes']){const have=new Set(result.features[key].map(x=>x.id));for(const item of n.features[key])if(!have.has(item.id)){result.features[key].push(item);have.add(item.id);}}if(options.backupGifts===true)mergeBackupGifts(result.features,n.features);mergeOccasions(result,n,options.backupGifts===true);return result;}
+  function merge(b,incoming,options={}){const n=normalize(incoming),result=normalize(b);const roomIds=new Set(result.rooms.map(r=>r.id)),taskIds=new Set(result.tasks.map(t=>t.id));for(const r of n.rooms)if(!roomIds.has(r.id)){result.rooms.push(r);roomIds.add(r.id);}for(const t of n.tasks)if(!taskIds.has(t.id)){result.tasks.push(t);taskIds.add(t.id);}for(const id of n.doingOrder)if(taskIds.has(id)&&!result.doingOrder.includes(id))result.doingOrder.push(id);for(const key of ['items','wins','completionSummaries','templates','routines','customLaundryCycles','customLaundryLoads','careDefinitions','locationTabs','locationAreas','locationEntries','locationMoves','locationTrash','questTimings','taskDataArchives','dailyLogRecords','dailyLogRewashes','organiser']){const have=new Set(result.features[key].map(x=>x.id));for(const item of n.features[key])if(!have.has(item.id)){result.features[key].push(item);have.add(item.id);}}if(options.backupGifts===true)mergeBackupGifts(result.features,n.features);mergeOccasions(result,n,options.backupGifts===true);return result;}
   function focus(b,roomId,routine,steps,selected){
     // Called ONLY after explicit user confirmation in the Focus dialog.
     if(!b.rooms.some(r=>r.id===roomId))throw Error('Choose a room.');
@@ -901,6 +948,7 @@
   return {id:ID,uid,clone,date,plus,months,board,features,task,child,reconcileChildren,normalize,paused,time,repeat,next,
     cleaningActive,cleaningAction,cleaningExpire,cleaningDeadline,cleaningElapsed,cleaningDailyMs,
     taskCompletionTime,taskCompletionExpiresAt,isTaskCompletionVisible,orderTaskList,orderChildList,nextTaskCompletionExpiry,
+    validateOrganiser,organiserRows,organiserSave,organiserMark,organiserRemove,organiserMove,organiserOpening,
     add,select,finish,reactivate,completeChild,undoCompletion,refresh,messLeaves,messBreakdown,mess,householdMess,cleanPercent,phrase,calibrate,occurrences,
     saveCustomCycle,removeCustomCycle,startCustomLoad,completeCustomStep,undoCustomStep,customLaundryNeedsAttention,customLaundryReminderDue,
     laundryReminderPaused,pauseLaundryReminder,laundryText,laundryNeedsAttention,laundryReminderDue,laundry,undoLaundry,uniform,undoUniform,templateCopy,merge,occasionLinkStatus,setOccasionLinks,createOccasion,editOccasion,focus,doing,move,sideTabs,uniformSteps:[...STANDARD_UNIFORM]};

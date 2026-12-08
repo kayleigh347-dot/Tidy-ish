@@ -328,7 +328,7 @@ async function startFreshHousehold(useAll=false){
    U.closeDialog(true);
    U.dialog('Review Fresh Household transfer',`<p><strong>${counts.tasks} tasks · ${counts.subtasks} subtasks · ${counts.completions} completions · ${counts.rooms} rooms.</strong></p>
     <p>Mode: <strong>${mode==='all'?'All':mode==='none'?'None':'Selected'}</strong>. This is the exact task/history selection that will be sent to the NEW household.</p>
-    <p class="small">A dated backup of the unfiltered current browser board will be stored before creation. The source household stays unchanged. Only create from the device containing your latest saved work. Existing household location history and independent Seasonal plans are not imported into the new household by this transfer; keep your original backup.</p>`,async()=>{
+    <p class="small">A dated backup of the unfiltered current browser board will be stored before creation. The source household stays unchanged. Only create from the device containing your latest saved work. Existing household location history, organiser lists and independent Seasonal plans are not imported into the new household by this transfer; keep your original backup.</p>`,async()=>{
      if(busy)throw Error('Another household operation is in progress.');
      U.assertReadableBoard?.();if(!S.equal(snapshot,U.getBoard()))throw Error('The browser board changed after you reviewed it. Start again to protect recent changes.');
      const signing=await verified();if(signing.id!==user.id)throw Error('Signed-in account changed. No household created.');

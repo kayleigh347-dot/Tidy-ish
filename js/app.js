@@ -176,7 +176,7 @@ function unmountDailyLogViews(){if(dailyLogPageInstance){dailyLogViewState=daily
 function mountDailyLogViews(){const mount=window.TidyDailyLogMount,logRoot=$('#tidyish-daily-log');if(logRoot){if(!mount){if(window.TidyDailyLogError)logRoot.textContent='Daily Log could not be loaded. Your saved data is unchanged.';return;}try{dailyLogPageInstance=mount.mountTaskDataAddon(logRoot,{getBoardSnapshot:date=>dailyLogBoardSnapshot(date),loadState:dailyLogState,saveState:saveDailyLogState,initialDate:daybookDate,viewState:dailyLogViewState||undefined});}catch(error){logRoot.textContent='Daily Log could not be opened. Your saved data was not changed.';}}
  if((route==='laundry'||route==='doing'&&doingTab==='laundry')&&mount){for(const host of app.querySelectorAll('[data-daily-log-rewash]')){const slot=Number(host.dataset.dailyLogRewash),load=F().laundry.find(item=>item.slot===slot);if(!load||slot<1)continue;try{dailyLogLaundryInstances.push(mount.mountLaundryRewashButton(host,slot,{label:host.dataset.label||`Load ${slot}`,loadId:host.dataset.loadId||`${slot}:${load.startedAt||load.revision||0}`,loadState:dailyLogState,saveState:saveDailyLogState}));}catch{host.textContent='Re-wash record unavailable.';}}}}
 /* TIDYISH-BACK-NAV-V1: browser history and in-app Back navigation */
-const backRouteNames=new Set(['home','room','doing','calendar','data','side','more','settings','help','backup','manage','schedule','laundry','laundry-settings','focus-hub','focus','clearway','doing-focus','grind','library','locations','gifts','christmas-gifts','christmas-wrap','seasonal']);
+const backRouteNames=new Set(['home','room','doing','calendar','data','side','more','settings','help','backup','manage','schedule','laundry','laundry-settings','focus-hub','focus','clearway','doing-focus','grind','library','locations','gifts','christmas-gifts','christmas-wrap','seasonal','organiser']);
 const settingsTabs=[['backup','Backup'],['household','Household & profile'],['preferences','Preferences'],['rooms','Rooms & tools'],['schedule','Schedule'],['about','About']];
 let settingsTab='backup';
 const validSettingsTab=id=>settingsTabs.some(([key])=>key===id);
@@ -263,9 +263,9 @@ let openingReminderPending=false;
 function showOpeningReminders(){
  if(!openingReminderPending||document.hidden||editor.open||storageError||!CW)return;
  openingReminderPending=false;
- const rows=CW.openingTasks(board,M.date());
- if(!rows.length||!CW.claimOpening(localStorage,CW.openingKey(board,KEY),Date.now()))return;
- dialog('Task reminders', '<p class="small">Tasks you asked to be reminded about.</p>'+rows.map(t=>'<div class="row spread"><div><strong>'+esc(t.title)+'</strong><div class="small">'+esc(room(t.room)?.name||'General')+'</div></div>'+button('Open','opening-reminder-task',t.id,'ghost')+'</div>').join(''));
+ const rows=CW.openingTasks(board,M.date()),organiser=M.organiserOpening?.(board,M.date())||[];
+ if(!rows.length&&!organiser.length||!CW.claimOpening(localStorage,CW.openingKey(board,KEY),Date.now()))return;
+ dialog('Task reminders', '<p class="small">Tasks you asked to be reminded about.</p>'+rows.map(t=>'<div class="row spread"><div><strong>'+esc(t.title)+'</strong><div class="small">'+esc(room(t.room)?.name||'General')+'</div></div>'+button('Open','opening-reminder-task',t.id,'ghost')+'</div>').join('')+organiser.map(r=>'<div class="row spread"><div><strong>'+esc(r.title)+'</strong><div class="small">'+esc(organiserLabels[r.kind])+'</div></div>'+button('Open','opening-reminder-organiser',r.id,'ghost')+'</div>').join(''));
 }
 function requestOpeningReminders(){openingReminderPending=true;showOpeningReminders();}
 function customAttentionSignature(){return customWarnings().filter(item=>item.state.state!=='green').map(({task,state})=>`${task.id}:${state.state}:${state.label}`).join('|');}
@@ -804,7 +804,7 @@ function helpPage(){return [
 ["Laundry","Home, Laundry and Doing Now use the same saved loads. Put a load on starts washing; Put out or Dryer chooses the drying route. Done it! completes putting away. Undo last step affects only that load. Custom cycles are available in Laundry setup & editing. Pause reminders affects only the selected load, not its progress. The uniform routine starts weekly on Saturday."],
 ["Household sharing","Use Settings to connect an account and household. Tasks are stored locally and household syncing is available when connected. Check that changes reach the other devices; connection and delivery are not guaranteed. Export a backup before changing household or restoring data."],
 ["Backups & storage","Settings opens on Backup. Download backup saves the browser board without authentication tokens. Import previews a merge or full restore. Merge adds missing records; full restore replaces the local board after a second confirmation and does not write to a live household. Nothing imports automatically. Keep your backup somewhere safe."],
-["Calendar & Task Data","Calendar shows saved activity and scheduled work. Data includes Overview, History, Task Times and Daily Log, with filters and available completion corrections. More opens the Task Library, Occasional Essentials, Seasonal and Gift tracker. The old full Schedule Maker is not used. Appointments and errands are not available here yet."]].map(([title,text])=>card(detail(title,`<p>${esc(text)}</p>`))).join('');}
+["Calendar & Task Data","Calendar shows saved activity and scheduled work. Data includes Overview, History, Task Times and Daily Log, with filters and available completion corrections. More opens the Task Library, Occasional Essentials, Seasonal and Gift tracker. The old full Schedule Maker is not used. More > Household organiser contains shared shopping, errands and appointments. Appointments also appear on Calendar."]].map(([title,text])=>card(detail(title,`<p>${esc(text)}</p>`))).join('');}
 function assertReadableBoard(){
  if(storageError)throw Error('Saved data could not be opened. No backup or household transfer was created. Download the original recovery file instead.');
  let raw;try{raw=localStorage.getItem(KEY);}catch{throw Error('Browser storage cannot be read. No backup or household transfer was created.');}
@@ -858,11 +858,12 @@ function calendarPage(){
    const day=S.addDays(from,i),past=day<today,activity=day<=today?history[day]:null;
    const entry=lookup.get(day),total=past?0:(entry?.items.length||0),kinds=new Set((entry?.items||[]).map(row=>{const task=board.tasks.find(t=>t.id===row.taskId);return !task?'':row.seasonalPlan||OCC?.isSeasonal(task)?'seasonal':OCC?.isOccasional(task)?'occasional':'';}));
    const birthdays=[...birthdayGifts.filter(g=>g.eventDate.slice(5)===day.slice(5)),...(SW?.birthdayMarks(board)||[]).filter(g=>g.date===day).map(g=>({recipient:g.name}))],birthdaySymbol=birthdays.length?`<span class="calendar-kind-symbol birthday" aria-label="Birthday: ${esc(birthdays.map(g=>g.recipient).join(', '))}" title="Birthday: ${esc(birthdays.map(g=>g.recipient).join(', '))}">🎂</span>`:'';
-   const taskSymbols=`${kinds.has('occasional')?'<span class="calendar-kind-symbol" aria-label="Occasional task" title="Occasional task">✦</span>':''}${kinds.has('seasonal')?'<span class="calendar-kind-symbol seasonal" aria-label="Seasonal task" title="Seasonal task">🍂</span>':''}${birthdaySymbol}`;
+   const appointments=M.organiserRows(board,'appointments').filter(r=>r.date===day);
+   const taskSymbols=`${kinds.has('occasional')?'<span class="calendar-kind-symbol" aria-label="Occasional task" title="Occasional task">✦</span>':''}${kinds.has('seasonal')?'<span class="calendar-kind-symbol seasonal" aria-label="Seasonal task" title="Seasonal task">🍂</span>':''}${birthdaySymbol}${appointments.length?'<span class="calendar-kind-symbol organiser-appointment-symbol" aria-label="'+appointments.length+' appointments" title="Appointments">▣</span>':''}`;
    const symbol=activity?.symbol?`<span class="calendar-activity-symbol" aria-hidden="true">${esc(activity.symbol)}</span>`:'';
    const art=activity?.count&&!symbol?`<span class="calendar-activity-portrait ring-${esc(activity.ring)}"><img src="${asset('activity-calendar/'+activity.art)}" alt="" loading="lazy"></span>`:'';
    const mark=past&&!activity?.marked?'<span class="calendar-empty-mark" aria-hidden="true">＋</span>':'';
-   const description=(day===today?'Today':past?(activity?.count?`${activity.count} completed tasks`:(activity?.occasion||'Blank day; choose a personal symbol')):`${total} selected calendar tasks`)+(birthdays.length?`; birthday: ${birthdays.map(g=>g.recipient).join(', ')}`:'');
+   const description=(day===today?'Today':past?(activity?.count?`${activity.count} completed tasks`:(activity?.occasion||'Blank day; choose a personal symbol')):`${total} selected calendar tasks`)+(birthdays.length?`; birthday: ${birthdays.map(g=>g.recipient).join(', ')}`:'')+(appointments.length?'; '+appointments.length+' appointments':'');
    return button(`<strong>${i+1}</strong>${symbol||art||mark}${taskSymbols}${activity?.count?`<span class="activity-count">${activity.count} done</span>`:''}${total?`<span class="count">${total} planned</span>`:''}`,'calendar-day',day,'calendar-day'+(day===today?' today':'')+(past?' calendar-past':''),`aria-label="${esc(dayHeading(day))}: ${esc(description)}"`);
   }).join('');
   const message=activityLoadError?`<p class="error">Activity portraits couldn't load: ${esc(activityLoadError)} ${button('Try again','activity-retry','','ghost')}</p>`:!activityReady()?'<p class="calendar-footnote">Loading past activity symbols…</p>':'';
@@ -876,18 +877,18 @@ function calendarPage(){
   const orderedMonths=[...monthGroups.entries()].sort(([a],[b])=>a.localeCompare(b));
   const monthList=orderedMonths.map(([key,rows],index)=>`<details class="calendar-occasion-month" ${index===0?'open':''}><summary>${esc(new Date(`${key}-15T12:00:00`).toLocaleDateString('en-GB',{month:'long',year:'numeric'}))}<span class="small">${rows.length}</span></summary>${rows.sort((a,b)=>a.due.localeCompare(b.due)||a.task.title.localeCompare(b.task.title)).map(({task:t,due})=>`<div class="calendar-occasion-row"><time datetime="${esc(due)}">${esc(new Date(`${due}T12:00:00`).toLocaleDateString('en-GB',{day:'numeric',weekday:'short'}))}</time><strong>${esc(t.title)}</strong><span class="small">${esc(room(t.room)?.name||'Whole house')}${OCC?.isSeasonal(t)?' · Seasonal':t.seasonMonth?' · Seasonal maintenance':''}${t.paused?' · Paused':''}</span></div>`).join('')}</details>`).join('');
   const upcoming=card(`<div class="row spread"><h3>Occasional &amp; seasonal (${upcomingPlan.sourceTaskCount})</h3><div class="row">${button('View / edit all','navigate','schedule','ghost')}</div></div>${monthList||'<p class="small">No dated occasional or seasonal tasks in the next year.</p>'}${undated.length?'<h4>Date not set</h4>'+undated.map(t=>'<p>'+esc(t.title)+' '+button('Set date','occasional-edit',t.id,'ghost')+'</p>').join(''):''}`);
-  return `<section class="calendar-view">${views}<div class="calendar-month-head">${button('‹','calendar-month-prev','','ghost','aria-label="Previous month"')}<h2>${esc(month.toLocaleDateString('en-GB',{month:'long',year:'numeric'}))}</h2>${button('›','calendar-month-next','','ghost','aria-label="Next month"')}</div><div class="calendar-grid">${['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(s=>`<strong class="calendar-heading">${s}</strong>`).join('')}${cells}</div><p class="calendar-footnote"><span>✦ Occasional</span> · <span>🍂 Seasonal</span> · <span>🎂 Birthday</span> · Select a past day to add an activity symbol.</p>${message}${upcoming}${button('🎁 Gift tracker','navigate','gifts','ghost wide')}</section>`;
+  return `<section class="calendar-view">${views}<div class="calendar-month-head">${button('‹','calendar-month-prev','','ghost','aria-label="Previous month"')}<h2>${esc(month.toLocaleDateString('en-GB',{month:'long',year:'numeric'}))}</h2>${button('›','calendar-month-next','','ghost','aria-label="Next month"')}</div><div class="calendar-grid">${['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(s=>`<strong class="calendar-heading">${s}</strong>`).join('')}${cells}</div><p class="calendar-footnote"><span>✦ Occasional</span> · <span>🍂 Seasonal</span> · <span>🎂 Birthday</span> · <span>▣ Appointment</span> · Select a past day to add an activity symbol.</p>${message}${upcoming}${button('🎁 Gift tracker','navigate','gifts','ghost wide')}</section>`;
 }
 function calendarChoose(){essentialsSetup();}
 function calendarDay(iso){
   if(iso<calendarToday()){
-   dialog(dayHeading(iso),(OCC?.dueTasks(board)||[]).filter(t=>OCC.reminderDate(t)===iso).map(occasionalReminderRow).join('')+`<div class="calendar-daybook" data-daily-log-calendar-snapshot data-date="${esc(iso)}"></div><div class="row">${button('Activity symbols and notes','calendar-view-activity',iso,'ghost')}${button('Open Daily Log','daily-log-open',iso,'ghost')}</div>`);
+   dialog(dayHeading(iso),organiserAppointments(iso)+(OCC?.dueTasks(board)||[]).filter(t=>OCC.reminderDate(t)===iso).map(occasionalReminderRow).join('')+`<div class="calendar-daybook" data-daily-log-calendar-snapshot data-date="${esc(iso)}"></div><div class="row">${button('Activity symbols and notes','calendar-view-activity',iso,'ghost')}${button('Open Daily Log','daily-log-open',iso,'ghost')}</div>`);
    renderCalendarDailyLogSnapshot(editor.querySelector('[data-daily-log-calendar-snapshot]'),iso);return;
   }
   const entry=plannedMonth().plan.days.find(d=>d.date===iso);
   const rows=entry?.items.map(t=>`<div class="calendar-detail-row"><div class="grow"><strong>${esc(t.title)}</strong><div class="small">${esc(room(t.room)?.name||'General')}${t.minutes!=null?' · '+esc(TIME.formatMinutes(t.minutes)):''}${t.paused?' · Paused':''}</div></div>${t.seasonalPlan||OCC.isSeasonal(task(t.taskId))?button('View Seasonal','navigate','seasonal','ghost'):OCC.ready(board,task(t.taskId))?button('Add to task list','occasional-activate',t.taskId,'primary'):button('Edit reminder','occasional-edit',t.taskId,'ghost')}</div>`).join('')||'<p>No suggested tasks on this date.</p>';
   const todayButton=iso===calendarToday()?`<div class="row">${button('View today’s completed activity','calendar-view-activity',iso,'ghost')}</div>`:'';
-  dialog(dayHeading(iso),rows+todayButton+`<div class="calendar-daybook" data-daily-log-calendar-snapshot data-date="${esc(iso)}"></div><div class="row">${button('Open Daily Log','daily-log-open',iso,'ghost')}</div>`);
+  dialog(dayHeading(iso),organiserAppointments(iso)+rows+todayButton+`<div class="calendar-daybook" data-daily-log-calendar-snapshot data-date="${esc(iso)}"></div><div class="row">${button('Open Daily Log','daily-log-open',iso,'ghost')}</div>`);
   renderCalendarDailyLogSnapshot(editor.querySelector('[data-daily-log-calendar-snapshot]'),iso);
 }
 // Stage 10C · Draft-only guided Schedule Maker, recovered from the earlier calendar reference.
@@ -1457,7 +1458,113 @@ function giftIdeasDialog(personId){
 function giftPersonEditor(existing=null){
  dialog(existing?'Rename tracker person':'Add person with tracker',field('Name','name',existing?.name||'','text','required maxlength="100"'),fd=>{const name=String(fd.get('name')||'').trim();if(!name)throw Error('Enter a name.');if(giftPeopleWithLegacy().some(p=>p.id!==existing?.id&&p.name.toLocaleLowerCase()===name.toLocaleLowerCase()))throw Error('That person is already listed.');const id=existing?.id||M.uid(),priorTab=giftPersonTab;giftPersonTab=id;if(change(b=>{const row=b.features.giftPeople.find(p=>p.id===existing?.id);if(existing&&row){row.name=name;row.tracker=true;}else if(!existing)b.features.giftPeople.push({id,name,tracker:true,ideas:[],checkoffs:{}});for(const gift of b.features.gifts)if(gift.recipientId===existing?.id)gift.recipient=name;}))closeDialog(true);else giftPersonTab=priorTab;},{saveLabel:existing?'Save name':'Add tracker'});
 }
-function morePage(){return [['side','Side Tasks'],['locations','Where Does This Live?'],['gifts','Gift tracker'],['seasonal','Seasonal'],['library','Task Library'],['occasional','Occasional Essentials'],['laundry','Laundry'],['laundry-settings','Laundry setup & editing'],['care','Pet & plant care'],['backup','Backup & custom tasks'],['settings','Settings & household'],['help','Help']].map(([id,label])=>card(button(esc(label)+' ›',id==='care'?'open-grind':id==='occasional'?'library-occasional':'navigate',id,'wide ghost'))).join('');}
+const organiserLabels={shopping:'Shopping',errands:'Errands',appointments:'Appointments'};
+let organiserTab='shopping',organiserDrag=null;
+function organiserMeta(r){
+ return r.kind==='shopping'?[r.quantity?'Qty '+r.quantity:'',r.aisle?'Aisle '+r.aisle:'']:r.kind==='appointments'?[dateLabel(r.date),r.start+'–'+r.end,r.location,r.person]:[r.date?dateLabel(r.date):'',r.location,r.person];
+}
+function organiserRow(r,calendar=false){
+ const meta=organiserMeta(r).filter(Boolean).map(esc).join(' · '),drag=!calendar&&r.kind!=='appointments';
+ return '<article class="card organiser-row'+(r.checked?' organiser-checked':'')+'" data-organiser-id="'+esc(r.id)+'" data-organiser-kind="'+esc(r.kind)+'" data-organiser-checked="'+r.checked+'"><div class="organiser-main">'+
+ (drag?'<button type="button" class="organiser-grip ghost" data-organiser-drag="'+esc(r.id)+'" aria-label="Drag to reorder '+esc(r.title)+'; Alt plus arrow keys also work">⠿</button>':'')+
+ button(r.checked?'✓':'○','organiser-toggle',r.id,'organiser-tick'+(r.checked?' complete':' ghost'),'aria-label="'+(r.checked?'Uncheck ':'Check off ')+esc(r.title)+'" aria-pressed="'+r.checked+'"')+
+ '<div class="organiser-copy"><strong>'+esc(r.title)+'</strong>'+(meta?'<small>'+meta+'</small>':'')+(r.remind?'<small>Opening reminder</small>':'')+(r.notes?'<p class="small organiser-note">'+esc(r.notes)+'</p>':'')+'</div>'+
+ button('Edit','organiser-edit',r.id,'ghost','aria-label="Edit '+esc(r.title)+'"')+'</div></article>';
+}
+function organiserPage(){
+ const kind=organiserTab,rows=M.organiserRows(board,kind),active=rows.filter(r=>!r.checked),done=rows.filter(r=>r.checked);
+ return '<section class="organiser-page">'+tabs(Object.entries(organiserLabels),kind,'organiser-tab','organiser-tabs')+
+ '<p class="small">Shared with your household when connected. These lists do not affect task points or cleaning time.</p>'+
+ '<div class="row spread"><h2>'+esc(organiserLabels[kind])+'</h2>'+button('＋ Add','organiser-add',kind,'primary')+'</div>'+
+ (kind==='appointments'?rows.map(r=>organiserRow(r)).join(''):active.map(r=>organiserRow(r)).join(''))+
+ (!rows.length?'<p class="empty">Nothing added yet.</p>':kind!=='appointments'&&!active.length?'<p class="small">Everything checked off.</p>':'')+
+ (kind!=='appointments'&&done.length?'<details class="organiser-done"><summary>Checked off ('+done.length+')</summary>'+done.map(r=>organiserRow(r)).join('')+'</details>':'')+'</section>';
+}
+function organiserEditor(kind,id='',day=''){
+ if(!Object.hasOwn(organiserLabels,kind))return;
+ const row=id?F().organiser.find(r=>r.id===id&&!r.deleted&&r.kind===kind):null;
+ if(id&&!row)return notice('Item is no longer available.');
+ const old=JSON.stringify(row),binding=JSON.stringify(F().browserSync?.house||'');
+ const r=row||{title:'',quantity:'',aisle:'',date:day,start:'',end:'',location:'',person:'',notes:'',remind:false};
+ const body=field('Name','title',r.title,'text','required maxlength="300"')+
+ (kind==='shopping'?field('Quantity (optional)','quantity',r.quantity,'text','maxlength="80"')+field('Aisle (optional)','aisle',r.aisle,'text','maxlength="100"'):
+ field(kind==='errands'?'Due date (optional)':'Date','date',r.date,'date',kind==='appointments'?'required':'')+
+ (kind==='appointments'?'<div class="columns">'+field('Start time','start',r.start,'time','required')+field('End time','end',r.end,'time','required')+'</div>':'')+
+ field('Location (optional)','location',r.location,'text','maxlength="300"')+field(kind==='errands'?'Assigned person (optional)':'Person attending (optional)','person',r.person,'text','maxlength="300"'))+
+ area('Notes (optional)','notes',r.notes)+check('Remind when I open the app','remind',r.remind)+
+ '<p class="small">Shared with household members. Date-based reminders start on the selected date.</p>'+
+ (row?button('Remove item','organiser-remove',row.id,'wide ghost'):'');
+ dialog((row?'Edit ':'Add ')+(kind==='shopping'?'shopping item':kind==='errands'?'errand':'appointment'),body,fd=>{
+  const values=Object.fromEntries(['title','quantity','aisle','date','start','end','location','person','notes'].map(k=>[k,String(fd.get(k)||'')]));values.remind=fd.has('remind');
+  if(pendingExternal||JSON.stringify(F().browserSync?.house||'')!==binding||id&&JSON.stringify(F().organiser.find(x=>x.id===id&&!x.deleted))!==old)throw Error('Item or household changed. Reopen before saving.');
+  if(kind==='appointments'&&(!values.date||!values.start||!values.end||values.end<values.start))throw Error('Choose a date and an end time at or after the start time.');
+  if(change(b=>M.organiserSave(b,kind,values,id),{redraw:false})){closeDialog(true);render();}
+ },{saveLabel:row?'Save':'Add',dirty:false});
+}
+function organiserRemoveItem(id){
+ const row=F().organiser.find(r=>r.id===id&&!r.deleted);if(!row)return;
+ const signature=JSON.stringify(row),binding=F().browserSync?.house||'';
+ confirmDialog('Remove '+row.title+'?','Remove this item from the shared list for everyone. This does not change task history.',()=>change(b=>{
+  if(pendingExternal||(b.features.browserSync?.house||'')!==binding||JSON.stringify(b.features.organiser.find(r=>r.id===id))!==signature)throw Error('Item changed. Reopen before removing.');
+  M.organiserRemove(b,id);
+ }),'Remove');
+}
+function organiserToggle(id){
+ const row=F().organiser.find(r=>r.id===id&&!r.deleted);if(!row)return;
+ if(change(b=>M.organiserMark(b,id,!row.checked),{redraw:false})){if(editor.open)closeDialog(true);render();}
+}
+function openOrganiserItem(id){
+ const row=F().organiser.find(r=>r.id===id&&!r.deleted);if(!row)return;
+ if(editor.open)closeDialog(true);organiserTab=row.kind;
+ if(route!=='organiser')navigate('organiser');else render();
+}
+function organiserAppointments(day){
+ const rows=M.organiserRows(board,'appointments').filter(r=>r.date===day);
+ return '<section class="calendar-appointments"><h3>Appointments ('+rows.length+')</h3>'+rows.map(r=>organiserRow(r,true)).join('')+button('＋ Add appointment','organiser-calendar-add',day,'ghost wide')+'</section>';
+}
+function clearOrganiserDrag(){
+ if(!organiserDrag)return;const g=organiserDrag;organiserDrag=null;
+ if(g.frame)cancelAnimationFrame(g.frame);g.target?.classList.remove('organiser-drop-before','organiser-drop-after');g.grip?.closest('.organiser-row')?.classList.remove('organiser-dragging');
+}
+function updateOrganiserDrag(g){
+ if(organiserDrag!==g||route!=='organiser'||organiserTab!==g.kind||editor.open){clearOrganiserDrag();return;}
+ const cards=[...document.querySelectorAll('[data-organiser-id]')].filter(el=>el.dataset.organiserKind===g.kind&&el.dataset.organiserChecked===String(g.checked)&&el.dataset.organiserId!==g.id&&el.getBoundingClientRect().height>0);
+ const actual=document.elementFromPoint(g.x,g.y)?.closest('[data-organiser-id]');
+ let target=null;if(!actual||cards.includes(actual)){
+  target=cards.find(el=>{const r=el.getBoundingClientRect();return g.x>=r.left-8&&g.x<=r.right+8&&g.y>=r.top-12&&g.y<=r.bottom+12;})||null;
+ }
+ g.target?.classList.remove('organiser-drop-before','organiser-drop-after');g.target=target;
+ if(target){const r=target.getBoundingClientRect();g.after=g.y>=r.top+r.height/2;target.classList.add(g.after?'organiser-drop-after':'organiser-drop-before');}
+}
+document.addEventListener('pointerdown',e=>{
+ const grip=e.target.closest?.('[data-organiser-drag]');if(!grip||route!=='organiser'||editor.open||e.button!==0)return;
+ const r=F().organiser.find(x=>x.id===grip.dataset.organiserDrag&&!x.deleted);if(!r||r.kind==='appointments')return;
+ clearOrganiserDrag();e.preventDefault();try{grip.setPointerCapture?.(e.pointerId);}catch{}
+ const g={id:r.id,kind:r.kind,checked:r.checked,grip,pointer:e.pointerId,x:e.clientX,y:e.clientY,moved:false,target:null,signature:JSON.stringify(F().organiser),house:F().browserSync?.house||''};organiserDrag=g;
+ grip.closest('.organiser-row').classList.add('organiser-dragging');
+});
+document.addEventListener('pointermove',e=>{
+ const g=organiserDrag;if(!g||e.pointerId!==g.pointer)return;e.preventDefault();g.moved=true;g.x=e.clientX;g.y=e.clientY;
+ updateOrganiserDrag(g);
+ if(!g.frame){const tick=()=>{if(organiserDrag!==g)return;
+  const dy=g.y<100?-5:g.y>window.innerHeight-95?5:0;if(dy){window.scrollBy(0,dy);updateOrganiserDrag(g);}
+  g.frame=requestAnimationFrame(tick);
+ };g.frame=requestAnimationFrame(tick);}
+},{passive:false});
+document.addEventListener('pointerup',e=>{
+ const g=organiserDrag;if(!g||e.pointerId!==g.pointer)return;e.preventDefault();
+ const target=g.target?.dataset.organiserId;clearOrganiserDrag();
+ if(!g.moved||!target)return;
+ change(b=>{if(route!=='organiser'||organiserTab!==g.kind||pendingExternal||(b.features.browserSync?.house||'')!==g.house||JSON.stringify(b.features.organiser)!==g.signature)throw Error('List changed. Drag again.');M.organiserMove(b,g.id,target,g.after);});
+});
+document.addEventListener('pointercancel',e=>{if(organiserDrag?.pointer===e.pointerId)clearOrganiserDrag();});
+document.addEventListener('keydown',e=>{
+ const grip=e.target.closest?.('[data-organiser-drag]');if(!grip||!e.altKey||!['ArrowUp','ArrowDown'].includes(e.key)||route!=='organiser'||editor.open)return;
+ const row=F().organiser.find(r=>r.id===grip.dataset.organiserDrag&&!r.deleted);if(!row)return;
+ const list=M.organiserRows(board,row.kind).filter(r=>r.checked===row.checked),index=list.findIndex(r=>r.id===row.id),after=e.key==='ArrowDown',target=list[index+(after?1:-1)];if(!target)return;e.preventDefault();
+ if(change(b=>M.organiserMove(b,row.id,target.id,after)))document.querySelectorAll('[data-organiser-drag]').forEach(el=>{if(el.dataset.organiserDrag===row.id)el.focus();});
+});
+function morePage(){return [['organiser','Household organiser'],['side','Side Tasks'],['locations','Where Does This Live?'],['gifts','Gift tracker'],['seasonal','Seasonal'],['library','Task Library'],['occasional','Occasional Essentials'],['laundry','Laundry'],['laundry-settings','Laundry setup & editing'],['care','Pet & plant care'],['backup','Backup & custom tasks'],['settings','Settings & household'],['help','Help']].map(([id,label])=>card(button(esc(label)+' ›',id==='care'?'open-grind':id==='occasional'?'library-occasional':'navigate',id,'wide ghost'))).join('');}
 function focusHubPage(){return `<section class="focus-hub" aria-label="Choose Focus area"><div class="focus-hub-grid">${button('Doing Now','focus-hub-doing','','wide focus-hub-doing')}${rooms().map(r=>button(esc(r.name),'focus-hub-room',r.id,'wide')).join('')}</div></section>`;}
 function seasonalEditEditor(id){
  const o=board.features.occasionOccurrences.find(x=>x.id===id);
@@ -1669,7 +1776,7 @@ function pageHeading(title){
  const library=route==='library'&&!!L,custom=libraryTab==='custom',showAdd=library&&!['occasional','seasonal'].includes(libraryTab);
  return `<div class="top-page-line${library?' library-page-line':''}">${button('‹ Back','nav-back','','page-back', 'aria-label="Go back"')}${title?`<h1>${title}</h1>`:''}${showAdd?button(custom?'＋ Make new task':'＋ Add reusable task',custom?'add-task':'new-template','','primary library-header-add'):''}</div>`;
 }
-function render(){seasonalMaintain();applySeasonalTheme();const y=window.scrollY;unmountDailyLogViews();window.TidyActivityHost?.unmount();document.body.classList.toggle('reduce-motion',F().reduceMotion);document.body.classList.toggle('kayleigh-writing-active',route!=='settings');const title={gifts:'Gift tracker','christmas-gifts':'Gift tracker','christmas-wrap':'Wrapping',seasonal:'Seasonal',doing:'Doing Now',side:'Side tasks',laundry:'Laundry','laundry-settings':'Laundry setup & editing',manage:'Settings',schedule:'Manage occasional jobs','focus-hub':'Focus',focus:'Room Focus',clearway:'Clear the Way','doing-focus':'Doing Now Focus',library:'Task Library',locations:'Where Does This Live?',data:'Data',calendar:'Calendar',settings:'Settings',help:'Help',backup:'Backup & custom tasks',more:'More'}[route]||'';const r=['room','focus','clearway'].includes(route)?room(roomId):null;const header=r?.header?`headers/${r.header}`:'headers/Tidy-ish.png';let content=route==='gifts'?giftTrackerPage():['christmas-gifts','christmas-wrap'].includes(route)?christmasGiftPage():route==='seasonal'?seasonalHubPage():route==='home'?home():route==='room'?roomPage():route==='doing'?doingPage():route==='side'?sidePage():route==='calendar'?calendarPage():route==='data'?dataPage():route==='schedule'?schedulePage():route==='grind'?dailyGrindPage():route==='focus-hub'?focusHubPage():route==='focus'||route==='clearway'||route==='doing-focus'?(Q?Q.content(board):'<p>Task Focus unavailable</p>'):route==='laundry'?laundryPage():route==='laundry-settings'?laundryPage(true):route==='locations'?locationBookPage():route==='library'?questLibraryPage():route==='settings'?settingsPage():route==='help'?helpPage():route==='more'?morePage():morePage();const cleaningTop=cleaningClockTop();app.innerHTML=`${route==='home'?(cleaningTop?`<header class="top cleaning-home-top" data-cleaning-home-top>${globals(true)}${cleaningTop}</header>`:globals(true)):`<header class="top${r?.id==='master'?' master-bedroom-header':''}"><div class="brand">${compactHeader(header,r?'Tidy-ish · '+r.name:'Tidy-ish')}${globals()}</div>${pageHeading(title)}${cleaningTop}${roomSavedBulkToolbar()}</header>`}<main class="${route==='home'?'home-main':''}">${storageError?`<p class="error">Saved data could not be opened. Do not clear browser storage or replace your backups. ${esc(storageError)}</p>${button('Download original recovery file','export-raw-recovery','','wide ghost')}`:''}${content}</main>${footer()}`;// If the optional picture is unavailable, keep six visible, usable text tabs.
+function render(){seasonalMaintain();applySeasonalTheme();const y=window.scrollY;unmountDailyLogViews();window.TidyActivityHost?.unmount();document.body.classList.toggle('reduce-motion',F().reduceMotion);document.body.classList.toggle('kayleigh-writing-active',route!=='settings');const title={gifts:'Gift tracker','christmas-gifts':'Gift tracker','christmas-wrap':'Wrapping',seasonal:'Seasonal',doing:'Doing Now',side:'Side tasks',laundry:'Laundry','laundry-settings':'Laundry setup & editing',manage:'Settings',schedule:'Manage occasional jobs','focus-hub':'Focus',focus:'Room Focus',clearway:'Clear the Way','doing-focus':'Doing Now Focus',library:'Task Library',locations:'Where Does This Live?',data:'Data',calendar:'Calendar',organiser:'Household organiser',settings:'Settings',help:'Help',backup:'Backup & custom tasks',more:'More'}[route]||'';const r=['room','focus','clearway'].includes(route)?room(roomId):null;const header=r?.header?`headers/${r.header}`:'headers/Tidy-ish.png';let content=route==='gifts'?giftTrackerPage():['christmas-gifts','christmas-wrap'].includes(route)?christmasGiftPage():route==='seasonal'?seasonalHubPage():route==='home'?home():route==='room'?roomPage():route==='doing'?doingPage():route==='side'?sidePage():route==='calendar'?calendarPage():route==='organiser'?organiserPage():route==='data'?dataPage():route==='schedule'?schedulePage():route==='grind'?dailyGrindPage():route==='focus-hub'?focusHubPage():route==='focus'||route==='clearway'||route==='doing-focus'?(Q?Q.content(board):'<p>Task Focus unavailable</p>'):route==='laundry'?laundryPage():route==='laundry-settings'?laundryPage(true):route==='locations'?locationBookPage():route==='library'?questLibraryPage():route==='settings'?settingsPage():route==='help'?helpPage():route==='more'?morePage():morePage();const cleaningTop=cleaningClockTop();app.innerHTML=`${route==='home'?(cleaningTop?`<header class="top cleaning-home-top" data-cleaning-home-top>${globals(true)}${cleaningTop}</header>`:globals(true)):`<header class="top${r?.id==='master'?' master-bedroom-header':''}"><div class="brand">${compactHeader(header,r?'Tidy-ish · '+r.name:'Tidy-ish')}${globals()}</div>${pageHeading(title)}${cleaningTop}${roomSavedBulkToolbar()}</header>`}<main class="${route==='home'?'home-main':''}">${storageError?`<p class="error">Saved data could not be opened. Do not clear browser storage or replace your backups. ${esc(storageError)}</p>${button('Download original recovery file','export-raw-recovery','','wide ghost')}`:''}${content}</main>${footer()}`;// If the optional picture is unavailable, keep six visible, usable text tabs.
 // Simplified SVG icons require no image-loading fallback.
 if(route==='focus'||route==='doing-focus'){const main=document.querySelector('main');if(main)main.insertAdjacentHTML('beforeend',focusBreakPanel());}
 if(route==='calendar'&&calendarView==='activity'&&!storageError)window.TidyActivityHost?.mount(document.getElementById('tidyish-activity-calendar'),dailyLogHistoryBoard(),activityDiary=>change(b=>{b.features.activityDiary=activityDiary;}));mountDailyLogViews();const dailyLogSnapshot=editor.querySelector('[data-daily-log-calendar-snapshot]');if(dailyLogSnapshot)renderCalendarDailyLogSnapshot(dailyLogSnapshot,dailyLogSnapshot.dataset.date);window.scrollTo(0,y);lastLaundryAttention=F().laundry.filter(l=>M.laundryNeedsAttention(l)).map(l=>`${l.slot}:${M.laundryReminderPaused(l)}`).sort().join(',');lastCustomLaundryAttention=customLaundryAttentionSignature();lastCareAttention=careAttentionSignature();lastCustomAttention=customAttentionSignature();updateClocks();}
@@ -2108,6 +2215,13 @@ function handlePlaceAction(el){
  }
 }
 const actions={
+ 'organiser-tab':el=>{if(Object.hasOwn(organiserLabels,el.dataset.id)){clearOrganiserDrag();organiserTab=el.dataset.id;render();}},
+ 'organiser-add':el=>organiserEditor(el.dataset.id),
+ 'organiser-edit':el=>{const r=F().organiser.find(x=>x.id===el.dataset.id&&!x.deleted);if(r)organiserEditor(r.kind,r.id);},
+ 'organiser-toggle':el=>organiserToggle(el.dataset.id),
+ 'organiser-remove':el=>organiserRemoveItem(el.dataset.id),
+ 'organiser-calendar-add':el=>organiserEditor('appointments','',el.dataset.id),
+ 'opening-reminder-organiser':el=>openOrganiserItem(el.dataset.id),
  'cleaning-start':startCleaningClock,
  'cleaning-pause':()=>actCleaningClock('pause'),
  'cleaning-resume':()=>actCleaningClock('resume'),
