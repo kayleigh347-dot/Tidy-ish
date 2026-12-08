@@ -64,9 +64,9 @@
 .room-saved-title>span{padding:3px 6px;border-radius:6px;background:var(--saved-row-colour);box-decoration-break:clone;-webkit-box-decoration-break:clone;line-height:1.65}
 .room-saved-row .room-saved-edit{flex:0 0 44px;width:44px;min-height:44px;padding:3px;border-radius:9px}
 .room-saved-row .room-saved-select{flex:0 0 44px;width:44px;min-height:44px;padding:3px;border-radius:9px;font-size:1rem}
-.room-saved-bulk-actions{position:sticky;bottom:calc(clamp(85px,22vw,130px) + env(safe-area-inset-bottom,0px));z-index:8;display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:10px 0;padding:8px;background:var(--card);border:1px solid var(--edge);border-radius:12px;box-shadow:0 2px 14px #0009}
-.room-saved-selection-count{flex:1 1 100%;margin:0}
-.room-saved-bulk-actions button{flex:1 1 120px;min-width:0;min-height:44px;padding-inline:6px;white-space:normal;overflow-wrap:anywhere}
+.room-saved-bulk-actions{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;align-items:center;margin:0;padding:4px 6px;background:var(--card);border-top:1px solid var(--edge)}
+.room-saved-bulk-actions button{min-width:0;min-height:44px;padding:3px 2px;font-size:.86rem;white-space:nowrap}
+.room-saved-bulk-actions button:disabled{opacity:.45;cursor:default}
 .room-saved-colour-0{--saved-row-colour:#493059}
 .room-saved-colour-1{--saved-row-colour:#234f57}
 .room-saved-colour-2{--saved-row-colour:#303b6c}
