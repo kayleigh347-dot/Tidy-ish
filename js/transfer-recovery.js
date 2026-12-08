@@ -27,6 +27,7 @@
   if(await get(db,key)!==raw)throw Error('Safety copy could not be verified.');
  }
  const keys=db=>request(db,'readonly',s=>s.getAllKeys());
+ async function removeSnapshot(db,key,prefix){if(!prefix.endsWith('-active-snapshot-')||!key.startsWith(prefix))throw Error('Not an active snapshot.');await request(db,'readwrite',s=>s.delete(key));}
  function quotaError(e){return e?.name==='QuotaExceededError'||e?.code===22||e?.code===1014;}
  async function preserve(storage,db,key,raw){
   const old=storage.getItem(key);
@@ -41,7 +42,7 @@
  function checkCapacity(storage,boardKey,nextRaw,probeKey){
   const current=storage.getItem(boardKey)||'';
   if(storage.getItem(probeKey)!==null)throw Error('Storage check is already in use.');
-  const extra=Math.max(0,nextRaw.length-current.length)+1024;
+  const extra=Math.max(0,nextRaw.length-current.length+1024);if(!extra)return;
   try{storage.setItem(probeKey,'x'.repeat(extra));}
   catch(e){if(quotaError(e))throw Error('There is not enough browser space for the connected board. Your saved data is unchanged; nothing was sent. Use the recovery storage option to move older safety copies, or download your backup.');throw e;}
   finally{if(storage.getItem(probeKey)!==null)storage.removeItem(probeKey);}
@@ -62,6 +63,6 @@
   }
   return moved;
  }
- const api={preserve,save,get,keys,relocate,oldSafetyKeys,checkCapacity,quotaError};
+ const api={preserve,save,get,keys,removeSnapshot,relocate,oldSafetyKeys,checkCapacity,quotaError};
  root.TidyTransferRecovery=api;if(typeof module!=='undefined')module.exports=api;
 })(typeof window==='undefined'?globalThis:window);
