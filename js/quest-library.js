@@ -348,6 +348,16 @@ function attentionStatus(t,last,now=Date.now()){
  const label=recent?'Completed this cleaning day':age===null?'No recorded whole-task completion':due?(t.conditionMode==='condition'?'Check condition':'Ready to do')+' · '+age+' days since completion':age+' days since completion'+(interval?' · review every '+(days?days+' days':months+' months'):'');
  return {age,interval,due,ratio,recent,score,label,eligible:!recent&&(age===null||!interval||due)};
 }
+// Use the existing room meter as context, not as a new task deadline.
+function roomAttention(board,t,now=Date.now()){
+ const M=globalThis.TidyModel||(typeof module==='object'&&module.exports?require('./model.js'):null);
+ const room=(board.rooms||[]).find(r=>r.id===t.room&&!r.archived);
+ const day=attentionDay(now),impact=({none:0,tiny:.14,small:.5,normal:1,big:2}[t.messImpact]??1);
+ const weight=Number.isFinite(Number(t.rankMessWeight??1))?Math.max(0,Math.min(10,Number(t.rankMessWeight??1))):1;
+ const mess=room&&day&&M?.messBreakdown?M.messBreakdown(board,room,day).score:0;
+ const boost=Math.max(0,Math.min(100,Number(mess)||0))/100*impact*8*weight;
+ return {boost,mess,label:boost>0?' · room mess '+mess+'%':''};
+}
 function savedAttention(board,t,now=Date.now()){
  const h=savedHistory(board,t),candidates=[];
  for(const w of h.wins)if(w.taskId===w.rootId&&!w.aggregate&&Number(w.points)>0&&Number.isFinite(Date.parse(w.at)))candidates.push(w.at);
@@ -360,7 +370,8 @@ function savedAttention(board,t,now=Date.now()){
   else if(!h.wins.some(w=>w.taskId===r.id&&(!w.rootId||w.rootId===r.id)))candidates.push(r.completedAt);
  }
  const last=candidates.filter(x=>attentionDay(x)<=attentionDay(now)).sort().at(-1)||'';
- return attentionStatus(t,last,now);
+ const status=attentionStatus(t,last,now),context=roomAttention(board,t,now);
+ return {...status,score:status.score+context.boost,label:status.label+context.label};
 }
 function wholeTaskLast(board,t,now=Date.now()){
  const wins=(board.features?.wins||[]).filter(w=>w.taskId===t.id&&(!w.rootId||w.rootId===t.id)&&!w.aggregate&&!w.clearTheWay&&Number(w.points)>0&&Number.isFinite(Date.parse(w.at)));
@@ -475,5 +486,5 @@ function activateSavedBatch(board,ids,room,M){
  for(const id of selected)if(!board.features.templates.some(t=>t.id===id&&t.room===room)||board.features.hiddenTemplates.includes(id))throw Error('A selected saved task is no longer available. Nothing was added.');
  return selected.map(id=>applySavedActivation(board,savedActivationPlan(board,id,room,M),room,false,M));
 }
-return Object.freeze({catalogue,availableTags,suggestion,addSuggestion,kindAllowed,scoring,matchSavedTask,autocompleteSavedTasks,isDoLaterTask,selectDoLaterTask,draftFromSavedTask,findDuplicateTask,hasActiveDuplicate,prepareNewTask,isCustomTask,duplicateSaved,savedDuplicateGroups,recommendedSavedSurvivor,reviewDuplicateGroups,savedLineage,savedHistory,previewSavedMerge,mergeSaved,undoSavedMerge,linkedTemplate,libraryRows,roomSavedRows,attentionStatus,savedAttention,wholeTaskLast,sortSavedAttention,savedSubsectionGroups,savedSubsectionNames,setSavedSubsection,hideCustom,saveCustom,saveFromTask,removeSaved,activateSaved,savedActivationPlan,activateSavedBatch,SUGGESTIONS});
+return Object.freeze({catalogue,availableTags,suggestion,addSuggestion,kindAllowed,scoring,matchSavedTask,autocompleteSavedTasks,isDoLaterTask,selectDoLaterTask,draftFromSavedTask,findDuplicateTask,hasActiveDuplicate,prepareNewTask,isCustomTask,duplicateSaved,savedDuplicateGroups,recommendedSavedSurvivor,reviewDuplicateGroups,savedLineage,savedHistory,previewSavedMerge,mergeSaved,undoSavedMerge,linkedTemplate,libraryRows,roomSavedRows,attentionStatus,savedAttention,roomAttention,wholeTaskLast,sortSavedAttention,savedSubsectionGroups,savedSubsectionNames,setSavedSubsection,hideCustom,saveCustom,saveFromTask,removeSaved,activateSaved,savedActivationPlan,activateSavedBatch,SUGGESTIONS});
 });

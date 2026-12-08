@@ -36,10 +36,11 @@ function rank(board,opts={}){
   const putAwayFirst=String(t.generatedFrom||'').startsWith('clear-way-session:')&&String(t.title||'').toLowerCase().includes('near their homes');
   const last=L?.wholeTaskLast?.(board,t,now)||'',definition=L?.linkedTemplate?.(board,t);
   const status=definition&&definition.room===t.room?L.savedAttention(board,{...definition,checkDays:t.checkDays,repeatDays:t.repeatDays,repeatMonths:t.repeatMonths,priority:t.priority,messImpact:t.messImpact,conditionMode:t.conditionMode},now):L?.attentionStatus?.(t,last,now);
-  const score=(putAwayFirst?100000:0)+(6-priority)*10*priorityFactor+Math.min(age,90)/3*ageFactor+mess*8*messFactor+dueCheck+(status?.due?100+Math.min(status.ratio,20)*30:0);
+  const context=L?.roomAttention?.(board,t,now)||{boost:0,label:''};
+  const score=context.boost+(putAwayFirst?100000:0)+(6-priority)*10*priorityFactor+Math.min(age,90)/3*ageFactor+mess*8*messFactor+dueCheck+(status?.due?100+Math.min(status.ratio,20)*30:0);
   const estimated=Time?.suggested?.(board,t)||Number(t.estimate)||15;
   const reason=t.done&&memory.mode==='condition'?'Check condition · '+(status?.age??memory.daysSince)+' days since last completion':t.done&&memory.mode==='check'?'Ready to check · '+(status?.age??memory.daysSince)+' days since last completion':status?.label||memory.label;
-  return {id:t.id,task:t,score,estimated,reason,lastDone:memory.lastDone,daysSince:memory.daysSince};
+  return {id:t.id,task:t,score,estimated,reason:context.label&&!reason.endsWith(context.label)?reason+context.label:reason,lastDone:memory.lastDone,daysSince:memory.daysSince};
  });
  if(opts.includeSaved&&L&&M){
   const hidden=new Set(board.features?.hiddenTemplates||[]);
