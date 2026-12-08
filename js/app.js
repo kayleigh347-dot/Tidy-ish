@@ -1693,6 +1693,7 @@ function useTaskTitleSuggestion(el){
  const draft=L?.draftFromSavedTask?.(match);if(!draft)return;
  state.applying=true;
  copyReusableTaskSettingsToForm(draft);
+ state.selectedTemplateId=match.sourceType==='template'?match.id:'';
  state.appliedTitle=draft.title;
  state.dismissedTitle='';
  hideTaskTitleSuggestions();
@@ -1754,7 +1755,7 @@ function taskEditor(original=null,template=false,mode='task'){
   if(!saved.title)throw Error('Enter a task name.');
   if(board.features.browserSync&&original&&t.side!==saved.side)throw Error('Moving a shared task between Tasks and Side tasks is for a later stage. Keep its category to preserve the shared identity.');
    if(change(b=>{
-   if(creating&&!template){const duplicate=L?.findDuplicateTask?.(b,saved.title,saved.room,saved.side);if(duplicate)throw Error(duplicate.done?'This completed task already exists in this room. Use “Do again” on the existing task or edit that task instead.':'An active task with this title already exists in this room. Edit it or choose another room or title.');}
+   if(creating&&!template)L.prepareNewTask(b,saved,taskTitleSuggestionState?.selectedTemplateId||'');
    if(template){const at=b.features.templates.findIndex(x=>x.id===t.id);const duplicate=L?.duplicateSaved(b,saved,t.id);if(duplicate&&(at<0||saved.title!==t.title||saved.room!==t.room||saved.side!==t.side))throw Error('A saved task with that name already exists in this room. Merge the existing entries instead.');if(at>=0)b.features.templates[at]=saved;else b.features.templates.unshift(saved);}
    else{const at=b.tasks.findIndex(x=>x.id===t.id);if(at<0)M.add(b,saved);else b.tasks[at]=saved;const order=b.doingOrder.filter(x=>x!==saved.id);b.doingOrder=saved.doing?(t.doing&&at>=0?b.doingOrder:[saved.id,...order]):order;}
    if(fd.has('saveCustomTool')&&!b.features.tools.some(tool=>tool.toLowerCase()===customTool.toLowerCase()))b.features.tools.push(customTool);

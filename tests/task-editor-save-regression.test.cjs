@@ -207,9 +207,9 @@ test('changing rooms or side-task mode dismisses stale matches and rematches', (
   assert.match(source.slice(start,end), /taskTitleSuggestionState\.dismissedTitle='';hideTaskTitleSuggestions\(\);renderTaskTitleSuggestion\(\)/);
 });
 
-test('new task duplicates of completed Quests explain the Do again path', () => {
-  assert.match(source, /L\?\.findDuplicateTask\?\.\(b,saved\.title,saved\.room,saved\.side\)/);
-  assert.match(source, /duplicate\.done\?'This completed task already exists in this room\. Use “Do again” on the existing task or edit that task instead\.'/);
+test('new task editor checks unfinished duplicates without blocking historical completions', () => {
+  assert.match(source, /L\.prepareNewTask\(b,saved,taskTitleSuggestionState/);
+  assert.doesNotMatch(source, /This completed task already exists in this room/);
   assert.match(source, /button\('Do again','library-reactivate'/);
 });
 

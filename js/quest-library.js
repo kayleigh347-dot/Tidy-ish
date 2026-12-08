@@ -156,7 +156,21 @@ function findDuplicateTask(board,title,room='',side=false,excludeId=''){
  return (board.tasks||[]).find(item=>item.id!==excludeId&&!item.archived&&!!item.side===!!side&&String(item.room||'')===String(room||'')&&fold(item.title)===normalized)||null;
 }
 function hasActiveDuplicate(board,title,room='',side=false,excludeId=''){
- const match=findDuplicateTask(board,title,room,side,excludeId);return !!match&&!match.done;
+ const key=savedKey({title,room,side});
+ return !!fold(title)&&(board.tasks||[]).some(t=>t.id!==excludeId&&!t.archived&&!t.done&&savedKey(t)===key);
+}
+// The Add Task form is a new occurrence, not a historical edit. Reuse an
+// explicitly chosen or unambiguous saved definition when the room/type match.
+function prepareNewTask(board,draft,preferredId=''){
+ const key=savedKey(draft);
+ const options=(board.features.templates||[]).filter(t=>savedKey(t)===key&&t.taskType===draft.taskType&&!(board.features.hiddenTemplates||[]).includes(t.id)&&kindAllowed({...t,side:false})&&!t.occasionKind&&!t.occasionSourceId&&!t.seasonMonth&&!t.generatedFrom);
+ const selected=options.find(t=>t.id===preferredId)||(options.length===1?options[0]:null);
+ const lineage=selected?savedLineage(selected):null;
+ const active=(board.tasks||[]).find(t=>!t.archived&&!t.done&&t.room===draft.room&&!!t.side===!!draft.side&&(savedKey(t)===key||(lineage&&(lineage.templateIds.has(t.templateId)||lineage.sourceIds.has(t.id)||lineage.sourceIds.has(t._sharedId)))));
+ if(active)throw Error('An unfinished task with this title already exists in this room. Use or resume that task instead.');
+ // No reactivation or rewriting of old task IDs, notes, timer records or wins.
+ if(selected)draft.templateId=selected.id;
+ return draft;
 }
 function catalogue(board,opts={}){
  const rooms=new Map((board.rooms||[]).map(r=>[r.id,r.name]));
@@ -461,5 +475,5 @@ function activateSavedBatch(board,ids,room,M){
  for(const id of selected)if(!board.features.templates.some(t=>t.id===id&&t.room===room)||board.features.hiddenTemplates.includes(id))throw Error('A selected saved task is no longer available. Nothing was added.');
  return selected.map(id=>applySavedActivation(board,savedActivationPlan(board,id,room,M),room,false,M));
 }
-return Object.freeze({catalogue,availableTags,suggestion,addSuggestion,kindAllowed,scoring,matchSavedTask,autocompleteSavedTasks,isDoLaterTask,selectDoLaterTask,draftFromSavedTask,findDuplicateTask,hasActiveDuplicate,isCustomTask,duplicateSaved,savedDuplicateGroups,recommendedSavedSurvivor,reviewDuplicateGroups,savedLineage,savedHistory,previewSavedMerge,mergeSaved,undoSavedMerge,linkedTemplate,libraryRows,roomSavedRows,attentionStatus,savedAttention,wholeTaskLast,sortSavedAttention,savedSubsectionGroups,savedSubsectionNames,setSavedSubsection,hideCustom,saveCustom,saveFromTask,removeSaved,activateSaved,savedActivationPlan,activateSavedBatch,SUGGESTIONS});
+return Object.freeze({catalogue,availableTags,suggestion,addSuggestion,kindAllowed,scoring,matchSavedTask,autocompleteSavedTasks,isDoLaterTask,selectDoLaterTask,draftFromSavedTask,findDuplicateTask,hasActiveDuplicate,prepareNewTask,isCustomTask,duplicateSaved,savedDuplicateGroups,recommendedSavedSurvivor,reviewDuplicateGroups,savedLineage,savedHistory,previewSavedMerge,mergeSaved,undoSavedMerge,linkedTemplate,libraryRows,roomSavedRows,attentionStatus,savedAttention,wholeTaskLast,sortSavedAttention,savedSubsectionGroups,savedSubsectionNames,setSavedSubsection,hideCustom,saveCustom,saveFromTask,removeSaved,activateSaved,savedActivationPlan,activateSavedBatch,SUGGESTIONS});
 });
