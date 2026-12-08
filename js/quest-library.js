@@ -316,6 +316,49 @@ function setSavedSubsection(board,ids,name,expected){
  return count;
 }
 
+// Frequency is advisory. These helpers never add calendar events, alter
+// recurrence metadata or guess a completion date from a task's name.
+function attentionDay(value){
+ const time=new Date(value);if(!Number.isFinite(+time))return '';
+ const parts=Object.fromEntries(new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',hourCycle:'h23'}).formatToParts(time).map(p=>[p.type,p.value]));
+ const d=new Date(parts.year+'-'+parts.month+'-'+parts.day+'T12:00:00Z');if(+parts.hour<3)d.setUTCDate(d.getUTCDate()-1);return d.toISOString().slice(0,10);
+}
+function attentionStatus(t,last,now=Date.now()){
+ const today=attentionDay(now),day=last?attentionDay(last):'',age=day&&today&&day<=today?Math.round((Date.parse(today)-Date.parse(day))/86400000):null;
+ const positive=v=>Number.isInteger(Number(v))&&Number(v)>0&&Number(v)<=3650?Number(v):0;
+ const days=positive(t.checkDays)||positive(t.repeatDays),months=days?0:positive(t.repeatMonths);
+ let interval=days;
+ if(!interval&&months&&age!==null){const d=new Date(day+'T12:00:00Z'),n=d.getUTCDate();d.setUTCDate(1);d.setUTCMonth(d.getUTCMonth()+months);d.setUTCDate(Math.min(n,new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,0)).getUTCDate()));interval=Math.round((Date.parse(d.toISOString().slice(0,10))-Date.parse(day))/86400000);}
+ const due=age!==null&&interval>0&&age>=interval,ratio=age!==null&&interval>0?age/interval:0,recent=age===0;
+ const score=(6-Math.max(1,Math.min(5,Number(t.priority)||3)))*10+(age===null?0:Math.min(age,365)/3)+Math.min(ratio,20)*30+({none:0,tiny:.14,small:.5,normal:1,big:2}[t.messImpact]??1)*8;
+ const label=recent?'Completed this cleaning day':age===null?'No recorded whole-task completion':due?(t.conditionMode==='condition'?'Check condition':'Ready to do')+' · '+age+' days since completion':age+' days since completion'+(interval?' · review every '+(days?days+' days':months+' months'):'');
+ return {age,interval,due,ratio,recent,score,label,eligible:!recent&&(age===null||!interval||due)};
+}
+function savedAttention(board,t,now=Date.now()){
+ const h=savedHistory(board,t),candidates=[];
+ for(const w of h.wins)if(w.taskId===w.rootId&&!w.aggregate&&Number(w.points)>0&&Number.isFinite(Date.parse(w.at)))candidates.push(w.at);
+ // Whole-parent completion is explicit evidence; never treat a lone child
+ // completion as a whole cleaning job after a partial check-off.
+ for(const r of h.roots)if(r.done&&Number.isFinite(Date.parse(r.completedAt))){
+  const ids=new Set([...(r._completionIds||[]),...(r.children||[]).map(c=>c._winId)].filter(Boolean));
+  const exact=h.wins.filter(w=>ids.has(w.id));
+  if(exact.some(w=>w._dailyLogCorrectedDate))candidates.push(exact.map(w=>w.at).sort().at(-1));
+  else if(!h.wins.some(w=>w.taskId===r.id&&(!w.rootId||w.rootId===r.id)))candidates.push(r.completedAt);
+ }
+ const last=candidates.filter(x=>attentionDay(x)<=attentionDay(now)).sort().at(-1)||'';
+ return attentionStatus(t,last,now);
+}
+function wholeTaskLast(board,t,now=Date.now()){
+ const wins=(board.features?.wins||[]).filter(w=>w.taskId===t.id&&(!w.rootId||w.rootId===t.id)&&!w.aggregate&&!w.clearTheWay&&Number(w.points)>0&&Number.isFinite(Date.parse(w.at)));
+ const exact=new Set([...(t._completionIds||[]),...(t.children||[]).map(c=>c._winId)].filter(Boolean));
+ const current=(board.features?.wins||[]).filter(w=>exact.has(w.id)&&Number.isFinite(Date.parse(w.at)));
+ const candidates=wins.map(w=>w.at);
+ if(t.done&&Number.isFinite(Date.parse(t.completedAt))){if(current.some(w=>w._dailyLogCorrectedDate))candidates.push(current.map(w=>w.at).sort().at(-1));else if(!wins.length)candidates.push(t.completedAt);}
+ return candidates.filter(x=>attentionDay(x)<=attentionDay(now)).sort().at(-1)||'';
+}
+function sortSavedAttention(board,rows,now=Date.now()){
+ return rows.map(t=>({...t,attentionStatus:savedAttention(board,t,now)})).sort((a,b)=>Number(a.attentionStatus.recent)-Number(b.attentionStatus.recent)||Number(b.attentionStatus.due)-Number(a.attentionStatus.due)||b.attentionStatus.score-a.attentionStatus.score||a.title.localeCompare(b.title,'en-GB')||a.id.localeCompare(b.id));
+}
 function roomSavedRows(board,room,sort='name'){
  const saved=libraryRows(board,{room}).saved.filter(t=>!t.hidden&&t.room===room);
  const counts=new Map(saved.map(t=>[t.id,0])),claims=new Map(),seen=new Set();
@@ -335,7 +378,7 @@ function roomSavedRows(board,room,sort='name'){
   const id=linked.values().next().value;
   if(counts.has(id))counts.set(id,counts.get(id)+1);
  }
- return saved.map(t=>({...t,recordedCompletions:counts.get(t.id)})).sort((a,b)=>(sort==='frequency'?b.recordedCompletions-a.recordedCompletions:0)||a.title.localeCompare(b.title,'en-GB')||a.id.localeCompare(b.id));
+ const rows=saved.map(t=>({...t,recordedCompletions:counts.get(t.id)}));return sort==='attention'?sortSavedAttention(board,rows):rows.sort((a,b)=>(sort==='frequency'?b.recordedCompletions-a.recordedCompletions:0)||a.title.localeCompare(b.title,'en-GB')||a.id.localeCompare(b.id));
 }
 function hideCustom(board,id,now=Date.now()){
  if(!libraryRows(board,{now}).custom.some(t=>t.id===id))throw Error('This custom library entry is no longer available.');
@@ -418,5 +461,5 @@ function activateSavedBatch(board,ids,room,M){
  for(const id of selected)if(!board.features.templates.some(t=>t.id===id&&t.room===room)||board.features.hiddenTemplates.includes(id))throw Error('A selected saved task is no longer available. Nothing was added.');
  return selected.map(id=>applySavedActivation(board,savedActivationPlan(board,id,room,M),room,false,M));
 }
-return Object.freeze({catalogue,availableTags,suggestion,addSuggestion,kindAllowed,scoring,matchSavedTask,autocompleteSavedTasks,isDoLaterTask,selectDoLaterTask,draftFromSavedTask,findDuplicateTask,hasActiveDuplicate,isCustomTask,duplicateSaved,savedDuplicateGroups,recommendedSavedSurvivor,reviewDuplicateGroups,savedLineage,savedHistory,previewSavedMerge,mergeSaved,undoSavedMerge,linkedTemplate,libraryRows,roomSavedRows,savedSubsectionGroups,savedSubsectionNames,setSavedSubsection,hideCustom,saveCustom,saveFromTask,removeSaved,activateSaved,savedActivationPlan,activateSavedBatch,SUGGESTIONS});
+return Object.freeze({catalogue,availableTags,suggestion,addSuggestion,kindAllowed,scoring,matchSavedTask,autocompleteSavedTasks,isDoLaterTask,selectDoLaterTask,draftFromSavedTask,findDuplicateTask,hasActiveDuplicate,isCustomTask,duplicateSaved,savedDuplicateGroups,recommendedSavedSurvivor,reviewDuplicateGroups,savedLineage,savedHistory,previewSavedMerge,mergeSaved,undoSavedMerge,linkedTemplate,libraryRows,roomSavedRows,attentionStatus,savedAttention,wholeTaskLast,sortSavedAttention,savedSubsectionGroups,savedSubsectionNames,setSavedSubsection,hideCustom,saveCustom,saveFromTask,removeSaved,activateSaved,savedActivationPlan,activateSavedBatch,SUGGESTIONS});
 });

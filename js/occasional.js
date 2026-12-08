@@ -118,5 +118,5 @@ function staleChecks(board,now=new Date()){
   const lastDone=candidates[0],days=lastDone?elapsed(lastDone):null;return {task:t,days,lastDone};
  }).filter(x=>x.days!==null&&x.days>=Number(x.task.checkDays)).sort((a,b)=>b.days-a.days||a.task.title.localeCompare(b.task.title));
 }
-return Object.freeze({dueTasks,staleChecks,OWNER_ROWS,seed,addSelected,previewSelected,tasks,complete,undo,validate,seasonNext,dayKey,isSeasonal,seasonalDate,seasonalGroups});
+return Object.freeze({dueTasks,staleChecks,OWNER_ROWS,seed,addSelected,previewSelected,tasks,complete,undo,validate,seasonNext,dayKey,isOccasional,isSeasonal,seasonalDate,seasonalGroups});
 });
