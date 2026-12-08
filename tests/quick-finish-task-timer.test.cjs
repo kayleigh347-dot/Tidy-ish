@@ -22,7 +22,7 @@ function fixture({child=false,nested=false,running=false,elapsed=3*MIN}={}){
  expireCleaningClock:()=>false,nextCompletionExpiry:0,$:()=>null,F:()=>ctx.board.features,
  document:{querySelectorAll:s=>s==='[data-quest-timer-task]'?[panel]:[]},alarmSignals:new Set()};
  const handlers=[' complete:',' \'child-complete\':',' \'task-clock-quick-finish\':'];
- vm.runInNewContext([line('function change('),line('function hasTimedAttempt('),block('function timerDialog(','const alarmSignals='),block('function updateClocks(){','function playTimerAlert('),'this.actions={'+handlers.map(x=>line(x).trim().replace(/,$/,'')).join(',')+'};'].join('\n'),ctx);
+ vm.runInNewContext([line('const field='),line('function change('),line('function hasTimedAttempt('),block('function timerDialog(','const alarmSignals='),block('function updateClocks(){','function playTimerAlert('),'this.actions={'+handlers.map(x=>line(x).trim().replace(/,$/,'')).join(',')+'};'].join('\n'),ctx);
  const target=()=>cid?ctx.task(root.id).children.find(c=>c.id===cid):ctx.task(root.id);
  const tap=()=>ctx.actions['task-clock-quick-finish']({dataset:{id:root.id,child:cid}});
  return {ctx,target,tap,log,quickButton,advance:ms=>{now+=ms;},now:()=>now,html:()=>{ctx.timerDialog(ctx.task(root.id),cid);return log.dialogs.at(-1).html;},snapshot:()=>JSON.stringify(ctx.board),undo:()=>ctx.actions[cid?'child-complete':'complete']({dataset:{id:root.id,child:cid}})};

@@ -716,3 +716,5 @@ body.kayleigh-writing-active .tac h3 {
 .room-scheduled-date{padding:2px 6px;color:#e3d4f3;overflow-wrap:anywhere}
 .room-scheduled-summary{padding:8px 12px;min-width:0;overflow-wrap:anywhere}
 .room-scheduled-summary p{margin:3px 0 0}
+
+.duration-fields{border:0;padding:0;margin:0 0 8px;min-width:0;width:100%}.duration-fields legend{font-size:.9rem;font-weight:600;padding:0;margin-bottom:4px}.duration-fields .columns{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}.duration-fields .field{min-width:0;margin:0}.duration-fields input{width:100%;min-width:0;box-sizing:border-box}

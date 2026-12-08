@@ -28,8 +28,8 @@ function fixture(){
 
 test('new timer dialog offers optional minutes already worked before starting',()=>{
  const start=source.indexOf('function timerDialog('),end=source.indexOf('\nfunction finishTimed(',start),timerDialog=source.slice(start,end);
- assert.ok(timerDialog.includes('Minutes already worked (optional)'),'timer dialog explains the optional elapsed-time field');
- assert.ok(/id="quest-timer-elapsed-minutes" type="number"[^`]*min="0"[^`]*step="0\.1"/.test(timerDialog),'elapsed minutes use a non-negative decimal number input');
+ assert.ok(timerDialog.includes('Time already worked (optional)'),'timer dialog explains the optional elapsed-time field');
+ assert.ok(timerDialog.includes('id="quest-timer-elapsed-minutes" inputmode="decimal" min="0" step="any"'),'elapsed field remains decimal');
 });
 
 test('elapsed-minute conversion accepts blank and decimals and rejects invalid or unsafe values',()=>{

@@ -7,7 +7,7 @@
   <meta name="description" content="Tidyish: a household task organiser">
   <title>Tidyish</title>
   <link rel="icon" type="image/svg+xml" href="assets/icons/tidyish-icon.svg">
-  <link rel="stylesheet" href="css/style.css?v=20261104-laundry-single-load1-interface2-subtasktimer2-masterportrait2-roomchildstrike2-kayleighwriting1-fontreadability2-fontcards1-roomelapsed1-pausedtasks1-roomscheduled1">
+  <link rel="stylesheet" href="css/style.css?v=20261104-laundry-single-load1-interface2-subtasktimer2-masterportrait2-roomchildstrike2-kayleighwriting1-fontreadability2-fontcards1-roomelapsed1-pausedtasks1-roomscheduled1-hoursminutes1">
   <link rel="stylesheet" href="css/activity-calendar.css?v=11B">
   <link rel="stylesheet" href="css/calendar-data-gifts.css?v=20261102-gift-people-checkoff-christmasb1-giftbulk2-giftimport1-bulkdate1">
   <link rel="stylesheet" href="css/quest-focus.css?v=20261126-focus-task-selection1-focusnav1-clearway-links1-focuscontrols1">
@@ -48,8 +48,8 @@
   <script defer src="js/activity-calendar.js?v=20261102-build31-webp1"></script>
   <script defer src="js/activity-calendar-host.js?v=11B"></script>
   <script defer src="js/backup-tools.js?v=20261112-connected1-routines1-seasonal1b1-seasonal1c1-seasonal1c2-seasonalshare1-christmasb3a1"></script>
-  <script defer src="js/focus-timer.js"></script>
-  <script defer src="js/quest-time-core.js?v=3-focusbreak1-elapsedentry1-reusablelearning1"></script>
+  <script defer src="js/focus-timer.js?v=hoursminutes1"></script>
+  <script defer src="js/quest-time-core.js?v=3-focusbreak1-elapsedentry1-reusablelearning1-hoursminutes1"></script>
   <script defer src="js/focus-break-timer.js?v=20261127-between-task1"></script>
   <script defer src="js/focus-tools.js?v=20261101-step13"></script>
   <script defer src="js/drag-core.js?v=20261104-palette8"></script>
@@ -57,14 +57,14 @@
   <script defer src="js/tidy-schedule-engine.js?v=20261028-management1"></script>
   <script defer src="js/tidy-schedule-wizard.js?v=20261028-management1"></script>
   <script defer src="js/quest-focus.js?v=20261126-focus-task-selection1-reusablelearning1"></script>
-  <script defer src="js/quest-focus-ui.js?v=20261126-focus-task-selection1-focusresume1-focusnav1-clearway-links1-clearwayrecovery1-focuscontrols1-focusterminology1"></script>
+  <script defer src="js/quest-focus-ui.js?v=20261126-focus-task-selection1-focusresume1-focusnav1-clearway-links1-clearwayrecovery1-focuscontrols1-focusterminology1-hoursminutes1"></script>
   <script defer src="js/location-book.js?v=20261101-step14-bin30"></script>
   <script defer src="js/local-storage-codec.js?v=20261101-storage-quota-fix2"></script>
-  <script defer src="js/daily-log-host.js?v=20261114-stage2"></script>
+  <script defer src="js/daily-log-host.js?v=20261114-stage2-hoursminutes1"></script>
   <link rel="stylesheet" href="css/seasonal-theme.css?v=christmastrees1b-sleighbells1">
   <script defer src="js/seasonal-theme.js?v=christmastrees1b-sleighbells1"></script>
   <script defer src="js/timer-alarm-audio.js?v=20261128-timer-alarm2"></script>
-  <script defer src="js/app.js?v=20261127-task-timer-alarm1-task-data-daily-view1-issue02a1-layoutbundle1-management1-cardhotfix1-routines1-libraryheader1-occasionaltab1-interface1-timedcompletion1-subtasktimer1-masterportrait2-libraryrepeat1-seasonaltab1-kayleighwriting1-seasonal2a1-seasonal2b1-seasonal2c1-workloada2-christmasb1-seasonalshare1-taskcheck1-christmashome1-christmasb2a1-christmasb3a1-christmasart1-dolater1-christmastrees1-jingle1-fontcards1-taskcardart1-focusresume1-focusnav1-timeralarmfix1-focusbreak2-elapsedentry1-doingcollapse1-seasonalhomecomplete1-liftduedate1-petcaretabs1-littleoftenlayout1-customcycleaccess1-customlaundryshare1-laundrypause1-laundryaudio1-clearway-links1-movemain1-dragchildline2-cleaningclock1-giftbulk1-cleaningclocktop1-quickfinish1-sleighbells1-clearwayrecovery1-task-data-rebuild1-giftphoto1-cleaningmanual1-roomsaved1-littleoftencompact1-laundryquiet1-focusterminology1-seasonalhomedone1-quickaddbulk1-cat-tray-doing1-dailytime1-backupconnect1-messimpact1-roomelapsed1-lastsubtask1-pausedtasks1-savedmerge1-quickaddhistory1-subsections1-roomtabback1-sortingfollowup2-storageguard1-roomscheduled1-bulkdate1-completionname1-taskdatagroups1-correctedretention1-reusablelearning1-correctionaccuracy1-ordinaryrec1-exactdataundo1-owneranswers1"></script>
+  <script defer src="js/app.js?v=20261127-task-timer-alarm1-task-data-daily-view1-issue02a1-layoutbundle1-management1-cardhotfix1-routines1-libraryheader1-occasionaltab1-interface1-timedcompletion1-subtasktimer1-masterportrait2-libraryrepeat1-seasonaltab1-kayleighwriting1-seasonal2a1-seasonal2b1-seasonal2c1-workloada2-christmasb1-seasonalshare1-taskcheck1-christmashome1-christmasb2a1-christmasb3a1-christmasart1-dolater1-christmastrees1-jingle1-fontcards1-taskcardart1-focusresume1-focusnav1-timeralarmfix1-focusbreak2-elapsedentry1-doingcollapse1-seasonalhomecomplete1-liftduedate1-petcaretabs1-littleoftenlayout1-customcycleaccess1-customlaundryshare1-laundrypause1-laundryaudio1-clearway-links1-movemain1-dragchildline2-cleaningclock1-giftbulk1-cleaningclocktop1-quickfinish1-sleighbells1-clearwayrecovery1-task-data-rebuild1-giftphoto1-cleaningmanual1-roomsaved1-littleoftencompact1-laundryquiet1-focusterminology1-seasonalhomedone1-quickaddbulk1-cat-tray-doing1-dailytime1-backupconnect1-messimpact1-roomelapsed1-lastsubtask1-pausedtasks1-savedmerge1-quickaddhistory1-subsections1-roomtabback1-sortingfollowup2-storageguard1-roomscheduled1-bulkdate1-completionname1-taskdatagroups1-correctedretention1-reusablelearning1-correctionaccuracy1-ordinaryrec1-exactdataundo1-owneranswers1-hoursminutes1"></script>
   <script>
     window.TidyHouseholdProject = {
       url: 'https://gqikvylolskkmobvmxrj.supabase.co',

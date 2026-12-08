@@ -101,13 +101,14 @@ function formatMinutes(value) {
   return remainder ? hours + ' hr ' + remainder + ' min' : hours + (hours === 1 ? ' hr' : ' hrs');
 }
 
-function durationInMinutes(values) {
-  if (values.unit !== 'minutes' && values.unit !== 'hours') throw Error('Choose minutes or hours for the distraction duration.');
-  const amount = Number(values.minutes);
-  const total = amount * (values.unit === 'hours' ? 60 : 1);
-  if (!Number.isInteger(amount) || amount < 1 || !Number.isInteger(total) || total > 1440) {
-    throw Error('Enter a distraction duration from 1 minute to 24 hours.');
-  }
+function durationInMinutes(values, optional = false) {
+  const rawHours = String(values.hours ?? '').trim(), rawMinutes = String(values.minutes ?? '').trim();
+  if (!rawHours && !rawMinutes && optional) return { ...values, minutes: '' };
+  // Keep legacy unit payloads readable without changing stored record units.
+  const legacy = values.hours === undefined && values.unit === 'hours';
+  if (rawHours && !/^\d+$/.test(rawHours) || rawMinutes && !/^\d+$/.test(rawMinutes)) throw Error('Enter whole hours and minutes.');
+  const total = Number(rawHours || 0) * 60 + Number(rawMinutes || 0) * (legacy ? 60 : 1);
+  if (!Number.isInteger(total) || total < 1 || total > 1440) throw Error('Enter a duration from 1 minute to 24 hours.');
   return { ...values, minutes: String(total) };
 }
 
@@ -361,7 +362,8 @@ export function mountTaskDataAddon(root, options = {}) {
         value: room.id || room.value || '', label: room.name || room.label || room.id || 'Room'
       }))], 'general')),
       labeled('Date', input('date', 'date', selectedDate, { required: true })),
-      labeled('Time spent (optional, minutes)', input('number', 'minutes', '', { min: 1, max: 1440, step: 1 }))
+      labeled('Hours spent (optional)', input('number', 'hours', '', { min: 0, max: 24, step: 1 })),
+      labeled('Minutes spent (optional)', input('number', 'minutes', '', { min: 0, max: 1440, step: 1 }))
     );
     activityForm.append(activityGrid);
     activityForm.append(labeled('Description (optional)', textarea('description', '', { rows: 2, maxLength: 600 })));
@@ -381,8 +383,8 @@ export function mountTaskDataAddon(root, options = {}) {
     const distractionGrid = element('div', 'tdl-form-grid');
     append(distractionGrid,
       labeled('What distracted you?', input('text', 'description', '', { required: true, maxLength: 220, autocomplete: 'off' })),
-      labeled('Time spent', input('number', 'minutes', '', { required: true, min: 1, max: 1440, step: 1 })),
-      labeled('Duration unit', select('unit', [{ value: 'minutes', label: 'Minutes' }, { value: 'hours', label: 'Hours' }], 'minutes')),
+      labeled('Hours spent', input('number', 'hours', '', { min: 0, max: 24, step: 1 })),
+      labeled('Minutes spent', input('number', 'minutes', '', { min: 0, max: 1440, step: 1 })),
       labeled('Date', input('date', 'date', selectedDate, { required: true })));
     distractionForm.append(distractionGrid, element('button', 'tdl-button tdl-primary', 'Log distraction'));
     wrapper.append(section('Log a distraction', distractionForm));
@@ -398,15 +400,14 @@ export function mountTaskDataAddon(root, options = {}) {
       controls.append(button('Delete', 'delete-distraction', { recordId: item.recordId }));
       append(row, summary, controls);
       if (editingDistractionId === item.recordId) {
-        const unit = item.minutes % 60 === 0 ? 'hours' : 'minutes';
-        const amount = unit === 'hours' ? item.minutes / 60 : item.minutes;
+        const hours = Math.floor(item.minutes / 60), remainder = item.minutes % 60;
         const editForm = element('form', 'tdl-form tdl-edit-form');
         editForm.dataset.kind = 'edit-distraction';
         editForm.dataset.recordId = item.recordId;
         append(editForm,
           labeled('Description', input('text', 'description', item.description, { required: true, maxLength: 220 })),
-          labeled('Time spent', input('number', 'minutes', amount, { required: true, min: 1, max: 1440, step: 1 })),
-          labeled('Duration unit', select('unit', [{ value: 'minutes', label: 'Minutes' }, { value: 'hours', label: 'Hours' }], unit)),
+          labeled('Hours spent', input('number', 'hours', hours, { min: 0, max: 24, step: 1 })),
+          labeled('Minutes spent', input('number', 'minutes', remainder, { min: 0, max: 1440, step: 1 })),
           labeled('Date', input('date', 'date', item.date, { required: true })),
           element('button', 'tdl-button tdl-primary', 'Save changes'),
           button('Cancel', 'cancel-edit'));
@@ -486,7 +487,7 @@ export function mountTaskDataAddon(root, options = {}) {
     const kind = form.dataset.kind;
     try {
       if (kind === 'activity') {
-        completeMutation(addAchievement(state, values, { now: now() }), 'Activity saved.');
+        completeMutation(addAchievement(state, durationInMinutes(values, true), { now: now() }), 'Activity saved.');
       } else if (kind === 'daily-total') {
         completeMutation(setDailyTotal(state, values.date, values.total, { now: now() }), 'Daily total saved.');
       } else if (kind === 'distraction') {

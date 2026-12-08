@@ -18,7 +18,7 @@ test('clock-in dialog records already spent time in the independent cleaning ses
   closeDialog:value=>log.closed=value
  };
  vm.runInNewContext(source.slice(begin,end),ctx);ctx.startCleaningClock();
- assert.equal(log.title,'Clock in');assert.match(log.body,/Minutes already spent/);assert.match(log.body,/task timers/i);assert.equal(log.options.saveLabel,'Clock in');
+ assert.equal(log.title,'Clock in');assert.match(log.body,/Time already spent/);assert.match(log.body,/task timers/i);assert.equal(log.options.saveLabel,'Clock in');
  log.onSave({get:name=>name==='alreadySpentMinutes'?'20':''});
  assert.equal(M.cleaningActive(board).startedAt,start);assert.equal(M.cleaningElapsed(M.cleaningActive(board),now),20*60000);assert.equal(log.closed,true);
  assert.match(source,/['"]cleaning-start['"]\s*:\s*(?:\(\)=>)?startCleaningClock/);

@@ -91,6 +91,18 @@
   const remaining=budget-elapsed,threshold=Math.max(budget+BUFFER_MS,Number(alarmNextAtMs)||0);
   return {phase:remaining>0?'countdown':'overtime',shownMs:Math.abs(remaining),overdue:remaining<=0,alarmDue:remaining<=0&&!alarmDismissed&&elapsed>=threshold};
  }
- function format(ms){const seconds=Math.floor(Math.max(0,ms)/1000);return `${String(Math.floor(seconds/60)).padStart(2,'0')}:${String(seconds%60).padStart(2,'0')}`;}
- return Object.freeze({BUFFER_MS,REPEAT_MS,SNOOZE_MS,RECENT_LIMIT,DECAY,average,weightedAverageMs,learningTemplateId,learningSamples,learnedFor,ownerOf,suggested,hasAttempt,focusQuestCompleted,focusQuestCompletionId,status,format,valid,distraction,elapsedMinutesToMs,learningDuration});
+ function durationMinutes(hours,minutes,max=Number.MAX_SAFE_INTEGER/60000){
+  const h=String(hours??'').trim(),m=String(minutes??'').trim();
+  if(!h&&!m)return null;
+  if(h&&!/^\d+$/.test(h)||m&&!/^\d+(?:\.\d+)?$/.test(m))throw Error('Enter valid non-negative elapsed time in hours and minutes.');
+  const n=Number(h||0)*60+Number(m||0);
+  if(!Number.isFinite(n)||n>max||!Number.isSafeInteger(Math.round(n*60000)))throw Error('Elapsed time exceeds the allowed duration.');
+  return n;
+ }
+ function formatMinutes(minutes){
+  const n=Math.max(0,Math.round(Number(minutes)||0)),h=Math.floor(n/60),m=n%60;
+  return h?h+'h '+m+'m':m+' min';
+ }
+ function format(ms){const seconds=Math.floor(Math.max(0,Number(ms)||0)/1000),hours=Math.floor(seconds/3600),minutes=Math.floor(seconds/60)%60;return (hours?String(hours)+':':'')+String(minutes).padStart(2,'0')+':'+String(seconds%60).padStart(2,'0');}
+ return Object.freeze({BUFFER_MS,REPEAT_MS,SNOOZE_MS,RECENT_LIMIT,DECAY,average,weightedAverageMs,learningTemplateId,learningSamples,learnedFor,ownerOf,suggested,hasAttempt,focusQuestCompleted,focusQuestCompletionId,status,format,formatMinutes,durationMinutes,valid,distraction,elapsedMinutesToMs,learningDuration});
 });
