@@ -159,8 +159,21 @@
       if(standard.length)return offer('laundry',standard[0].slot,standard[0]);
       return offer('uniform','',f._uniformUndo);
     }
-    const roots=(board.tasks||[]).filter(t=>t.id===taskId||(t.children||[]).some(c=>c.id===taskId));
-    if(!['task','side'].includes(kind)||roots.length!==1)return blocked('The original task or workflow cannot be identified safely.');
+    const tasks=board.tasks||[],roots=tasks.filter(t=>t.id===taskId||(t.children||[]).some(c=>c.id===taskId));
+    if(!['task','side'].includes(kind))return blocked('The original task or workflow cannot be identified safely.');
+    // A removed subtask may have an intact historical award but no live
+    // child. Its explicit parent identity must still resolve to one ordinary
+    // unfinished task. Never guess from a title or recreate a missing task.
+    if(roots.length===0&&w.rootId&&w.rootId!==taskId){
+      const parents=tasks.filter(t=>t.id===w.rootId||t._sharedId===w.rootId);
+      const p=parents.length===1?parents[0]:null;
+      const aliases=tasks.some(t=>t._sharedId===taskId||(t.children||[]).some(c=>c._sharedId===taskId));
+      const liveReference=tasks.some(t=>(t._completionIds||[]).includes(id)||(t._finishState?.added||[]).includes(id)||(t._finishState?.before||[]).some(c=>c.id===taskId||c.winId===id)||(t.children||[]).some(c=>c._winId===id));
+      if(p&&!aliases&&!liveReference&&!p.done&&!p.archived&&!p.scheduleMakerManaged&&!p.tidyScheduleV3&&!p.occasionKind&&!p.occasionSourceId&&!p.baseScheduleKey&&!p.seasonMonth&&p.section!=='Seasonal'&&!p.littleOften&&!p.careTask&&!p.dailyGrind&&!p._cycle&&!p.generatedFrom&&!p.warningEnabled&&!!p.side===(kind==='side')&&String(p.room||'')===String(w.room||'')){
+        return offer('historical-child',p.id,p);
+      }
+    }
+    if(roots.length!==1)return blocked('The original task or workflow cannot be identified safely.');
     const root=roots[0],child=(root.children||[]).find(c=>c.id===taskId);
     if(root.scheduleMakerManaged||root.tidyScheduleV3||root.section==='Seasonal'&&!(root.occasionKind==='occasional'&&root.taskType==='maintenance')||root.occasionKind&&!(root.occasionKind==='occasional'&&root.occasionalActive===true)||root.littleOften||root._cycle)return blocked('Use the original workflow to Undo this managed completion.');
     if(w.rootId&&w.rootId!==root.id&&w.rootId!==root._sharedId)return blocked('Completion belongs to a different task family.');
@@ -181,6 +194,7 @@
       case 'custom-laundry':M.undoCustomStep(board,p.key,id);break;
       case 'laundry':M.undoLaundry(board,p.key);break;
       case 'uniform':M.undoUniform(board);break;
+      case 'historical-child':
       case 'ordinary':if(!M.undoCompletion(board,id,owner).removed)throw Error('Completion unavailable.');break;
       default:throw Error('Unsupported completion.');
     }

@@ -1021,7 +1021,7 @@ function taskDataUndoAllowed(win){return !!window.TidyTaskData?.completionUndoPl
 function undoDataRecord(id){
  const TD=window.TidyTaskData,win=F().wins.find(w=>w.id===id),plan=TD.completionUndoPlan(board,id);
  if(!win||!plan.allowed){notice(plan.reason||'Completion unavailable.');return;}
- const detail=['laundry','custom-laundry','uniform'].includes(plan.action)?' Its latest laundry step is restored.':plan.action==='occasional'?' Its previous due date is restored.':' Its original task history is retained.';
+ const detail=['laundry','custom-laundry','uniform'].includes(plan.action)?' Its latest laundry step is restored.':plan.action==='occasional'?' Its previous due date is restored.':plan.action==='historical-child'?' This subtask is no longer in the task list. No task will be restarted.':' Its other completion history is retained.';
  confirmDialog('Undo this completion?', 'Remove only “'+(win.title||'this completion')+'” and its awarded points.'+detail+' Other completion records and saved time are kept.',()=>{
   if(pendingExternal){notice('Data changed on another device. Reopen the review.');return false;}
   if(!change(b=>TD.applyCompletionUndo(b,id,plan.signature,{M,CARE,OCC,owner:TIME.ownerOf(b)})))return false;
@@ -1048,7 +1048,7 @@ function taskDataOrphanAttempts(historyBoard,owner){
 }
 function dataCompletionRowRebuild(win,withPoints=true){
  const title=String(win.title||'Completed task'),date=window.TidyTaskData?.completionDay(win)||'Date not recorded',details=`${taskDataDayLabel(date)} · ${String(win.person||'Unattributed')}${withPoints?` · ${Number(win.points)||0} point${Number(win.points)===1?'':'s'}`:''}`;
- const undo=taskDataUndoAllowed(win)?button('Undo','data-undo-completion',win.id,'ghost data-completion-undo',`aria-label="Undo only this completion: ${esc(title)}"`):'';
+ const undo=taskDataUndoAllowed(win)?button('Undo','data-undo-completion',win.id,'ghost data-completion-undo',`aria-label="Undo only this completion: ${esc(title)}"`):button('Undo info','data-undo-completion',win.id,'ghost',`aria-label="Why Undo is unavailable: ${esc(title)}"`);
  return `<article class="data-completion data-completion-record"><div class="data-completion-line"><strong>${esc(title)}</strong><span class="data-completion-meta">${esc(details)}</span></div><div class="data-record-actions">${button('Edit','data-edit-completion',win.id,'ghost data-completion-edit',`aria-label="Edit completion: ${esc(title)}"`)}${undo}</div></article>`;
 }
 function taskDataTaskDetail(){

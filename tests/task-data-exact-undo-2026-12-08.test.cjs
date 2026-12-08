@@ -39,3 +39,42 @@ test('care stale confirmation and duplicate IDs cannot remove any record',()=>{
  const b=M.board();CARE.complete(b,'cat',()=> 'care');const p=TD.completionUndoPlan(b,'care');b.features.wins[0].title='Changed';const before=JSON.stringify(b);
  assert.throws(()=>TD.applyCompletionUndo(b,'care',p.signature,deps(b)),/changed/);assert.equal(JSON.stringify(b),before);
 });
+
+test('removed ordinary subtask with explicit intact parent can undo historical award only',()=>{
+ const b=M.board(),p=M.task({id:'parent',title:'Clean room',room:'kitchen',children:[M.child({id:'removed-child',title:'Old step'}),M.child({id:'remaining',title:'Other step'})]});
+ M.add(b,p);M.completeChild(b,p.id,'removed-child',true);
+ const id=p.children[0]._winId;
+ p.children=p.children.filter(c=>c.id!=='removed-child');
+ b.features.questTimings.push({id:'saved-time',taskId:'removed-child',owner:T.ownerOf(b),durationMs:45000,completionWinIds:[id]});
+ b.features.wins.push({id:'other',taskId:'other',points:1});
+ const original=JSON.stringify(p);
+ assert.equal(undo(b,id),'historical-child');
+ assert.equal(JSON.stringify(p),original);
+ assert.deepEqual(b.features.wins.map(w=>w.id),['other']);
+ assert.equal(b.features.questTimings[0].durationMs,45000);
+ assert.deepEqual(b.features.questTimings[0].completionWinIds,[]);
+});
+test('removed child refuses ambiguous parent, managed workflow, active identity and stale review',()=>{
+ const b=M.board(),p=M.task({id:'parent',room:'kitchen'});M.add(b,p);
+ b.features.wins.push({id:'old',taskId:'missing',rootId:p.id,room:'kitchen',points:1});
+ const plan=TD.completionUndoPlan(b,'old');assert.equal(plan.action,'historical-child');
+ p._completionIds=['old'];assert.equal(TD.completionUndoPlan(b,'old').allowed,false);
+ delete p._completionIds;
+ p.occasionKind='occasional';assert.equal(TD.completionUndoPlan(b,'old').allowed,false);
+ delete p.occasionKind;p.done=true;assert.equal(TD.completionUndoPlan(b,'old').allowed,false);p.done=false;
+ p.notes='New instructions';const before=JSON.stringify(b);
+ assert.throws(()=>TD.applyCompletionUndo(b,'old',plan.signature,deps(b)),/changed/);
+ assert.equal(JSON.stringify(b),before);
+});
+test('custom laundry latest step Undo preserves other loads and restores only its snapshot',()=>{
+ const b=M.board(),def=M.saveCustomCycle(b,'',{name:'Bedding',steps:['Wash','Dry','Put away'],reminderAfterFirst:true});
+ const l=M.startCustomLoad(b,def.id),other=M.startCustomLoad(b,def.id);
+ const first=M.completeCustomStep(b,l.id,Date.now()-7200000);
+ const later=M.completeCustomStep(b,l.id,Date.now()-3600000);
+ M.completeCustomStep(b,other.id,Date.now()-3600000);
+ const otherBefore=JSON.stringify(other);
+ assert.equal(TD.completionUndoPlan(b,first.id).allowed,false);
+ assert.equal(undo(b,later.id),'custom-laundry');
+ assert.equal(l.step,1);assert.equal(JSON.stringify(other),otherBefore);
+ assert.ok(b.features.wins.some(w=>w.id===first.id));
+});
