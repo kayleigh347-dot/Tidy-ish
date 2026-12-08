@@ -44,7 +44,7 @@ function rank(board,opts={}){
  if(opts.includeSaved&&L&&M){
   const hidden=new Set(board.features?.hiddenTemplates||[]);
   for(const t of board.features?.templates||[]){
-   if(hidden.has(t.id)||t.side||t.archived||t.occasionKind||t.calendarEnabled===true||t.scheduleMakerManaged||t.tidyScheduleV3||t.littleOften||t.oneOff||t.showInSuggestions===false||['care','laundry','little-often','pet','plant'].includes(t.taskType)||room&&t.room!==room)continue;
+   if(hidden.has(t.id)||t.side||t.archived||t.occasionKind||t.section==='Seasonal'||t.scheduleMakerManaged||t.tidyScheduleV3||t.littleOften||t.oneOff||t.showInSuggestions===false||['care','laundry','little-often','pet','plant'].includes(t.taskType)||room&&t.room!==room)continue;
    let plan;try{plan=L.savedActivationPlan(board,t.id,t.room,M);}catch{continue;}
    if(!['added','reopened'].includes(plan.status))continue;
    const status=L.savedAttention(board,t,now);if(!status.eligible)continue;

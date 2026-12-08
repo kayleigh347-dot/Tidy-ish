@@ -670,6 +670,31 @@
     });
     if(removed.size)b.doingOrder=b.doingOrder.filter(id=>!removed.has(id));
   }
+  // Occasional work is the original reusable task, explicitly activated.
+  // Only a whole completion advances its reminder. No second award or task.
+  function advanceOccasional(t,day){
+    if(t.occasionKind!=='occasional'||t.section==='Seasonal'&&t.taskType!=='maintenance'||t.occasionalActive!==true&&!t.doing&&!t.startedAt&&!t.elapsed&&!(t.children||[]).some(c=>c.done||c.startedAt||c.elapsed))return false;
+    t.occasionalActive=true;
+    const old={nextDue:t.nextDue||'',firstDue:t.calendarSchedule?.firstDue??null};
+    const m=Number(t.seasonMonth),d=Number(t.seasonDay)||15;
+    if(Number.isInteger(m)&&m>=1&&m<=12){
+      const dateFor=y=>{const last=new Date(Date.UTC(y,m,0)).getUTCDate();return y+'-'+String(m).padStart(2,'0')+'-'+String(Math.min(Math.max(d,1),last)).padStart(2,'0');};
+      const year=Number(day.slice(0,4)),candidate=dateFor(year);t.nextDue=candidate>day?candidate:dateFor(year+1);
+    }else if(t.calendarSchedule?.unit==='once')t.nextDue='';
+    else if(t.calendarSchedule?.unit==='months'&&Number(t.calendarSchedule.every)>0)t.nextDue=months(day,Number(t.calendarSchedule.every));
+    else if(t.calendarSchedule?.unit==='days'&&Number(t.calendarSchedule.every)>0)t.nextDue=plus(day,Number(t.calendarSchedule.every));
+    else if(Number(t.repeatMonths)>0)t.nextDue=months(day,Number(t.repeatMonths));
+    else if(Number(t.repeatDays)>0)t.nextDue=plus(day,Number(t.repeatDays));
+    else t.nextDue='';
+    if(t.calendarSchedule)t.calendarSchedule.firstDue=t.nextDue;
+    t.occasionalPreviousDue=old;return true;
+  }
+  function restoreOccasional(t){
+    if(t.occasionKind!=='occasional'||!t.occasionalPreviousDue)return;
+    const old=t.occasionalPreviousDue;t.nextDue=old.nextDue||'';
+    if(t.calendarSchedule)t.calendarSchedule.firstDue=old.firstDue??'';
+    delete t.occasionalPreviousDue;t.occasionalActive=true;
+  }
   function finish(b,id,done=true){
     const t=b.tasks.find(x=>x.id===id);if(!t||!!t.done===!!done)return;
     if(done){
@@ -685,7 +710,7 @@
       t.children.forEach(c=>{c.done=true;c.elapsed=time(c);c.startedAt=0;});
       t.elapsed=time(t);t.startedAt=0;t.done=true;t.completedAt=new Date().toISOString();if(t.scheduleMakerManaged)t.scheduleActive=false;
       const completedDay=ukCompletionDay(t.completedAt);
-      if(repeat(t))t.nextDue=next(t,completedDay);
+      if(!advanceOccasional(t,completedDay)&&repeat(t))t.nextDue=next(t,completedDay);
       if(t.warningEnabled){t.warningUndo={warningNextDue:t.warningNextDue||'',warningLastCompletedAt:t.warningLastCompletedAt||''};t.warningLastCompletedAt=t.completedAt;t.warningNextDue=Number(t.warningRepeatDays)>0?plus(completedDay,Number(t.warningRepeatDays)):'';}
       if(t.children.length)followup(b,t,t);
     }else{
@@ -696,7 +721,7 @@
       b.features.wins=b.features.wins.filter(w=>!undoIds.has(w.id));
       b.features.questTimings=b.features.questTimings.filter(r=>!Array.isArray(r.completionWinIds)||!r.completionWinIds.some(id=>undoIds.has(id)));
       t.children.forEach((c,i)=>{const previous=state?.before.find(x=>x.id===c.id);c.done=previous?previous.done:!!t.undoChildren[i];if(previous){if(previous.winId)c._winId=previous.winId;else delete c._winId;}else if(undoIds.has(c._winId))delete c._winId;});
-      t.done=false;t.completedAt='';if(state){t.nextDue=state.nextDue;if(t.scheduleMakerManaged)t.scheduleActive=!!state.scheduleActive;}const warningBefore=state||t.warningUndo;if(warningBefore){t.warningNextDue=warningBefore.warningNextDue||'';t.warningLastCompletedAt=warningBefore.warningLastCompletedAt||'';}delete t.warningUndo;delete t._finishState;delete t._completionIds;
+      t.done=false;t.completedAt='';if(state){t.nextDue=state.nextDue;if(t.scheduleMakerManaged)t.scheduleActive=!!state.scheduleActive;}restoreOccasional(t);const warningBefore=state||t.warningUndo;if(warningBefore){t.warningNextDue=warningBefore.warningNextDue||'';t.warningLastCompletedAt=warningBefore.warningLastCompletedAt||'';}delete t.warningUndo;delete t._finishState;delete t._completionIds;
       removeUndoneFollowups(b,undoIds);
     }
   }
@@ -706,7 +731,7 @@
     if(!t?.done)return t;
     t.done=false;t.completedAt='';t.elapsed=0;t.startedAt=0;
     t._canUndoFamily=false;
-    delete t._finishState;delete t._completionIds;delete t.undoChildren;delete t.warningUndo;
+    delete t._finishState;delete t._completionIds;delete t.undoChildren;delete t.warningUndo;delete t.occasionalPreviousDue;delete t._occasionalUndo;
     for(const c of t.children){c.done=false;c.elapsed=0;c.startedAt=0;delete c._winId;}
     return t;
   }
@@ -736,8 +761,8 @@
     // Parent subtasks reflect the completion status of their children.
     for(let i=0;i<t.children.length;i++)for(const p of t.children){const children=t.children.filter(x=>x.parentId===p.id);if(children.length)p.done=children.every(x=>x.done);}
     const all=t.children.every(x=>x.done);
-    if(done&&all&&!t.done){t.done=true;t.completedAt=new Date().toISOString();if(t.scheduleMakerManaged)t.scheduleActive=false;t._canUndoFamily=true;t.undoChildren=[...before.values()].map(x=>x.done);t._completionIds=t.children.map(x=>x._winId).filter(Boolean);t._finishState={before:[...before].map(([id,state])=>({id,...state})),added:changedWinIds,nextDue:t.nextDue||'',warningNextDue:t.warningNextDue||'',warningLastCompletedAt:t.warningLastCompletedAt||''};const completedDay=ukCompletionDay(t.completedAt);if(repeat(t))t.nextDue=next(t,completedDay);if(t.warningEnabled){t.warningUndo={warningNextDue:t.warningNextDue||'',warningLastCompletedAt:t.warningLastCompletedAt||''};t.warningLastCompletedAt=t.completedAt;t.warningNextDue=Number(t.warningRepeatDays)>0?plus(completedDay,Number(t.warningRepeatDays)):'';}}
-    if(!done&&t.done){const state=t._finishState||t.warningUndo;t.done=false;t.completedAt='';if(state){t.warningNextDue=state.warningNextDue||'';t.warningLastCompletedAt=state.warningLastCompletedAt||'';}delete t.warningUndo;delete t._finishState;}
+    if(done&&all&&!t.done){t.done=true;t.completedAt=new Date().toISOString();if(t.scheduleMakerManaged)t.scheduleActive=false;t._canUndoFamily=true;t.undoChildren=[...before.values()].map(x=>x.done);t._completionIds=t.children.map(x=>x._winId).filter(Boolean);t._finishState={before:[...before].map(([id,state])=>({id,...state})),added:changedWinIds,nextDue:t.nextDue||'',warningNextDue:t.warningNextDue||'',warningLastCompletedAt:t.warningLastCompletedAt||''};const completedDay=ukCompletionDay(t.completedAt);if(!advanceOccasional(t,completedDay)&&repeat(t))t.nextDue=next(t,completedDay);if(t.warningEnabled){t.warningUndo={warningNextDue:t.warningNextDue||'',warningLastCompletedAt:t.warningLastCompletedAt||''};t.warningLastCompletedAt=t.completedAt;t.warningNextDue=Number(t.warningRepeatDays)>0?plus(completedDay,Number(t.warningRepeatDays)):'';}}
+    if(!done&&t.done){const state=t._finishState||t.warningUndo;t.done=false;t.completedAt='';restoreOccasional(t);if(state){t.warningNextDue=state.warningNextDue||'';t.warningLastCompletedAt=state.warningLastCompletedAt||'';}delete t.warningUndo;delete t._finishState;}
   }
   function undoCompletion(b,winId,owner=''){
     const win=b.features.wins.find(row=>row?.id===winId);if(!win)return {removed:false,taskUpdated:false};
@@ -758,6 +783,7 @@
     }
     root.done=false;root.completedAt='';root._completionIds=(root._completionIds||[]).filter(id=>id!==winId);
     if(state){root.nextDue=state.nextDue||'';if(root.scheduleMakerManaged)root.scheduleActive=!!state.scheduleActive;root.warningNextDue=state.warningNextDue||'';root.warningLastCompletedAt=state.warningLastCompletedAt||'';}
+    restoreOccasional(root);
     delete root.warningUndo;
     if(state){state.added=(state.added||[]).filter(id=>id!==winId);if(!root._completionIds.length){delete root._finishState;delete root._completionIds;}}
     else if(!root._completionIds.length)delete root._completionIds;
@@ -774,7 +800,7 @@
     return b;
   }
   function eligibleLeaves(b,roomId,today=date()) {
-    return b.tasks.filter(t=>t.room===roomId&&!t.side&&!t.done&&!t.littleOften&&t.taskType!=='little-often'&&t.taskType!=='laundry'&&!paused(t,today)&&(!t.nextDue||t.nextDue<=today))
+    return b.tasks.filter(t=>t.room===roomId&&!t.side&&!t.done&&!t.occasionKind&&t.section!=='Seasonal'&&!t.littleOften&&t.taskType!=='little-often'&&t.taskType!=='laundry'&&!paused(t,today)&&(!t.nextDue||t.nextDue<=today))
       .flatMap(t=>{const overdue=t.dueDate?Math.max(0,Math.min(14,Math.floor((parseDay(today)-parseDay(t.dueDate))/86400000))):0;
         const factor={none:0,tiny:.14,small:.5,normal:1,big:2}[t.messImpact]??1;
         return (t.children.length?leaf(t).filter(c=>!c.done):[t]).map(c=>({id:c.id,taskId:t.id,title:c.title||t.title,parentTitle:c.id===t.id?'':t.title,impact:t.messImpact,weight:factor*(1+overdue*.25)}));});

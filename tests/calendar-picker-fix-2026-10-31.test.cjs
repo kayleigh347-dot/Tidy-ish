@@ -40,7 +40,7 @@ test('occasional job can be given a first date and repeat monthly',()=>{
  const b=M.board();b.tasks.push(M.task({id:'a',title:'Dust blinds',room:'living',occasionKind:'occasional'}));
  C.apply(b.tasks,[{id:'a',firstDue:'2026-11-15',unit:'months',every:4}]);
  const dates=C.preview(b,'2026-11-01',366).days.map(d=>d.date);
- assert.deepEqual(dates,['2026-11-15','2027-03-15','2027-07-15']);
+ assert.deepEqual(dates,['2026-11-15']);
  assert.equal(b.tasks[0].repeatMonths,0,'original cleaning task recurrence unchanged');
  assert.equal(b.tasks[0].nextDue,'');
 });
@@ -53,10 +53,10 @@ test('monthly recurrence dates stay consistent when the viewing range starts lat
 test('eligible job retains cadence and dates without an opt-in',()=>{
  const b=M.board();b.tasks.push(M.task({id:'a',title:'Kitchen job',occasionKind:'occasional'}));
  C.apply(b.tasks,[{id:'a',firstDue:'2026-11-01',unit:'days',every:14}]);
- assert.deepEqual(C.preview(b,'2026-11-01',29).days.map(x=>x.date),['2026-11-01','2026-11-15','2026-11-29']);
+ assert.deepEqual(C.preview(b,'2026-11-01',29).days.map(x=>x.date),['2026-11-01']);
  const copy=JSON.stringify(b.tasks[0].calendarSchedule);
  C.apply(b.tasks,[]);
- assert.equal(C.preview(b,'2026-11-01',29).days.length,3);
+ assert.equal(C.preview(b,'2026-11-01',29).days.length,1);
  assert.equal(JSON.stringify(b.tasks[0].calendarSchedule),copy);
 });
 test('invalid dates, duplicate IDs, unknown IDs and invalid repeat interval do not mutate any saved tasks',()=>{

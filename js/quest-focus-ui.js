@@ -88,7 +88,7 @@ function returnLinkDialog(id){
  const choices=targets.map(t=>`<option value="${esc(t.id)}" ${String(t.id)===current?'selected':''}>${esc(t.title)}</option>`).join('');
  modal('Link an organising Task',`<p>This link is optional. It does not complete the collected-items task or the organising Task.</p><label class="field">Organising Task<select id="quest-return-target"><option value="" ${!current?'selected':''}>No linked Task</option>${retained}${choices}</select></label><div class="quest-actions">${btn('Save link','quest-return-link-save',id,'quest-yes')}${btn('Cancel','quest-return-link-cancel','','quest-no')}</div>`);
 }
-function taskLabel(t,board){const m=Q.estimate(t,board),due=t.nextDue||t.dueDate||'';return `${duration(m)}${due?' · Due '+due:''}`;}
+function taskLabel(t,board){const m=Q.estimate(t,board),due=t.occasionKind==='occasional'||t.section==='Seasonal'?t.nextDue||t.dueDate||'':'';return `${duration(m)}${due?' · Due '+due:''}`;}
 function choiceRow(t,i,selected,board,roomLabel=''){const searchText=(t.title+' '+(t.notes||'')+' '+(t.children||[]).map(c=>c.title).join(' ')+' '+roomLabel).toLowerCase(),show=!query||searchText.includes(query),meta=taskLabel(t,board);return `<label class="quest-choice-row quest-alt-${i%4}" data-quest-row="${esc(t.id)}" ${show?'':'hidden'} data-search-text="${esc(searchText)}"><input type="checkbox" data-quest-select="${esc(t.id)}" ${selected.has(t.id)?'checked':''}><span class="quest-line-title">${esc(t.title)}</span><span class="quest-inline-meta" title="Priority ${Number(t.priority)||3} · ${esc(meta)}">${esc(meta)}</span></label>`;}
 const roomName=(board,id)=>board.rooms.find(r=>r.id===id)?.name||(id?'Other tasks':'No room');
 function picking(board){

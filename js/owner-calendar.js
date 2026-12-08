@@ -37,6 +37,9 @@
  }
  function dates(t,from,days){
   const setting=settings(t);
+  // Only the current suggested date exists for occasional maintenance.
+  // Later dates depend on when the owner actually completes the job.
+  if(OCC.reminder(t)){const due=OCC.reminderDate(t);return due&&due>=from&&due<=S.addDays(from,days-1)?[due]:[];}
   if(!iso(setting.firstDue))return [];
   if(setting.unit==='once')return setting.firstDue>=from&&setting.firstDue<=S.addDays(from,days-1)&&!(t.skippedDates||[]).includes(setting.firstDue)?[setting.firstDue]:[];
   const proxy={...t,nextDue:setting.firstDue,dueDate:'',repeatDays:setting.unit==='days'?setting.every:0,repeatMonths:setting.unit==='months'?setting.every:0,repeatWeekdays:[],repeatRestDays:[]};

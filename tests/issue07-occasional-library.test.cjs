@@ -18,7 +18,7 @@ test('future explicit optional-library additions classify regular jobs without e
 });
 test('due-only projection includes today and overdue, independently of calendar opt-in; excludes missing, future, invalid and inactive dates',()=>{
  const b=M.board();occasional(b,'today',{calendarEnabled:false});occasional(b,'past',{nextDue:'2026-11-17',calendarEnabled:true});occasional(b,'seasonal',{seasonMonth:9,nextDue:'2026-09-01'});for(const [id,props] of [['future',{nextDue:'2026-11-19'}],['none',{nextDue:'',dueDate:today,calendarSchedule:{firstDue:today,unit:'months',every:3}}],['bad',{nextDue:'2026-02-30'}],['badtype',{nextDue:123}],['archived',{archived:true}],['paused',{paused:true}],['side',{side:true}]])occasional(b,id,props);add(b,'regular',{repeatMonths:6,nextDue:today});
- const before=compare(b);assert.deepEqual(OCC.dueTasks(frozen(b),now).map(t=>t.id),['seasonal','past','today']);assert.equal(compare(b),before);
+ const before=compare(b);assert.deepEqual(OCC.dueTasks(frozen(b),now).map(t=>t.id),['seasonal','past','none','today']);assert.equal(compare(b),before);
 });
 test('legacy misclassified imports stay in all-jobs management, not due list; unknown custom IDs and real source IDs are preserved',()=>{
  const b=M.board();for(const [id,extra] of [[`tidy-occasional:${ordinary.id}`,{}],['renamed-legacy',{occasionSourceId:ordinary.id}],[`tidy-occasional:${genuine.id}`,{}],['custom',{occasionSourceId:'owner-custom-id'}]])occasional(b,id,extra);const before=compare(b);assert.equal(OCC.tasks(b).length,4);assert.deepEqual(OCC.dueTasks(frozen(b),now).map(t=>t.id).sort(),['custom',`tidy-occasional:${genuine.id}`].sort());assert.equal(compare(b),before);

@@ -19,7 +19,7 @@ test('Clear the Way has the seven specified steps and only selects laundry in be
  assert.equal(Q.standardSelection(b,'penny').length,7);
 });
 
-test('room selector separates My, Main, Bonus, Optional, Future, and Side Quests while excluding inactive tasks',()=>{
+test('room selector treats ordinary recurrence as advisory and excludes inactive tasks',()=>{
  const b=M.board();
  const mine=add(b,'My room task');
  const main=add(b,'Main task',{repeatDays:7,nextDue:DAY,priority:1});
@@ -30,10 +30,10 @@ test('room selector separates My, Main, Bonus, Optional, Future, and Side Quests
  add(b,'Done task',{done:true});add(b,'Paused task',{paused:true});
  const groups=Q.eligible(b,'kitchen',DAY);
  assert.deepEqual(groups.mine.map(x=>x.id),[mine.id]);
- assert.deepEqual(groups.main.map(x=>x.id),[main.id]);
+ assert.deepEqual(groups.main.map(x=>x.id),[main.id,future.id]);
  assert.deepEqual(groups.bonus.map(x=>x.id),[bonus.id]);
  assert.deepEqual(groups.optional.map(x=>x.id),[optional.id]);
- assert.deepEqual(groups.future.map(x=>x.id),[future.id]);
+ assert.deepEqual(groups.future.map(x=>x.id),[]);
  assert.deepEqual(groups.side.map(x=>x.id),[side.id]);
 });
 

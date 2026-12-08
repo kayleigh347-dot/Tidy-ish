@@ -162,7 +162,7 @@
     const roots=(board.tasks||[]).filter(t=>t.id===taskId||(t.children||[]).some(c=>c.id===taskId));
     if(!['task','side'].includes(kind)||roots.length!==1)return blocked('The original task or workflow cannot be identified safely.');
     const root=roots[0],child=(root.children||[]).find(c=>c.id===taskId);
-    if(root.scheduleMakerManaged||root.tidyScheduleV3||root.section==='Seasonal'||root.occasionKind||root.littleOften||root._cycle)return blocked('Use the original workflow to Undo this managed completion.');
+    if(root.scheduleMakerManaged||root.tidyScheduleV3||root.section==='Seasonal'&&!(root.occasionKind==='occasional'&&root.taskType==='maintenance')||root.occasionKind&&!(root.occasionKind==='occasional'&&root.occasionalActive===true)||root.littleOften||root._cycle)return blocked('Use the original workflow to Undo this managed completion.');
     if(w.rootId&&w.rootId!==root.id&&w.rootId!==root._sharedId)return blocked('Completion belongs to a different task family.');
     if(!child&&root.done&&root._completionIds?.includes(id)&&root._canUndoFamily===false)return blocked('The original device is needed to restore this completion.');
     // If a completed legacy card has no identifiable current award, do not

@@ -20,10 +20,10 @@ function fixture(){
  vm.runInNewContext(src.slice(a,z),ctx);
  return {b,ctx,visible,groups:(query='')=>ctx.roomScheduledGroups(b,'bathroom',visible,query,today,now)};
 }
-test('all genuine occasional essentials enter Scheduled; ordinary repeats and dates remain ordinary; no data writes',()=>{
+test('only ready occasional reminders appear; ordinary repeats and dates remain ordinary; no data writes',()=>{
  const f=fixture(),before=JSON.stringify(f.b),r=f.groups();
- assert.deepEqual(Array.from(r.rows,x=>x.task.id),['maintenance-due','off-calendar','occasional']);
- assert.deepEqual(Array.from(r.rows,x=>x.state),['Due today','Upcoming','Upcoming']);
+ assert.deepEqual(Array.from(r.rows,x=>x.task.id),['maintenance-due']);
+ assert.equal(r.rows[0].date,today);
  assert.ok(['ordinary','care','invalid','due','upcoming','overdue','recent-completed','undated'].every(id=>r.ordinary.some(t=>t.id===id)));
  assert.equal(JSON.stringify(f.b),before);
 });
@@ -33,21 +33,21 @@ test('ordinary old completions stay history and due occasional work remains acti
  assert.ok(r.ordinary.some(t=>t.id==='recent-completed'));
  assert.equal(find('old-once'),undefined);
  assert.equal(find('inactive'),undefined);
- assert.equal(find('occasional').actionable,false);
- assert.equal(find('due'),undefined);assert.equal(find('maintenance-due').actionable,true);
+ assert.equal(find('occasional'),undefined);
+ assert.equal(find('due'),undefined);assert.ok(find('maintenance-due'));
 });
 test('room search and date validation do not invent dates',()=>{
- const f=fixture();assert.deepEqual(Array.from(f.groups('occasional').rows,x=>x.task.id),['occasional']);
+ const f=fixture();assert.deepEqual(Array.from(f.groups('occasional').rows,x=>x.task.id),[]);
  assert.equal(f.ctx.roomScheduledDate(M.task({dueDate:'2026-02-30'})),'');
  assert.equal(f.ctx.roomScheduledDate(M.task({calendarEnabled:true,calendarSchedule:{firstDue:'2026-12-31'}})),'2026-12-31');
  assert.equal(f.ctx.roomScheduledDate(M.task({calendarEnabled:false,calendarSchedule:{firstDue:'2026-12-31'}})),'2026-12-31');
 });
 test('chronological section follows ordinary and paused lists; scheduled rows do not expose top-level reorder controls',()=>{
  const f=fixture();f.ctx.M={...M,date:()=>today};const h=f.ctx.roomScheduledTasks({id:'bathroom'});
- assert.ok(h.indexOf('<ordinary>ordinary')<h.indexOf('Scheduled tasks'));
- assert.ok(h.indexOf('<paused/>')<h.indexOf('Scheduled tasks'));
- assert.match(h,/data-action="occasional-done" data-id="maintenance-due"/);
- assert.doesNotMatch(h,/data-action="occasional-done" data-id="occasional"/);
+ assert.ok(h.indexOf('<ordinary>ordinary')<h.indexOf('Occasional tasks'));
+ assert.ok(h.indexOf('<paused/>')<h.indexOf('Occasional tasks'));
+ assert.match(h,/data-action="occasional-activate" data-id="maintenance-due"/);
+ assert.doesNotMatch(h,/data-action="occasional-activate" data-id="occasional"/);
  assert.match(src,/!t\.done&&!scheduled\?button\('First'/);
  assert.match(src,/element\?\.closest\?\.\('\.room-scheduled-section'\)/);
 });

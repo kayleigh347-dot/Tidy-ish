@@ -51,9 +51,22 @@ function seasonalGroups(board,now=new Date()){
  return SEASONAL_GROUPS.filter(g=>groups.get(g.id).length).map(g=>({id:g.id,label:g.label,tasks:groups.get(g.id)}));
 }
 function validDay(day){if(typeof day!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(day))return false;const d=new Date(day+'T12:00:00Z');return Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===day;}
+function reminder(t){return isOccasional(t)&&!isSeasonal(t)&&!t.archived&&!t.side&&!t.littleOften&&t.taskType!=='laundry';}
+function added(t){return t.occasionalActive===true||!!t.doing||!!t.startedAt||Number(t.elapsed)>0&&!t.done||(!t.done&&(t.children||[]).some(c=>c.done||c.startedAt||Number(c.elapsed)>0));}
+function reminderDate(t){if(!t)return '';return t.calendarSchedule?validDay(t.calendarSchedule.firstDue)?t.calendarSchedule.firstDue:'':[t.nextDue,t.dueDate].find(validDay)||'';}
+function reminders(board){return (board.tasks||[]).filter(reminder).sort((a,b)=>(reminderDate(a)||'9999-12-31').localeCompare(reminderDate(b)||'9999-12-31')||a.title.localeCompare(b.title)||a.id.localeCompare(b.id));}
+function ready(board,t,now=new Date()){const day=dayKey(now),date=reminderDate(t);return reminder(t)&&!t.scheduleMakerManaged&&!t.tidyScheduleV3&&!t._cycle&&(!added(t)||t.done)&&!(t.paused&&(!t.pauseUntil||t.pauseUntil>day))&&!!date&&date<=day;}
+function activate(board,id,Model,now=new Date()){
+ const t=board.tasks.find(x=>x.id===id);
+ if(!t||!ready(board,t,now)||t.scheduleMakerManaged||t.tidyScheduleV3||t._cycle)throw Error('This occasional reminder is not available to add.');
+ if(t.done)Model.reactivate(board,id);
+ t.occasionalActive=true;delete t._occasionalUndo;
+ // Use the existing task and child identities. No completion or new date.
+ return t;
+}
 function dueTasks(board,now=new Date()){
  if(!Number.isFinite(now.getTime()))throw Error('Invalid check date.');
- const today=dayKey(now);return (board.tasks||[]).filter(t=>isOccasional(t)&&!t.archived&&!t.side&&!(t.paused&&(!t.pauseUntil||t.pauseUntil>today))&&validDay(t.nextDue)&&t.nextDue<=today).sort((a,b)=>a.nextDue.localeCompare(b.nextDue)||a.title.localeCompare(b.title));
+ return reminders(board).filter(t=>ready(board,t,now));
 }
 const CATEGORY_ROOM={"Downstairs Entrance":'entrance',"Cat tray landing (upstairs landing)":'cats',"Penny's Bedroom":'penny',"Master Bedroom":'master',"Bathroom":'bathroom',"Living Room":'living',"Kitchen":'kitchen',"Cat Tray Area":'cats',"Craft & Storage Room":'storage'};
 const dayKey=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
@@ -104,7 +117,7 @@ function previewSelected(board,Model,ids,now=new Date()){
 }
 function tasks(board){return (board.tasks||[]).filter(t=>t.occasionKind==='occasional').sort((a,b)=>(a.nextDue||'').localeCompare(b.nextDue||'')||a.title.localeCompare(b.title));}
 function complete(board,id,Model,now=new Date()){
- const t=board.tasks.find(x=>x.id===id&&x.occasionKind==='occasional');if(!t)throw Error('Occasional task not found.');
+ const t=board.tasks.find(x=>x.id===id&&x.occasionKind==='occasional');if(!t)throw Error('Occasional task not found.');if(t.occasionalActive&&!t.done)throw Error('Complete the active task and its subtasks from the task list.');
  const at=now.toISOString(),old=t.nextDue||'',win={id:Model.uid(),taskId:t.id,rootId:t.id,title:t.title,room:t.room,at,minutes:0,measured:false,points:1,person:board.features.displayName||'Me',_kind:'occasional'};
  board.features.wins.push(win);t._occasionalUndo={winId:win.id,nextDue:old,calendarFirstDue:t.calendarSchedule?.firstDue||null};t.nextDue=t.seasonMonth?seasonNext(t.seasonMonth,now,t.seasonDay):Model.months(dayKey(now),Math.max(1,Number(t.repeatMonths)||1));if(t.calendarSchedule?.unit!=='once'&&t.calendarSchedule)t.calendarSchedule.firstDue=t.nextDue;t.completedAt=at;t.done=false;return win;
 }
@@ -120,5 +133,5 @@ function staleChecks(board,now=new Date()){
   const lastDone=candidates[0],days=lastDone?elapsed(lastDone):null;return {task:t,days,lastDone};
  }).filter(x=>x.days!==null&&x.days>=Number(x.task.checkDays)).sort((a,b)=>b.days-a.days||a.task.title.localeCompare(b.task.title));
 }
-return Object.freeze({dueTasks,staleChecks,OWNER_ROWS,seed,addSelected,previewSelected,tasks,complete,undo,validate,seasonNext,dayKey,isOccasional,isSeasonal,seasonalDate,seasonalGroups});
+return Object.freeze({reminder,added,reminderDate,reminders,ready,activate,dueTasks,staleChecks,OWNER_ROWS,seed,addSelected,previewSelected,tasks,complete,undo,validate,seasonNext,dayKey,isOccasional,isSeasonal,seasonalDate,seasonalGroups});
 });
