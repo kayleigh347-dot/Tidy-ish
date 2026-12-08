@@ -6,3 +6,5 @@
 .photo-task-import .columns{margin-top:8px}
 .photo-task-import>p:last-child{margin-bottom:0}
 @media(max-width:520px){.photo-task-import textarea[name="taskLines"]{min-height:130px}.photo-task-import .photo-task-preview{max-height:180px}}
+
+.photo-task-tree{background:#2c263f;border:1px solid #665274;border-radius:10px;padding:8px;color:#f7f4fc;overflow-wrap:anywhere}.photo-task-tree ul{padding-left:18px;margin:4px 0}.photo-task-import textarea[name="taskLines"]{font-family:monospace;tab-size:2}

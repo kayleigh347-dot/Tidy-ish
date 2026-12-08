@@ -36,7 +36,25 @@
   });
  }
 
- async function read(file,onProgress=()=>{}){
+ // Use line geometry only for a single readable vertical list. Do not guess
+ // a hierarchy in columns or when the OCR engine supplies incomplete boxes.
+ function listText(data){
+  const raw=String(data?.text||''),lines=Array.isArray(data?.lines)?data.lines:[];
+  const plain=raw.split(/\r?\n/).filter(x=>x.trim());
+  const clean=x=>String(x||'').trim().replace(/\s+/g,' ');
+  if(lines.length<2||lines.length!==plain.length||lines.some((l,i)=>!l.bbox||![l.bbox.x0,l.bbox.y0,l.bbox.y1].every(Number.isFinite)||l.bbox.y1<=l.bbox.y0||clean(l.text)!==clean(plain[i])))return raw;
+  if(lines.some((l,i)=>i&&l.bbox.y0<lines[i-1].bbox.y0+(lines[i-1].bbox.y1-lines[i-1].bbox.y0)*.5))return raw;
+  const heights=lines.map(l=>l.bbox.y1-l.bbox.y0).sort((a,b)=>a-b),tolerance=Math.max(8,heights[Math.floor(heights.length/2)]*.7);
+  const levels=[lines[0].bbox.x0];
+  if(lines.some(l=>l.bbox.x0<levels[0]-tolerance))return raw;
+  return lines.map(l=>{
+   const x=l.bbox.x0;
+   while(levels.length>1&&x<levels.at(-1)-tolerance)levels.pop();
+   if(x>levels.at(-1)+tolerance)levels.push(x);
+   return '  '.repeat(levels.length-1)+clean(l.text);
+  }).join('\n');
+ }
+ async function read(file,onProgress=()=>{},options={}){
   if(!file||!String(file.type||'').startsWith('image/'))throw Error('Choose a photo first.');
   const image=await jpegForOCR(file),T=await loadLibrary();let worker;
   try{
@@ -51,9 +69,9 @@
     }
    });
    const result=await worker.recognize(image);
-   return String(result?.data?.text||'');
+   return options.preserveIndent?listText(result?.data):String(result?.data?.text||'');
   }finally{if(worker)await worker.terminate();}
  }
 
- window.TidyPhotoTaskOCR=Object.freeze({read});
+ window.TidyPhotoTaskOCR=Object.freeze({read,listText});
 })();

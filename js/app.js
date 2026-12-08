@@ -1680,25 +1680,61 @@ function taskEditorTabs(selected){
 }
 let photoImportState=null;
 let giftOrderImportState=null;
+function parsePhotoTaskLines(text){
+ const groups=[],stack=[];
+ for(const raw of String(text||'').replace(/\r/g,'').split('\n')){
+  const line=raw.replace(/\t/g,'  '),indent=line.match(/^ */)[0].length;
+  const title=line.trim().replace(/^(?:(?:[-*•●▪◦‣])\s*|\d{1,3}[.)]\s*|\[\s*[xX ]?\s*\]\s*)/,'').trim();
+  if(!title)continue;
+  if(title.length>500)throw Error('Keep each task name under 500 characters.');
+  if(!stack.length&&indent)throw Error('Start with an unindented parent task.');
+  while(stack.length&&indent<=stack.at(-1).indent)stack.pop();
+  if(!indent){const group={title,children:[]};groups.push(group);stack.push({indent,id:'',group});continue;}
+  if(!stack.length)throw Error('Add an unindented parent before its subtasks.');
+  const parent=stack.at(-1),id=M.uid();
+  parent.group.children.push({id,title,parentId:parent.id});
+  stack.push({indent,id,group:parent.group});
+  if(stack.length>12)throw Error('Use fewer levels of indentation.');
+ }
+ if(groups.reduce((n,g)=>n+1+g.children.length,0)>300)throw Error('Import up to 300 tasks and subtasks at a time.');
+ return groups;
+}
+function photoTaskPreview(text){
+ try{
+  const groups=parsePhotoTaskLines(text);
+  const renderChildren=(g,parent='')=>g.children.filter(c=>c.parentId===parent).map(c=>'<li>'+esc(c.title)+(g.children.some(x=>x.parentId===c.id)?'<ul>'+renderChildren(g,c.id)+'</ul>':'')+'</li>').join('');
+  return groups.length?'<p class="small">'+groups.length+' main tasks · '+groups.reduce((n,g)=>n+g.children.length,0)+' subtasks</p><ul>'+groups.map(g=>'<li>'+esc(g.title)+(g.children.length?'<ul>'+renderChildren(g)+'</ul>':'')+'</li>').join('')+'</ul>':'<p class="small">No tasks yet.</p>';
+ }catch(e){return '<p class="error">'+esc(e.message)+'</p>';}
+}
+function updatePhotoTaskPreview(){
+ const area=editor.querySelector('[name="taskLines"]'),preview=editor.querySelector('#photo-task-tree');
+ if(area&&preview)preview.innerHTML=photoTaskPreview(area.value);
+}
 function openPhotoTaskImport(){
  const defaultRoom=['room','focus','clearway','doing-focus'].includes(route)?roomId:rooms()[0]?.id||'';
  const side=route==='side'||route==='room'&&tab==='side';
  const state={file:null,read:false,url:''};photoImportState=state;
  const roomOptions=[['','No room'],...rooms().map(r=>[r.id,r.name])];
- const body=`<div class="photo-task-import"><p class="small">Choose a clear photo of your list. Text is read on this device; the photo is not uploaded. The OCR reader and English data download on first use.</p><label class="field">Take or choose a photo<input id="photo-task-file" type="file" accept="image/*" capture="environment"></label><img id="photo-task-preview" class="photo-task-preview" alt="Selected task list photo" hidden><div class="row">${button('Read text from photo','photo-task-read','','ghost')}</div><p id="photo-task-status" class="small" role="status" aria-live="polite">Choose a photo, then read the text.</p>${area('Detected tasks — one per line','taskLines','')}<div class="columns">${select('Room','importRoom',roomOptions,defaultRoom)}</div>${check('Add to Doing Now','importDoing',route==='doing')}${check('Add to Side tasks','importSide',side)}<p class="small">Review and correct every line before adding. Each line becomes one new task.</p></div>`;
+ const body=`<div class="photo-task-import"><p class="small">Choose a clear photo of your list. Text is read on this device; the photo is not uploaded. The OCR reader and English data download on first use.</p><label class="field">Take or choose a photo<input id="photo-task-file" type="file" accept="image/*"></label><img id="photo-task-preview" class="photo-task-preview" alt="Selected task list photo" hidden><div class="row">${button('Read text from photo','photo-task-read','','ghost')}</div><p id="photo-task-status" class="small" role="status" aria-live="polite">Choose a photo, then read the text.</p>${area('Detected tasks — indent subtasks with spaces','taskLines','')}<div class="columns">${select('Room','importRoom',roomOptions,defaultRoom)}</div>${check('Add to Doing Now','importDoing',route==='doing')}${check('Add to Side tasks','importSide',side)}<p class="small">Review the text and hierarchy. Use two spaces before a subtask and more spaces for nested subtasks. Matching unfinished main tasks and their imported subtasks are skipped together.</p><h3>Review task structure</h3><div id="photo-task-tree" class="photo-task-tree" aria-live="polite"></div></div>`;
  dialog('Add tasks from a photo',body,fd=>{
   if(!state.read)throw Error('Read the text from your photo before adding tasks.');
-  const titles=String(fd.get('taskLines')||'').split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
-  if(!titles.length)throw Error('No task names to add. Check the detected text first.');
+  if(pendingExternal)throw Error('Tasks changed. Reopen the import before saving.');
+  const groups=parsePhotoTaskLines(fd.get('taskLines'));
+  if(!groups.length)throw Error('No task names to add. Check the detected text first.');
   const targetRoom=String(fd.get('importRoom')||''),doing=fd.has('importDoing'),isSide=fd.has('importSide');
   if(targetRoom&&!board.rooms.some(r=>r.id===targetRoom&&!r.archived))throw Error('Choose an available room.');
-  let added=0,skipped=0;
-  const saved=change(b=>{for(const title of titles){const duplicate=b.tasks.some(t=>!t.archived&&t.room===targetRoom&&!!t.side===isSide&&String(t.title||'').trim().toLocaleLowerCase()===title.toLocaleLowerCase());if(duplicate){skipped++;continue;}M.add(b,M.task({title,room:targetRoom,doing:doing&&!isSide,side:isSide,sideKind:sideTab==='all'?'organisation':sideTab}));added++;}});
+  let added=0,skipped=0,childrenAdded=0;
+  const saved=change(b=>{for(const group of groups){
+   if(L.hasActiveDuplicate(b,group.title,targetRoom,isSide)){skipped++;continue;}
+   const draft=M.task({title:group.title,room:targetRoom,doing:doing&&!isSide,side:isSide,sideKind:sideTab==='all'?'organisation':sideTab,children:group.children.map(c=>M.child(c)),wasParent:group.children.length>0});
+   L.prepareNewTask(b,draft);M.add(b,draft);added++;childrenAdded+=draft.children.length;
+  }});
   if(!saved)return false;
-  closeDialog(true);photoImportState=null;notice(`${added} task${added===1?'':'s'} added${skipped?`; ${skipped} duplicate${skipped===1?' was':'s were'} skipped`:''}.`);
+  closeDialog(true);photoImportState=null;notice(`${added} task${added===1?'':'s'} added · ${childrenAdded} subtasks${skipped?`; ${skipped} duplicate${skipped===1?' was':'s were'} skipped`:''}.`);
  },{saveLabel:'Add tasks'});
  dialogCleanup=()=>{if(state.url)URL.revokeObjectURL(state.url);if(photoImportState===state)photoImportState=null;};
- editor.querySelector('#photo-task-file')?.addEventListener('change',e=>{const file=e.target.files?.[0],preview=editor.querySelector('#photo-task-preview'),taskLines=editor.querySelector('[name="taskLines"]');state.read=false;state.file=file||null;if(state.url)URL.revokeObjectURL(state.url);state.url='';if(taskLines)taskLines.value='';if(preview){preview.hidden=!file;preview.removeAttribute('src');if(file){state.url=URL.createObjectURL(file);preview.src=state.url;}}const status=editor.querySelector('#photo-task-status');if(status)status.textContent=file?'Photo ready. Select “Read text from photo”.':'Choose a photo, then read the text.';});
+ editor.querySelector('[name="taskLines"]')?.addEventListener('input',updatePhotoTaskPreview);updatePhotoTaskPreview();
+ editor.querySelector('#photo-task-file')?.addEventListener('change',e=>{const file=e.target.files?.[0],preview=editor.querySelector('#photo-task-preview'),taskLines=editor.querySelector('[name="taskLines"]');state.read=false;state.file=file||null;if(state.url)URL.revokeObjectURL(state.url);state.url='';if(taskLines)taskLines.value='';updatePhotoTaskPreview();if(preview){preview.hidden=!file;preview.removeAttribute('src');if(file){state.url=URL.createObjectURL(file);preview.src=state.url;}}const status=editor.querySelector('#photo-task-status');if(status)status.textContent=file?'Photo ready. Select “Read text from photo”.':'Choose a photo, then read the text.';});
 }
 async function readPhotoTaskList(){
  const state=photoImportState,input=editor.querySelector('#photo-task-file'),status=editor.querySelector('#photo-task-status'),areaField=editor.querySelector('[name="taskLines"]'),buttonEl=editor.querySelector('[data-action="photo-task-read"]');
@@ -1711,10 +1747,11 @@ async function readPhotoTaskList(){
  state.file=file;state.read=false;if(buttonEl)buttonEl.disabled=true;
  try{
   say('Loading the on-device text reader…');
-  const text=await window.TidyPhotoTaskOCR.read(file,msg=>say(msg));
-  const lines=String(text||'').replace(/\r/g,'').split('\n').map(line=>line.trim().replace(/^\s*(?:(?:[-*•●▪◦‣])\s*|\d{1,3}[.)]\s*|\[\s*[xX ]?\s*\]\s*)/, '').trim()).filter(Boolean);
+  const text=await window.TidyPhotoTaskOCR.read(file,msg=>say(msg),{preserveIndent:true});
+  if(photoImportState!==state||state.file!==file)return;
+  const lines=String(text||'').replace(/\r/g,'').split('\n').filter(line=>line.trim());
   if(!lines.length)throw Error('No text was detected. Try a clearer, brighter photo.');
-  if(areaField)areaField.value=lines.join('\n');state.read=true;say(`${lines.length} line${lines.length===1?'':'s'} read. Check and edit them before adding.`);
+  if(areaField)areaField.value=lines.join('\n');state.read=true;updatePhotoTaskPreview();say(`${lines.length} line${lines.length===1?'':'s'} read. Check and edit them before adding.`);
  }catch(error){const fileMode=location.protocol==='file:';say(fileMode?'Photo reading needs the app opened from localhost or its HTTPS address; this file:// copy blocks the OCR worker.':(error.message||'Could not read this photo. Try another image.'));}
  finally{if(buttonEl)buttonEl.disabled=false;}
 }
