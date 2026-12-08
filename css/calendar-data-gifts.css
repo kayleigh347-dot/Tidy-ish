@@ -61,3 +61,5 @@
 
 .data-bulk-date-picker{max-height:45vh;overflow:auto;padding:4px 0;margin:6px 0;min-width:0}
 .data-bulk-date-picker .check{min-height:44px;align-items:center;overflow-wrap:anywhere}
+
+.gift-order-import-row>.gift-order-receipt{grid-column:1/-1}.gift-order-receipt select{width:100%;min-width:0;min-height:44px;background:#362943;color:#f7f4fc}
