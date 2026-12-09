@@ -2961,7 +2961,7 @@ if(Q)Q.init({board:()=>board,room:()=>roomId,date:()=>M.date(),notice,render,sto
  }),
  completeClear:(entry)=>{
   const current=Q.get();
-  if(route!=='clearway'||!current||current.phase!=='clear-active'||current.room!==roomId||!current.clearQuests.some(q=>q.id===entry.id))return false;
+  if(route!=='clearway'||!current||current.phase!=='clear-active'||current.room!==roomId||!current.clearQuests.some(q=>q.id===entry.id)||(current.skippedClearIds||[]).includes(entry.id))return false;
   return change(b=>{
    if(CQ.recordClearWin(b,{room:roomId,entry,now:new Date().toISOString(),id:M.uid(),person:b.features.displayName})){const followup=CQ.followupTitle(entry);if(followup)CQ.addFollowup(b,roomId,{...entry,followup},value=>M.task(value));}
   });

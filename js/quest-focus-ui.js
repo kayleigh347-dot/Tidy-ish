@@ -127,8 +127,13 @@ function clearChoose(board){
  return layout(body+legacyRecoveryControls(),'clear-choose');
 }
 function clearActive(board){
- const state=Q.clearState(board,session),items=session.clearQuests.map((e,i)=>{const win=Q.clearWins(board,e)[0];return `<article class="quest-active-card quest-alt-${i%4} ${win?'quest-finished':''}"><strong class="quest-line-title">${esc(e.title)}</strong><span class="quest-row-action">${win?`<span class="quest-done-mark">✓ Cleared</span>${btn('Undo','quest-undo-clear',e.id,'quest-no')}`:btn('Cleared','quest-finish-clear',e.id,'quest-yes')}</span></article>`;}).join('');
- const body=`<section class="quest-sheet"><div class="quest-progress">${state.completed} of ${state.total}</div><div class="quest-active-list">${items||'<p class="quest-empty">No steps selected.</p>'}</div></section>`;return layout(body+legacyRecoveryControls(),'clear-active');
+ const state=Q.clearState(board,session),skipped=new Set(session.skippedClearIds||[]);
+ const items=session.clearQuests.map((e,i)=>{
+  const win=Q.clearWins(board,e)[0],wasSkipped=!win&&skipped.has(e.id);
+  const actions=win?`<span class="quest-done-mark">✓ Cleared</span>${btn('Undo','quest-undo-clear',e.id,'quest-no')}`:wasSkipped?`<span class="quest-skip-mark">Skipped</span>${btn('Undo skip','quest-undo-skip-clear',e.id,'quest-no')}`:btn('Skip','quest-skip-clear-step',e.id,'quest-no','aria-label="Skip '+esc(e.title)+'"')+btn('Cleared','quest-finish-clear',e.id,'quest-yes');
+  return `<article class="quest-active-card quest-alt-${i%4} ${win?'quest-finished':wasSkipped?'quest-skipped':''}"><strong class="quest-line-title">${esc(e.title)}</strong><span class="quest-row-action">${actions}</span></article>`;
+ }).join('');
+ const body=`<section class="quest-sheet quest-clear-active"><div class="quest-progress"><span>${state.completed} of ${state.total} cleared</span>${state.skipped?`<span>${state.skipped} skipped</span>`:''}</div><div class="quest-active-list">${items||'<p class="quest-empty">No steps selected.</p>'}</div></section>`;return layout(body+legacyRecoveryControls(),'clear-active');
 }
 function returnSection(board){
  const returns=api.returnTasks?.()||[];if(!returns.length)return '';
@@ -198,7 +203,7 @@ function content(board){if(error)return '<section class="quest-sheet"><p class="
 function modal(title,body){api.dialog(title,body);}
 function praisePopup(skipped){const i=(session.praiseIndex+1)%Q.praise.length;if(!set({phase:'clear-finished',clearSkipped:!!skipped,praiseIndex:i}))return;modal(skipped?'Clear the Way paused':'Clear the Way complete',`<p class="quest-praise">${esc(Q.praise[i])}</p><div class="quest-actions">${btn("let's get Tidy-ish",'quest-praise-next','','quest-yes')}</div>`);}
 function startPrompt(){const board=api.board(),ids=session.questIds.filter(id=>{const t=board.tasks.find(x=>x.id===id),kept=session.replaceStarted&&session.startedIds.includes(id);return canUseTask(board,t)&&!t.done&&!t.archived&&(kept||!t.paused||t.pauseUntil&&t.pauseUntil<=api.date())&&(scope!=='doing'||t.doing||kept);});if(!ids.length){api.notice('Choose at least one available task.');return;}const m=Q.metrics(board,ids);modal('Start Task?',`<p><strong>${m.count} ${m.count===1?'task':'tasks'}</strong> · ${duration(m.minutes)} estimated time</p><div class="quest-actions">${btn('Re-pick','quest-repick','','quest-no')}${btn('Start Focus','quest-accepted','','quest-yes')}</div>`);}
-function beginClear(){if(!session.steps.length){api.notice('Choose a Clear the Way step, or press Skip Clear the Way.');return;}const src=currentRoutine(api.board()),selected=session.steps.slice();let nextRoutine=src,nextPersonal=personal;if(JSON.stringify(Q.cleanSteps(src.steps))!==JSON.stringify(selected)){const same=personal.find(p=>p.room===room&&p.owner===user()&&p.baseRoutineId===src.id&&JSON.stringify(p.steps)===JSON.stringify(selected));if(same)nextRoutine=same;else{nextRoutine=Q.personalVariation(src,selected,user(),api.makeId);nextPersonal=[...personal,nextRoutine];}}const clearQuests=selected.map(title=>({id:api.makeId(),title,followup:String(src.followups?.[title]||'')}));if(set({phase:'clear-active',routineId:nextRoutine.id,steps:selected,clearQuests},nextPersonal))api.notice('Clear the Way is ready.');}
+function beginClear(){if(!session.steps.length){api.notice('Choose a Clear the Way step, or press Skip Clear the Way.');return;}const src=currentRoutine(api.board()),selected=session.steps.slice();let nextRoutine=src,nextPersonal=personal;if(JSON.stringify(Q.cleanSteps(src.steps))!==JSON.stringify(selected)){const same=personal.find(p=>p.room===room&&p.owner===user()&&p.baseRoutineId===src.id&&JSON.stringify(p.steps)===JSON.stringify(selected));if(same)nextRoutine=same;else{nextRoutine=Q.personalVariation(src,selected,user(),api.makeId);nextPersonal=[...personal,nextRoutine];}}const clearQuests=selected.map(title=>({id:api.makeId(),title,followup:String(src.followups?.[title]||'')}));if(set({phase:'clear-active',routineId:nextRoutine.id,steps:selected,clearQuests,skippedClearIds:[]},nextPersonal))api.notice('Clear the Way is ready.');}
 function saveRoutine(start){
  if(!canChange())return;
  const form=document.querySelector('.quest-routine-editor')||api.editor(),name=String(document.querySelector('#quest-routine-name')?.value||'').trim(),custom=String(form.querySelector('#quest-routine-custom')?.value||'').split('\n').map(s=>s.trim()).filter(Boolean),defaults=[...form.querySelectorAll('[data-routine-default]:checked')].map(x=>x.getAttribute('data-routine-default')),extras=[...form.querySelectorAll('[data-routine-extra]:checked')].map(x=>x.getAttribute('data-routine-extra')),steps=Q.cleanSteps([...defaults,...extras,...custom]);
@@ -239,12 +244,23 @@ function handle(el){if(!api||!el?.dataset?.action?.startsWith('quest-'))return f
  case 'quest-save-clear':{const lines=Q.cleanSteps(String(api.editor().querySelector('#quest-new-title')?.value||'').split('\n')),next=Q.cleanSteps([...session.steps,...lines]);if(!lines.length){api.notice('Enter one or more steps.');break;}if(next.length>40){api.notice('Clear the Way is limited to 40 steps.');break;}api.closeDialog(true);if(session.phase==='clear-active'){const known=new Set(session.clearQuests.map(x=>x.title)),additions=lines.filter(title=>!known.has(title)).map(title=>{known.add(title);return {id:api.makeId(),title,followup:''};});set({steps:next,clearQuests:[...session.clearQuests,...additions].slice(0,40)});}else set({steps:next});break;}
  case 'quest-begin-clear':if(session.phase==='clear-choose')beginClear();break;
  case 'quest-skip':if(clearMode&&['clear-choose','clear-active'].includes(session.phase))praisePopup(true);break;
- case 'quest-clear-all':{const state=Q.clearState(board,session);if(state.total&&state.completed===state.total)praisePopup(false);else modal('All Clear?',`<p>${state.remaining.length} steps remain. You can skip them and move on to Focus.</p><div class="quest-actions">${btn('Keep clearing','quest-close','','quest-no')}${btn('All Clear','quest-skip','','quest-yes')}</div>`);break;}
+ case 'quest-clear-all':{const state=Q.clearState(board,session);if(state.total&&!state.remaining.length)praisePopup(false);else modal('All Clear?',`<p>${state.remaining.length} steps remain. You can skip them and move on to Focus.</p><div class="quest-actions">${btn('Keep clearing','quest-close','','quest-no')}${btn('All Clear','quest-skip','','quest-yes')}</div>`);break;}
  case 'quest-clear-done':if(session.phase==='clear-active'&&Q.clearState(board,session).remaining.length===0)praisePopup(false);break;
+ case 'quest-skip-clear-step':{
+  if(!clearMode||session.phase!=='clear-active')break;
+  const entry=Q.clearState(board,session).remaining.find(e=>e.id===id);
+  if(entry)set({skippedClearIds:Q.uniqueIds([...(session.skippedClearIds||[]),id])});
+  // Keep the checklist open so an accidental last-step skip can be undone.
+  break;
+ }
+ case 'quest-undo-skip-clear':{
+  if(clearMode&&session.phase==='clear-active'&&session.clearQuests.some(e=>e.id===id))set({skippedClearIds:(session.skippedClearIds||[]).filter(x=>x!==id)});
+  break;
+ }
  case 'quest-undo-clear':{if(session.phase==='clear-active'){const entry=session.clearQuests.find(x=>x.id===id);if(entry&&api.undoClear(entry))api.render();}break;}
- case 'quest-finish-clear':{if(session.phase!=='clear-active')break;const entry=session.clearQuests.find(x=>x.id===id);if(entry&&api.completeClear(entry)){const state=Q.clearState(api.board(),session);if(state.total&&state.completed===state.total)praisePopup(false);else api.render();}break;}
+ case 'quest-finish-clear':{if(session.phase!=='clear-active')break;const entry=session.clearQuests.find(x=>x.id===id);if(entry&&!(session.skippedClearIds||[]).includes(id)&&!Q.clearWins(board,entry).length&&api.completeClear(entry)){const state=Q.clearState(api.board(),session);if(state.total&&!state.remaining.length)praisePopup(false);else api.render();}break;}
  case 'quest-praise-next':api.closeDialog(true);api.openFocus();break;
- case 'quest-review-clear':set({phase:'clear-choose',clearQuests:[],steps:[],clearSkipped:false});break;
+ case 'quest-review-clear':if(clearMode&&session.phase==='clear-finished')set({phase:session.clearQuests.length?'clear-active':'clear-choose',clearSkipped:false});break;
  case 'quest-plan':{const result=Q.recommend(board,room,api.date(),{count:session.addMethod==='amount'?session.limitCount:null,minutes:session.addMethod==='time'?session.limitMinutes:null,scope,tab:'main'});if(!result.length){api.notice('No available tasks fit. Increase the limit or select tasks.');break;}set({phase:'plan',questIds:result});break;}
  case 'quest-manual':set({phase:'pick',addMethod:'manual'});break;
  case 'quest-go':if(['pick','plan'].includes(session.phase))startPrompt();break;

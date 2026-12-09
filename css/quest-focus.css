@@ -150,3 +150,9 @@
 #editor .focus-return-row .quest-btn{min-height:32px;padding:4px 7px;font-size:.7rem;white-space:nowrap}
 
 .quest-focus .quest-saved-row{align-items:center;min-height:44px}.quest-focus .quest-saved-copy{flex:1 1 0;min-width:0;overflow-wrap:anywhere;display:grid;gap:3px}.quest-focus .quest-saved-copy small{color:#e0cce6;font-size:.72rem}.quest-focus .quest-saved-row button{flex:0 0 auto;min-height:44px}.quest-focus .quest-need-heading{margin:8px 3px 2px;font-size:.8rem;color:#d5c3de}
+
+/* Preparation skips are not completion records. Keep both actions usable on narrow screens. */
+.quest-focus .quest-clear-active .quest-skipped{opacity:.8;border-style:dashed}
+.quest-focus .quest-skip-mark{font-size:.75rem;font-weight:650}
+.quest-focus .quest-clear-active .quest-row-action .quest-btn{min-height:44px}
+@media(max-width:380px){.quest-focus .quest-clear-active .quest-active-card{grid-template-columns:minmax(0,1fr)}.quest-focus .quest-clear-active .quest-row-action{justify-content:flex-end}}
