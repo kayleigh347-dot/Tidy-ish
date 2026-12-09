@@ -9,10 +9,35 @@ const RULES=Object.freeze([
  {id:'plants',title:'Water plants',group:'aquatic',warning:'',type:'plants'}
 ]);
 // Definitions are browser-local; completion records use the existing shared win format.
-function rules(board){const saved=board?.features?.careDefinitions||[],overrides=new Map(saved.map(r=>[r.id,r]));return RULES.map(r=>({...r,...overrides.get(r.id),id:r.id,group:r.group})).concat(saved.filter(r=>!RULES.some(x=>x.id===r.id)&&['custom','cat','aquatic'].includes(r.group)));}
+function rules(board){const saved=board?.features?.careDefinitions||[],overrides=new Map(saved.map(r=>[r.id,r]));return RULES.map(r=>({...r,...overrides.get(r.id),id:r.id,group:r.group,...(r.id==='cat'&&catTask(board)?{title:catTask(board).title}:{})})).concat(saved.filter(r=>!RULES.some(x=>x.id===r.id)&&['custom','cat','aquatic'].includes(r.group)));}
 const rule=(id,board)=>rules(board).find(x=>x.id===id);
-function saveRule(board,id,values,makeId){const old=id?rule(id,board):null;if(id&&!old)throw Error('Care task no longer exists.');const title=String(values.title??'').trim(),warning=String(values.warning??'').trim(),type=String(values.type),intervalDays=Number(values.intervalDays),requestedGroup=old?.group||String(values.group??'custom');if(!title||title.length>140||warning.length>200||!['daily','weekly','every-two','monthly','plants','interval'].includes(type)||type==='interval'&&(!Number.isInteger(intervalDays)||intervalDays<1||intervalDays>365)||!['custom','cat','aquatic'].includes(requestedGroup))throw Error('Enter a care task name, category and valid reminder interval.');const def={id:old?.id||'custom:'+makeId(),group:requestedGroup,title,warning,type,...(type==='interval'?{intervalDays}:{})};const saved=board.features.careDefinitions;const existing=saved.findIndex(x=>x.id===def.id);if(existing>=0)saved[existing]=def;else saved.push(def);return def;}
+function saveRule(board,id,values,makeId){const old=id?rule(id,board):null;if(id&&!old)throw Error('Care task no longer exists.');const title=String(values.title??'').trim(),warning=String(values.warning??'').trim(),type=String(values.type),intervalDays=Number(values.intervalDays),requestedGroup=old?.group||String(values.group??'custom');if(!title||title.length>140||warning.length>200||!['daily','weekly','every-two','monthly','plants','interval'].includes(type)||type==='interval'&&(!Number.isInteger(intervalDays)||intervalDays<1||intervalDays>365)||!['custom','cat','aquatic'].includes(requestedGroup))throw Error('Enter a care task name, category and valid reminder interval.');const def={id:old?.id||'custom:'+makeId(),group:requestedGroup,title,warning,type,...(type==='interval'?{intervalDays}:{})};const saved=board.features.careDefinitions;const existing=saved.findIndex(x=>x.id===def.id);if(existing>=0)saved[existing]=def;else saved.push(def);if(def.id==='cat'&&catTask(board))catTask(board).title=def.title;return def;}
 const CARE_ID=id=>'tidy-care:'+id;
+const CAT_TASK_ID=CARE_ID('cat');
+function catTask(board){return (board?.tasks||[]).find(t=>t.id===CAT_TASK_ID||t._sharedId===CAT_TASK_ID);}
+function legacyCatPending(board){const selected=board?.features?.catTrayDoingNow;return typeof selected==='string'&&!wins(board,'cat').some(w=>w.id===selected);}
+function prepareCatTask(board,M,{select=false,reopen=false}={}){
+ let t=catTask(board);
+ if(t&&(t.archived||t.side||t.room!=='cats'||t.children.length||t.scheduleMakerManaged||t.occasionKind||t.littleOften))throw Error('The Cat Tray task must remain a single care task in Upstairs Landing. Review its saved task before continuing.');
+ if(!t){
+  if(!board.rooms.some(r=>r.id==='cats'&&!r.archived))throw Error('Upstairs Landing is not available.');
+  t=M.task({id:CAT_TASK_ID,room:'cats',title:rule('cat',board).title,messImpact:'none'});
+  M.add(board,t);
+ }
+ const wasSelected=legacyCatPending(board);
+ if(t.done&&reopen)M.reactivate(board,t.id);
+ if(!t.done&&(select||wasSelected))M.select(board,t.id,true);
+ delete board.features.catTrayDoingNow;
+ return t;
+}
+function assertCatTaskTransition(before,after){
+ const old=catTask(before),t=catTask(after);
+ if(!t){if(old)throw Error('Cat Tray is an existing care task. Use Not on it to remove it from Doing Now.');return;}
+ const structural=x=>x&&JSON.stringify([x.room,!!x.side,!!x.archived,x.children?.length||0,!!x.scheduleMakerManaged,!!x.tidyScheduleV3,!!x.occasionKind,!!x.littleOften,x.section||'',!!x.repeatDays,!!x.repeatMonths,!!x.repeatWeekdays?.length,!!x.warningEnabled,!!x.calendarSchedule]);
+ if(structural(old)===structural(t))return;
+ if(t.room!=='cats'||t.side||t.archived||t.children?.length||t.scheduleMakerManaged||t.tidyScheduleV3||t.occasionKind||t.littleOften||t.section==='Seasonal'||t.repeatDays||t.repeatMonths||t.repeatWeekdays?.length||t.warningEnabled||t.calendarSchedule)throw Error('Cat Tray uses one care task and its existing reminder. Add separate tasks for subtasks or other schedules.');
+}
+
 const colour={green:'Not due',blue:'Due now',orange:'Overdue',red:'Seriously overdue',flashing:'Highest urgency'};
 const midnight=d=>Date.UTC(d.getFullYear(),d.getMonth(),d.getDate());
 function addMonths(date,months){const d=new Date(date.getFullYear(),date.getMonth(),1),last=new Date(d.getFullYear(),d.getMonth()+months+1,0).getDate();return new Date(d.getFullYear(),d.getMonth()+months,Math.min(date.getDate(),last));}
@@ -46,5 +71,5 @@ function littleOften(board,id,makeId,now=new Date()){
 }
 function littleWins(board,id){return (board.features.wins||[]).filter(w=>w.taskId===id&&w._kind==='little-often').reverse().sort((a,b)=>Date.parse(b.at)-Date.parse(a.at));}
 function littleUndo(board,id,completionId){const records=littleWins(board,id),target=completionId===undefined?records[0]:records.find(w=>w.id===completionId);if(!target)return false;board.features.wins=board.features.wins.filter(w=>w.id!==target.id);return true;}
-return Object.freeze({RULES,rules,rule,saveRule,wins,status,complete,undo,littleOften,littleWins,littleUndo,colour,addMonths});
+return Object.freeze({RULES,rules,rule,saveRule,wins,status,complete,undo,littleOften,littleWins,littleUndo,colour,addMonths,CAT_TASK_ID,catTask,legacyCatPending,prepareCatTask,assertCatTaskTransition});
 });
