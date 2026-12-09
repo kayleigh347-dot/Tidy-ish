@@ -318,6 +318,17 @@ function change(event){if(!api||!session)return false;if(!canChange())return tru
 function input(event){if(!api||!session||event.target.id!=='quest-search')return false;query=String(event.target.value||'').toLowerCase().trim();const body=document.querySelector('#quest-categories');if(!body)return true;let count=0;body.querySelectorAll('[data-quest-row]').forEach(row=>{const show=!query||row.dataset.searchText.includes(query);row.hidden=!show;if(show)count++;});body.querySelectorAll('details[data-quest-section]').forEach(details=>{if(query)details.open=true;else details.open=opened.has(details.dataset.questSection);});const message=document.querySelector('#quest-search-empty');if(message)message.hidden=!!count||!query;return true;}
 function sectionToggle(event){const el=event.target;if(!el?.dataset?.questSection||!document.contains(el))return false;if(!query){if(el.open)opened.add(el.dataset.questSection);else opened.delete(el.dataset.questSection);}return true;}
 function pick(id){if(!session||!api||!canChange())return false;const t=api.board().tasks.find(t=>t.id===id);if(!t||t.done||t.archived||(scope==='room'&&t.room!==room)||(scope==='doing'&&!t.doing))return false;return set({phase:'pick',questIds:Q.uniqueIds([...session.questIds,id]),addMethod:'manual'});}
+// Selection from the Add Task autocomplete uses the same limits and
+// availability checks as ticking an existing task, and is idempotent.
+function selectExisting(id,expected){
+ if(!session||session!==expected||!canChange()||!['pick','plan'].includes(session.phase))return false;
+ const board=api.board(),valid=scope==='doing'?Q.doingEligible(board,api.date()):Object.values(Q.eligible(board,room,api.date())).flat();
+ if(!valid.some(t=>t.id===id)){api.notice('That task is no longer available for this Focus.');return false;}
+ if(session.questIds.includes(id))return true;
+ if(session.limitCount!==null&&session.questIds.length>=session.limitCount){api.notice('Your task count limit is reached. Increase it to choose more.');return false;}
+ change({target:{dataset:{questSelect:id},checked:true}});
+ return session.questIds.includes(id)||pending===id;
+}
 function init(callbacks){api=callbacks;}
-return Object.freeze({init,pick,enter,load,ensureView,keyFor:storageKey,content,handle,change,input,sectionToggle,moveFocus,reorderFocus,get:()=>contextCurrent()&&!error?session:null,hasPreviousFocus:()=>contextCurrent()&&!error&&previousFocusAvailable});
+return Object.freeze({init,pick,selectExisting,enter,load,ensureView,keyFor:storageKey,content,handle,change,input,sectionToggle,moveFocus,reorderFocus,get:()=>contextCurrent()&&!error?session:null,hasPreviousFocus:()=>contextCurrent()&&!error&&previousFocusAvailable});
 });

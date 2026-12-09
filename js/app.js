@@ -1956,11 +1956,20 @@ function renderTaskTitleSuggestion(){
  if(!value||state.dismissedTitle===value||state.appliedTitle===value){hideTaskTitleSuggestions();return;}
  const selectedRoom=editor.querySelector('#modal-form [name="room"]')?.value||'';
  const isSide=editor.querySelector('#modal-form [name="side"]')?.checked;
- const matches=L?.autocompleteSavedTasks?.(board,value,selectedRoom,6,isSide?null:M)||[];
+ let matches=L?.autocompleteSavedTasks?.(board,value,selectedRoom,6,isSide?null:M)||[];
+ // Existing occurrences have priority over reusable drafts in Room Focus.
+ // Only tasks that can actually be selected in this room are offered.
+ if(state.focusSession){
+  const focus=Q.get();
+  if(route!=='focus'||focus!==state.focusSession||selectedRoom!==focus.room){hideTaskTitleSuggestions();return;}
+  const eligible=Object.values(CQ.eligible(board,focus.room,M.date())).flat();
+  const existing=L.autocompleteSavedTasks({...board,tasks:eligible.map(t=>({...t,side:false})),features:{...board.features,templates:[]}},value,selectedRoom,6,null).map(t=>({...t,sourceType:'focus-existing'}));
+  matches=[...existing,...matches.filter(t=>t.sourceType==='template'&&t.room===selectedRoom&&!existing.some(x=>x.title.toLowerCase()===t.title.toLowerCase()))].slice(0,6);
+ }
  state.matches=matches;
  input.setAttribute('aria-expanded',matches.length?'true':'false');
  if(!matches.length){host.innerHTML='';return;}
- host.innerHTML=`<ul class="task-autocomplete-list" aria-label="Matching task names">${matches.map(item=>`<li>${button(`<span class="task-autocomplete-name">${esc(item.title)}</span><span class="task-autocomplete-room">${esc(item.roomName)} · ${item.sourceType==='do-later'?'Do Later · Add to Doing Now':item.sourceType==='template'?'Saved reusable task':'Existing task'}</span>`,'task-title-suggestion-use',item.id,'task-autocomplete-choice',`data-source-type="${esc(item.sourceType)}" aria-label="${item.sourceType==='do-later'?'Add to Doing Now:':'Use'} ${esc(item.title)} from ${esc(item.roomName)}"`)}</li>`).join('')}</ul>`;
+ host.innerHTML=`<ul class="task-autocomplete-list" aria-label="Matching task names">${matches.map(item=>`<li>${button(`<span class="task-autocomplete-name">${esc(item.title)}</span><span class="task-autocomplete-room">${esc(item.roomName)} · ${item.sourceType==='focus-existing'?'Existing task · Select for Focus':item.sourceType==='do-later'?'Do Later · Add to Doing Now':item.sourceType==='template'?'Saved reusable task':'Existing task'}</span>`,'task-title-suggestion-use',item.id,'task-autocomplete-choice',`data-source-type="${esc(item.sourceType)}" aria-label="${item.sourceType==='focus-existing'?'Select for Focus:':item.sourceType==='do-later'?'Add to Doing Now:':'Use'} ${esc(item.title)} from ${esc(item.roomName)}"`)}</li>`).join('')}</ul>`;
 }
 function focusTaskTitleInput(){editor.querySelector('#modal-form [name="title"]')?.focus({preventScroll:true});}
 // Copy reusable values into existing controls only. Never open More options
@@ -1976,6 +1985,15 @@ function useTaskTitleSuggestion(el){
  const state=taskTitleSuggestionState;
  const match=state?.matches?.find(row=>row.id===el?.dataset?.id&&row.sourceType===el?.dataset?.sourceType);
  if(!match)return;
+ if(match.sourceType==='focus-existing'){
+  const focus=state.focusSession;
+  if(!focus||route!=='focus'||Q.get()!==focus||roomId!==focus.room||pendingExternal){notice('Focus or tasks changed. Reopen Add Task.');return;}
+  const current=board.tasks.find(t=>t.id===match.id);
+  if(!current||current.room!==focus.room||current.done||current.archived){notice('That task is no longer available.');return;}
+  closeDialog(true);
+  Q.selectExisting(match.id,focus);
+  return;
+ }
  if(match.sourceType==='do-later'){
   if(editor.querySelector('#modal-form [name="side"]')?.checked)return;
   if(change(b=>L.selectDoLaterTask(b,match.id,M))){closeDialog(true);notice('Added to Doing Now');}
@@ -2045,14 +2063,18 @@ function taskEditor(original=null,template=false,mode='task'){
   }
   if(!saved.title)throw Error('Enter a task name.');
   if(board.features.browserSync&&original&&t.side!==saved.side)throw Error('Moving a shared task between Tasks and Side tasks is for a later stage. Keep its category to preserve the shared identity.');
+   const focusSelection=creating&&taskTitleSuggestionState?.focusSession;
    if(change(b=>{
    if(creating&&!template)L.prepareNewTask(b,saved,taskTitleSuggestionState?.selectedTemplateId||'');
    if(template){const at=b.features.templates.findIndex(x=>x.id===t.id);const duplicate=L?.duplicateSaved(b,saved,t.id);if(duplicate&&(at<0||saved.title!==t.title||saved.room!==t.room||saved.side!==t.side))throw Error('A saved task with that name already exists in this room. Merge the existing entries instead.');if(at>=0)b.features.templates[at]=saved;else b.features.templates.unshift(saved);}
    else{const at=b.tasks.findIndex(x=>x.id===t.id);if(at<0)M.add(b,saved);else b.tasks[at]=saved;const order=b.doingOrder.filter(x=>x!==saved.id);b.doingOrder=saved.doing?(t.doing&&at>=0?b.doingOrder:[saved.id,...order]):order;}
    if(fd.has('saveCustomTool')&&!b.features.tools.some(tool=>tool.toLowerCase()===customTool.toLowerCase()))b.features.tools.push(customTool);
-  })){closeDialog(true);notice('Task saved');}
+  })){
+   closeDialog(true);notice('Task saved');
+   if(focusSelection&&route==='focus'&&Q.get()===focusSelection&&saved.room===focusSelection.room)Q.selectExisting(saved.id,focusSelection);
+  }
   },{saveLabel:creating?'Add task':'Save',afterSave:quick?'<div hidden>'+more+'</div>':more});
- if(suggestSavedTasks)taskTitleSuggestionState={matches:[],dismissedTitle:'',appliedTitle:'',applying:false};
+ if(suggestSavedTasks)taskTitleSuggestionState={matches:[],dismissedTitle:'',appliedTitle:'',applying:false,...(route==='focus'&&Q?.get()?.scope==='room'&&['pick','plan'].includes(Q.get().phase)?{focusSession:Q.get()}:{})};
 }
 
 function editTaskMessImpact(id){
