@@ -10,6 +10,7 @@ const AUTH_KEY='tidyish-html-v023-auth'+(project?':'+project:'');
 const matchesProject=state=>(state?.project||undefined)===project;
 const connectedToAccount=(state,user)=>!!(state?.house&&user?.id&&state.account===user.id&&matchesProject(state)&&(!project||state.kind==='v2'));
 let liveChannel=null,liveHouseKey="",liveSubscribed=false,pendingNotice=false,remoteSave=false,syncAttemptActive=false;
+let remoteReadPending=false;
 let client=null,loading=null,session=null,houses=[],members=[],newMembers=[],people=[],busy=false,status='Not connected. Changes are saved in this browser.',statusError=false,timer=null,retryTimer=null,retryAttempt=0,retryTarget='',retryDeferred=false,invite='',conflicts=[],generation=0;
 const syncRetryDelays=[2000,5000,15000,30000,60000];
 // Invitation codes are issued by Supabase. A link only transports an existing code;
@@ -59,7 +60,7 @@ async function copyInviteLink(){
 if(!U||!M||!S)throw Error('Sharing requires the current Tidyish model and UI. Nothing was synced.');
 const {button:btn,field,card,detail,esc}=U;
 function statusChanged(message,isError=false){status=message;statusError=isError;U.onSyncStatus();}
-async function init(){if(client)return client;if(location.protocol==='file:')throw Error('Household sign-in needs the local HTTP preview or an HTTPS website. Open the supplied local preview.');if(loading)return loading;loading=(async()=>{const {createClient}=await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm');client=createClient(SUPABASE_URL,PUBLIC_KEY,{auth:{storageKey:AUTH_KEY,persistSession:true,autoRefreshToken:true,detectSessionInUrl:true,flowType:'implicit'}});const {data,error}=await client.auth.getSession();if(error)throw error;session=data.session;client.auth.onAuthStateChange((_event,s)=>{session=s;generation++;setTimeout(()=>{statusChanged(s?'Signed in as '+s.user.email+'. Choose a household.':'Signed out. Your saved board remains in this browser.');if(s){listenForHouseholdChanges();if(U.getBoard().features.browserSync?.account===s.user.id)queue();}else stopListening();},0)});if(session){statusChanged('Signed in as '+session.user.email+'. Refresh households to choose your house.');listenForHouseholdChanges();}return client;})();try{return await loading;}catch(e){client=null;loading=null;throw e;}}
+async function init(){if(client)return client;if(location.protocol==='file:')throw Error('Household sign-in needs the local HTTP preview or an HTTPS website. Open the supplied local preview.');if(loading)return loading;loading=(async()=>{const {createClient}=await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm');client=createClient(SUPABASE_URL,PUBLIC_KEY,{auth:{storageKey:AUTH_KEY,persistSession:true,autoRefreshToken:true,detectSessionInUrl:true,flowType:'implicit'}});const {data,error}=await client.auth.getSession();if(error)throw error;session=data.session;client.auth.onAuthStateChange((_event,s)=>{session=s;generation++;setTimeout(()=>{statusChanged(s?'Signed in as '+s.user.email+'. Choose a household.':'Signed out. Your saved board remains in this browser.');if(s){listenForHouseholdChanges();if(U.getBoard().features.browserSync?.account===s.user.id)queue({remote:true});}else stopListening();},0)});if(session){statusChanged('Signed in as '+session.user.email+'.');listenForHouseholdChanges();if(project&&window.TidyHouseholdTransfer)setTimeout(()=>refreshHouses().then(()=>U.onSyncStatus()).catch(e=>statusChanged(e.message,true)),0);}return client;})();try{return await loading;}catch(e){client=null;loading=null;throw e;}}
 async function verified(){const db=await init(),{data,error}=await db.auth.getUser();if(error)throw error;if(!data.user)throw Error('Sign in with your own email first.');session={...session,user:data.user};return data.user;}
 function rpcFailure(error,missingMessage){
  const wrapped=Error(error?.code==='PGRST202'?missingMessage:error?.message||String(error||'Household request failed.'));
@@ -78,6 +79,18 @@ async function callNew(action,extra={}){
  if(error)throw rpcFailure(error,'New households need the supplied additive Supabase SQL installed first. Nothing has been uploaded.');
  return data;
 }
+// Authenticate once per transfer; each small request is checked by the database.
+function boundedRpc(db,user){
+ return async args=>{const {data,error}=await db.rpc('tidyish_transfer_v1',args);if(error)throw rpcFailure(error,'The bounded household transfer is not installed. No data was replaced.');return data;};
+}
+async function boundedRead(house,user){
+ const db=await init(),g=generation,guard=()=>{if(session?.user?.id!==user.id||generation!==g)throw Error('Account changed during transfer. No device data replaced.');};
+ return window.TidyHouseholdTransfer.read(boundedRpc(db,user),house,guard);
+}
+async function boundedWrite(remote,payload,kind,operation,check){
+ const db=await init(),g=generation,guard=()=>{if(session?.user?.id!==remote.account||generation!==g)throw Error('Account changed during transfer.');check?.();};
+ return window.TidyHouseholdTransfer.write(boundedRpc(db,{id:remote.account}),{house:remote.house,revision:remote.revision,epoch:remote.restoreEpoch??0,payload,kind,operation},guard,(done,total)=>{if(kind==='restore')statusChanged('Uploading saved data: '+done+' of '+total+' parts.');});
+}
 async function refreshHouses(){
  const user=await verified();
  if(project){
@@ -95,11 +108,11 @@ async function refreshHouses(){
  return houses;
 }
 async function load(house){
- const db=await init(),user=await verified();try{await refreshHouses();}catch(err){throw stageError('household/member list refresh',err);}
+ const db=await init(),user=await verified();try{if(!project||!window.TidyHouseholdTransfer||!houses.some(h=>h.id===house))await refreshHouses();}catch(err){throw stageError('household/member list refresh',err);}
  const entry=houses.find(h=>h.id===house);if(!entry)throw Error('This account cannot access that household.');
  try{
   if(entry.kind==='v2'){
-   const data=await callNew('read',{p_house_id:house});S.validateRaw(data.payload);
+   const data=project&&window.TidyHouseholdTransfer?await boundedRead(house,user):await callNew('read',{p_house_id:house});S.validateRaw(data.payload);
    return {house,account:user.id,payload:data.payload,revision:data.revision,restoreEpoch:data.restoreEpoch,restoreOperation:data.restoreOperation};
   }
   const {data,error}=await db.from('mission_boards').select('payload,revision').eq('user_id',house).maybeSingle();if(error)throw error;
@@ -119,9 +132,25 @@ function updatePeople(payload,account,house){const map=new Map((payload.househol
   const allowed=new Set([account,house,...(house===account?members.map(p=>p.id):[])]);
   people=[...map.values()].filter(p=>allowed.has(p.id));
  }}
+function simplePanel(board,state,user){
+ const connected=connectedToAccount(state,user)&&state.simpleSyncVersion===1,house=houses.find(h=>h.id===state?.house)||houses[0],owner=!!user&&house?.ownerId===user.id,disabled=busy?'disabled':'';
+ const signIn=user?'<p class="small">'+esc(user.email)+'</p>'+btn('Sign out','house-signout','','ghost',disabled):`<form id="house-signin">${field('Email','email','','email','required autocomplete="email"')}${field('Password','password','','password','required autocomplete="current-password"')}<button ${disabled}>Sign in</button></form>`;
+ let controls='';
+ if(user){
+  if(houses.length>1)controls='<p class="error">More than one household exists. No household selected automatically.</p>';
+  else if(house){
+   controls=`<p><strong>${esc(house.label||'Your household')}</strong></p>${connected?btn(approved(state)?'Sync now':'Enable sync','house-sync','','wide',disabled):btn('Open shared household','house-simple-open','','wide',disabled)}`;
+   if(owner)controls+=detail('Set up or restore your saved data','<p class="small">Use your latest phone or its backup once. This replaces the cloud copy, not your saved phone data.</p>'+btn('Use data on this phone','house-simple-upload','','wide',disabled)+btn('Use a backup file','house-simple-file','','ghost wide',disabled),!connected);
+   if(owner&&connected)controls+=detail('Share with Andy or another member',btn('Create invitation link','house-invite','','wide',disabled)+(invite?`<label class="field">Invitation link<input id="house-invite-link" readonly value="${esc(inviteLink(invite))}"></label>${btn('Copy invitation link','house-copy-invite','','ghost')}`:'')+newMembers.filter(m=>m.houseId===house.id).map(m=>'<p>'+esc(m.email)+' '+btn('Remove access','house-remove',m.id,'ghost')+'</p>').join(''),true);
+  }else controls='<p>No shared household connected. If you are joining Andy or Kayleigh, use their invitation.</p>'+btn('Refresh connection','house-refresh','','ghost',disabled);
+  controls+=detail('Join a household',`<form id="house-join">${field('Invitation code','code',pendingInvite,'text','required autocomplete="off"')}<button ${disabled}>Join household</button></form>`,!!pendingInvite);
+ }
+ return card('<h2>Household sync</h2><p role="status" class="small">'+esc(displayStatus())+'</p>'+signIn+(busy?'<p class="gold small">Working…</p>':'')+controls+(user?btn('Refresh connection','house-refresh','','ghost',disabled):'')+btn('Transfer safety copies','house-recovery-copies','','ghost wide',disabled));
+}
 function panel(){
  try{U.assertReadableBoard?.();}catch(e){return card('<h2>Household connection paused</h2><p class="error">'+esc(e.message)+'</p>'+btn('Open Backup settings','house-storage-recovery','','ghost'));}
  const board=U.getBoard(),state=board.features.browserSync,user=session?.user;
+ if(project&&window.TidyHouseholdTransfer)return simplePanel(board,state,user);
  const savedName=String(board.features.householdName||'').trim();
  const options=houses.map(h=>[h.id,h.id===state?.house&&savedName?savedName:h.label]);
  const connected=connectedToAccount(state,user);
@@ -160,7 +189,7 @@ function relocateSafety(){
 }
 
 // A previously saved browserSync state alone must never auto-enable cloud writes.
-function approved(state){if(!state?.account||!state?.house||!matchesProject(state))return false;try{return localStorage.getItem(approvalKey(state))==='yes';}catch{return false;}}
+function approved(state){if(!state?.account||!state?.house||!matchesProject(state)||(project&&window.TidyHouseholdTransfer&&state.simpleSyncVersion!==1))return false;try{return localStorage.getItem(approvalKey(state))==='yes';}catch{return false;}}
 function hasPendingChanges(board=U.getBoard(),state=board.features.browserSync){if(!state)return false;if((state.pendingUndos||[]).length)return true;try{return !S.equal(S.outgoing(board,state),state.base||{});}catch{return true;}}
 function displayStatus(){
  const board=U.getBoard(),state=board.features.browserSync;
@@ -169,8 +198,8 @@ function displayStatus(){
  return status==='Not connected. Changes are saved in this browser.'?'No local changes waiting to sync.':status;
 }
 function stageError(stage,error){const pending=hasPendingChanges(),wrapped=Error(`Sync error: ${stage} failed.${pending?' Your local changes remain saved in this browser.':' No local changes were sent.'} ${error?.message||String(error)}`);if(error&&typeof error==='object')wrapped.cause=error;return wrapped;}
-function approve(state){if(!state?.account||!state?.house||!matchesProject(state))throw Error('Choose a household from this project before enabling sync.');localStorage.setItem(approvalKey(state),'yes');}
-async function preview(house){U.assertReadableBoard?.();const remote=await load(house),current=U.getBoard(),state=current.features.browserSync;if(remote.restoreEpoch>0)return reviewOpenLatest(remote);const incoming=S.importRaw(remote.payload);updatePeople(remote.payload,remote.account,house);let chosen=current,mode='merge';const same=state?.account===remote.account&&state.house===house&&matchesProject(state);if(!same&&(project||state||houses.find(h=>h.id===house)?.kind==='v2')){const saved=readHouseCache(cacheKey(remote.account,house));chosen=saved?M.normalize(saved):incoming;mode='switch';}const added=incoming.tasks.filter(t=>!chosen.tasks.some(x=>x.id===t.id)).length;const title=incoming.features.householdName||houses.find(h=>h.id===house)?.label||'Household';U.dialog('Connect household',`<h3>${esc(title)}</h3><p>${incoming.rooms.length} rooms · ${incoming.tasks.length} task families · ${incoming.features.laundry.filter(l=>l.step).length} active laundry loads.</p><p class="small">${mode==='switch'?'Your current household is kept in a separate browser copy. This opens the selected household.':`${added} household task families will be added. Your local tasks, timers, attachments and progress are kept. The newest saved changes sync automatically; existing history is preserved.`}</p><p class="small">${incoming.tasks.filter(M.repeat).length} existing recurring families are preserved. Calendar and Schedule editing remain for later.</p>`,async()=>{if(busy)throw Error('Wait for the current operation to finish.');U.assertReadableBoard?.();const latest=U.getBoard(),old=latest.features.browserSync;if(old)writeHouseCache(cacheKey(old.account,old.house,old.project||null),latest);else writeHouseCache(U.storageKey+'-before-connection-'+new Date().toISOString(),latest);let next=mode==='switch'?M.clone(chosen):M.merge(latest,incoming);if(mode==='switch'&&chosen.features.browserSync?.account===remote.account&&chosen.features.browserSync.house===house&&matchesProject(chosen.features.browserSync)&&(chosen.features.browserSync.restoreEpoch??0)===(remote.restoreEpoch??0)){/* Preserve the cached merge base and pending changes. */}else next.features.browserSync={account:remote.account,house,kind:houses.find(h=>h.id===house)?.kind||'legacy',...(project?{project}:{}),base:M.clone(remote.payload),native:S.snapshot(incoming),restoreEpoch:remote.restoreEpoch??0,initial:true,hidden:[],choices:{},conflicts:[],retired:[]};next.features.connectedHouse=house;await U.acceptSync(next);approve(next.features.browserSync);generation++;invite='';listenForHouseholdChanges();conflicts=[];U.closeDialog(true);statusChanged('Household connected. Synchronising saved changes.');queue();},{saveLabel:'Connect this household'});}
+function approve(state){if(!state?.account||!state?.house||!matchesProject(state)||(project&&window.TidyHouseholdTransfer&&state.simpleSyncVersion!==1))throw Error('Choose a household from this project before enabling sync.');localStorage.setItem(approvalKey(state),'yes');}
+async function preview(house){U.assertReadableBoard?.();const remote=await load(house),current=U.getBoard(),state=current.features.browserSync;if(project&&window.TidyHouseholdTransfer)return reviewOpenLatest(remote);if(remote.restoreEpoch>0)return reviewOpenLatest(remote);const incoming=S.importRaw(remote.payload);updatePeople(remote.payload,remote.account,house);let chosen=current,mode='merge';const same=state?.account===remote.account&&state.house===house&&matchesProject(state);if(!same&&(project||state||houses.find(h=>h.id===house)?.kind==='v2')){const saved=readHouseCache(cacheKey(remote.account,house));chosen=saved?M.normalize(saved):incoming;mode='switch';}const added=incoming.tasks.filter(t=>!chosen.tasks.some(x=>x.id===t.id)).length;const title=incoming.features.householdName||houses.find(h=>h.id===house)?.label||'Household';U.dialog('Connect household',`<h3>${esc(title)}</h3><p>${incoming.rooms.length} rooms · ${incoming.tasks.length} task families · ${incoming.features.laundry.filter(l=>l.step).length} active laundry loads.</p><p class="small">${mode==='switch'?'Your current household is kept in a separate browser copy. This opens the selected household.':`${added} household task families will be added. Your local tasks, timers, attachments and progress are kept. The newest saved changes sync automatically; existing history is preserved.`}</p><p class="small">${incoming.tasks.filter(M.repeat).length} existing recurring families are preserved. Calendar and Schedule editing remain for later.</p>`,async()=>{if(busy)throw Error('Wait for the current operation to finish.');U.assertReadableBoard?.();const latest=U.getBoard(),old=latest.features.browserSync;if(old)writeHouseCache(cacheKey(old.account,old.house,old.project||null),latest);else writeHouseCache(U.storageKey+'-before-connection-'+new Date().toISOString(),latest);let next=mode==='switch'?M.clone(chosen):M.merge(latest,incoming);if(mode==='switch'&&chosen.features.browserSync?.account===remote.account&&chosen.features.browserSync.house===house&&matchesProject(chosen.features.browserSync)&&(chosen.features.browserSync.restoreEpoch??0)===(remote.restoreEpoch??0)){/* Preserve the cached merge base and pending changes. */}else next.features.browserSync={account:remote.account,house,kind:houses.find(h=>h.id===house)?.kind||'legacy',...(project?{project}:{}),base:M.clone(remote.payload),native:S.snapshot(incoming),restoreEpoch:remote.restoreEpoch??0,initial:true,hidden:[],choices:{},conflicts:[],retired:[]};next.features.connectedHouse=house;await U.acceptSync(next);approve(next.features.browserSync);generation++;invite='';listenForHouseholdChanges();conflicts=[];U.closeDialog(true);statusChanged('Household connected. Synchronising saved changes.');queue();},{saveLabel:'Connect this household'});}
 /* Realtime is only a tiny "board changed" signal, never a task payload.
    Public topic contains a random household UUID. Board reads and writes still use
    the authenticated/RLS-checked RPCs. A manual Refresh remains for missed signals. */
@@ -189,7 +218,7 @@ function listenForHouseholdChanges(){
  const changed=house=>{
   const current=U.getBoard().features.browserSync;
   if(liveChannel!==channel||current?.house!==state.house||house!==state.house)return;
-  if(busy){pendingNotice=true;return;}
+  if(project&&window.TidyHouseholdTransfer)remoteReadPending=true;if(busy){pendingNotice=true;return;}
   queue();
  };
  if(project){
@@ -204,7 +233,7 @@ function listenForHouseholdChanges(){
   if(kind==='SUBSCRIBED'){
    liveSubscribed=true;
    // One fetch on connection also catches edits made while this phone was asleep.
-   if(!document.hidden)queue();
+   if(!document.hidden)queue({remote:true});
   }else if(['CHANNEL_ERROR','TIMED_OUT','CLOSED'].includes(kind)){
    liveSubscribed=false;
   }
@@ -233,9 +262,14 @@ function scheduleSyncRetry(state,error,expectedGeneration){
  retryTimer=setTimeout(()=>{retryTimer=null;const latest=U.getBoard().features.browserSync;if(syncTarget(latest)!==target||!approved(latest))return;if(generation!==expectedGeneration){if(session?.user?.id===latest.account){retryDeferred=true;queue({immediate:true});}return;}if(!navigator.onLine){retryDeferred=true;statusChanged('Saved in this browser. Waiting for an internet connection to sync.');return;}if(U.editing()){retryDeferred=true;statusChanged('Saved locally. Sync resumes when editing is closed.');return;}if(busy){retryDeferred=true;pendingNotice=true;statusChanged('Saved locally. Sync resumes after the current operation.');return;}retryDeferred=false;return sync({fromRetry:true}).catch(()=>{});},delay);
  statusChanged(`${error?.message||'Household sync failed.'} Retrying in ${Math.ceil(delay/1000)} seconds.`,true);
 }
-function queue({immediate=false}={}){
+function queue({immediate=false,remote=false}={}){
  clearTimeout(timer);timer=null;const state=U.getBoard().features.browserSync;alignRetryTarget(state);
  if(!approved(state))return;
+ if(project&&window.TidyHouseholdTransfer){
+  if(remote)remoteReadPending=true;
+  if(!remoteReadPending&&!hasPendingChanges(U.getBoard(),state)&&!retryDeferred)return;
+  if(U.editing())return;
+ }
  if(!retryTimer&&retryAttempt>=syncRetryDelays.length&&!retryDeferred)return;
  if(hasPendingChanges(U.getBoard(),state))statusChanged(navigator.onLine?'Saved in this browser. Waiting to sync with the household.':'Saved in this browser. Waiting for an internet connection to sync.');
  listenForHouseholdChanges();
@@ -303,7 +337,7 @@ async function sync({fromRetry=false,fromQueue=false}={}){
   const user=await verified();
   if(user.id!==initial.account)throw Error('This browser board belongs to a different account. Its saved work is preserved. Choose the matching household.');
   const runGeneration=generation,snapshot=M.clone(U.getBoard()),state=snapshot.features.browserSync;
-  remoteSave=false;listenForHouseholdChanges();statusChanged('Syncing household…');
+  remoteSave=false;remoteReadPending=false;listenForHouseholdChanges();statusChanged('Syncing household…');
   const result=await S.synchronize(snapshot,load,async(remote,payload,account)=>{
    const check=await verified();
    if(check.id!==account||generation!==runGeneration)throw Error('Account changed before saving.');
@@ -311,7 +345,9 @@ async function sync({fromRetry=false,fromQueue=false}={}){
    protectRemoteRows(remote.payload,payload,state,snapshot);
    try{
     if(state.kind==='v2'){
-     const answer=await callNew('save',{p_house_id:state.house,expected_revision:remote.revision,new_payload:payload,...(remote.restoreEpoch!==undefined?{invite_code:String(state.restoreEpoch??0)}:{})});
+     const answer=project&&window.TidyHouseholdTransfer&&JSON.stringify(payload).length>96000
+      ?await boundedWrite(remote,payload,'save',crypto.randomUUID(),()=>{if(U.getBoard().features.browserSync?.house!==state.house)throw Error('Household changed during upload.');})
+      :await callNew('save',{p_house_id:state.house,expected_revision:remote.revision,new_payload:payload,...(remote.restoreEpoch!==undefined?{invite_code:String(state.restoreEpoch??0)}:{})});
      remoteSave=answer.saved===true;return remoteSave;
     }
     const own=state.house===account,{data,error}=await client.rpc(own?'save_mission_board':'save_shared_mission_board',{...(own?{}:{house_id:state.house}),expected_revision:remote.revision,new_payload:payload});
@@ -319,12 +355,19 @@ async function sync({fromRetry=false,fromQueue=false}={}){
    }catch(err){throw stageError('shared board save',err);}
   },async()=>{
    if(generation!==runGeneration||U.getBoard().features.browserSync?.house!==state.house)throw Error('Account or household changed; the earlier response was not applied.');
-   if(U.editing())throw Error('Saved locally. Sync resumes when editing is closed.');
+   if(U.editing()){remoteReadPending=true;throw Error('Saved locally. Sync resumes when editing is closed.');}
   });
   if(result.conflicts.length)throw Error('A shared update could not be resolved automatically; no data was changed.');
   const current=U.getBoard();
   if(generation!==runGeneration||current.features.browserSync?.account!==state.account||current.features.browserSync?.house!==state.house)throw Error('Household changed while syncing; the earlier response was not applied.');
-  let accepted=result.accepted;const currentSnapshot=localSnapshot(current);
+  let accepted=result.accepted;
+  // A read-only refresh or the acknowledgement of our own edit must not
+  // rebuild the device's full board through the shared-field importer.
+  if(project&&window.TidyHouseholdTransfer&&S.equal(result.payload,S.outgoing(snapshot,state))){
+   accepted=M.clone(snapshot);accepted.features.browserSync=result.accepted.features.browserSync;
+   accepted.features.browserSync.native=S.snapshot(accepted);
+  }
+  const currentSnapshot=localSnapshot(current);
   if(!S.equal(localSnapshot(snapshot),currentSnapshot)){
    S.assertSeasonalMerge(S.outgoing(snapshot,state),S.outgoing(current,state),result.payload);
    const rebased=reconcile(localSnapshot(snapshot),currentSnapshot,localSnapshot(accepted));
@@ -339,6 +382,7 @@ async function sync({fromRetry=false,fromQueue=false}={}){
 }
 
 async function startFreshHousehold(useAll=false){
+ if(project&&window.TidyHouseholdTransfer)throw Error('Use your one shared household instead. Open Household sync.');
  U.assertReadableBoard?.();const user=await verified();U.assertReadableBoard?.();const snapshot=M.clone(U.getBoard());
  const all=window.TidyFreshHouse.prepare(snapshot,user.id,'all');
  const original=all.counts;
@@ -420,6 +464,8 @@ async function preserveRestoreDevice(snapshot,next,operation){
  if(U.prepareConnectedStorage&&window.indexedDB)await U.prepareConnectedStorage(next);else Recovery.checkCapacity(localStorage,U.storageKey,encodeHouseCopy(next),key+'-capacity');
 }
 async function installRestoredBoard(next,remote){
+ if(project&&window.TidyHouseholdTransfer)next.features.browserSync.simpleSyncVersion=1;
+ remoteReadPending=false;
  clearTimeout(timer);timer=null;clearTimeout(retryTimer);retryTimer=null;retryTarget='';retryAttempt=0;retryDeferred=false;pendingNotice=false;generation++;invite='';
  await U.acceptSync(next);approve(next.features.browserSync);updatePeople(remote.payload,remote.account,remote.house);
  conflicts=[];listenForHouseholdChanges();
@@ -476,7 +522,7 @@ async function startExistingRestore(){
       sameRestoreSource(snapshot,user.id,house);
       let result,latest;
       try{
-       result=await callNew(mode==='previous'?'restore-previous':'restore',{p_house_id:house,expected_revision:remote.revision,invite_code:operation,...(mode==='previous'?{}:{new_payload:plan.payload})});
+       result=mode!=='previous'&&window.TidyHouseholdTransfer?await boundedWrite(remote,plan.payload,'restore',operation,()=>sameRestoreSource(snapshot,user.id,house)):await callNew(mode==='previous'?'restore-previous':'restore',{p_house_id:house,expected_revision:remote.revision,invite_code:operation,...(mode==='previous'?{}:{new_payload:plan.payload})});
       }catch(err){
        // A lost response is not proof of failure. Read back the operation ID;
        // never blindly retry a restore or overwrite the local board.
@@ -499,6 +545,37 @@ async function startExistingRestore(){
   },{saveLabel:'Review restore'});
 }
 
+async function simpleUpload(useFile=false){
+ U.assertReadableBoard?.();const user=await verified();await refreshHouses();
+ if(houses.length!==1||houses[0].ownerId!==user.id)throw Error('Sign in as the owner of the one household.');
+ const house=houses[0].id,snapshot=M.clone(U.getBoard()),remote=await load(house),operation=crypto.randomUUID();
+ async function review(source){
+  sameRestoreSource(snapshot,user.id,house);const plan=Restore.prepareSource(remote.payload,source,user.id,house);
+  U.dialog('Use your saved data',`<p>Cloud now: ${esc(restoreCounts(plan.before))}</p><p><strong>Your saved data: ${esc(restoreCounts(plan.after))}</strong></p><p>This replaces the cloud household with your chosen data. The old cloud copy and current device are backed up. Andy can open the same household afterwards.</p><label class="check"><input type="checkbox" name="confirmRestore" required> This is my latest data.</label>`,async fd=>{
+   if(!fd.get('confirmRestore'))throw Error('Confirm that this is your latest data.');
+   if(busy)throw Error('Another transfer is in progress.');
+   return run(async()=>{
+    sameRestoreSource(snapshot,user.id,house);
+    const latest=await load(house);if(latest.revision!==remote.revision||latest.restoreEpoch!==remote.restoreEpoch)throw Error('Cloud data changed. Reopen the review.');
+    const anticipated={...remote,payload:plan.payload,restoreEpoch:remote.restoreEpoch+1,restoreOperation:operation};
+    const next=Restore.installOwner(plan.source,anticipated,project);
+    await preserveRestoreDevice(snapshot,next,operation);sameRestoreSource(snapshot,user.id,house);
+    const result=await boundedWrite(remote,plan.payload,'restore',operation,()=>sameRestoreSource(snapshot,user.id,house));
+    if(!result.restored)throw Error('Cloud data changed. Nothing replaced.');
+    const saved=await load(house);
+    if(saved.restoreOperation!==operation||saved.restoreEpoch!==anticipated.restoreEpoch||!S.equal(saved.payload,plan.payload))throw Error('Upload not yet verified. Your device data and recovery copy remain safe.');
+    sameRestoreSource(snapshot,user.id,house);
+    await installRestoredBoard(Restore.installOwner(plan.source,saved,project),saved);
+    U.closeDialog(true);statusChanged('Your saved data is synced. Share this household with Andy.');
+   });
+  },{saveLabel:'Upload my saved data'});
+ }
+ if(!useFile)return review(snapshot);
+ U.dialog('Choose your latest backup','<label class="field">Tidy-ish JSON backup<input name="houseBackup" type="file" accept="application/json,.json" required></label>',async fd=>{
+  const file=fd.get('houseBackup');if(!file?.size||file.size>window.TidyBackup.MAX_BYTES)throw Error('Choose a valid backup under 15 MB.');
+  await review(window.TidyBackup.fromText(await file.text(),M));return false;
+ },{saveLabel:'Review backup'});
+}
 function renameHousehold(){
  const state=U.getBoard().features.browserSync;
  if(!state||!session?.user||state.account!==session.user.id)throw Error('Connect this browser to the household before renaming it.');
@@ -519,6 +596,9 @@ function renameHousehold(){
  },{saveLabel:'Save name'});
 }
 const actions={
+ 'house-simple-upload':()=>run(()=>simpleUpload(false)),
+ 'house-simple-file':()=>run(()=>simpleUpload(true)),
+ 'house-simple-open':()=>run(async()=>{await refreshHouses();if(houses.length!==1)throw Error('Expected one shared household.');return reviewOpenLatest(await load(houses[0].id));}),
  'house-storage-recovery':()=>U.navigate('settings',undefined,'backup'),
  'house-restore-backup':()=>run(startExistingRestore),
  'house-open-latest':()=>run(async()=>{const state=U.getBoard().features.browserSync;if(!state?.house)throw Error('Choose a household first.');return reviewOpenLatest(await load(state.house));}),
@@ -569,5 +649,5 @@ function localBoardRestored(){
  retryTarget='';retryAttempt=0;retryDeferred=false;pendingNotice=false;invite='';conflicts=[];people=[];
  stopListening();statusChanged('Backup saved locally. Sign in to restore into an owned household or create a new one from saved data.');
 }
-const api={init,panel,actions,submit,queue,sync,localBoardRestored,people:()=>people,transition:S.transition,_reconcile:reconcile,_protectRemoteRows:protectRemoteRows};window.TidySharing=api;conflicts=U.getBoard().features.browserSync?.conflicts||[];window.dispatchEvent(new Event('tidy-sharing-ready'));/* No 20-second polling. Refresh after local edits, remote changes, and reconnection. */window.addEventListener('online',()=>{if(retryTimer){clearTimeout(retryTimer);retryTimer=null;retryDeferred=true;}listenForHouseholdChanges();queue({immediate:true});});window.addEventListener('offline',()=>{if(hasPendingChanges()&&approved(U.getBoard().features.browserSync))statusChanged(displayStatus());});document.getElementById('editor')?.addEventListener('close',()=>queue({immediate:true}));document.addEventListener('visibilitychange',()=>{if(!document.hidden){listenForHouseholdChanges();queue();}});if(localStorage.getItem(AUTH_KEY))init().catch(e=>statusChanged(e.message,true));if(pendingInvite)U.navigate('settings',undefined,'household');U.onSyncStatus();
+const api={init,panel,actions,submit,queue,sync,localBoardRestored,people:()=>people,transition:S.transition,_reconcile:reconcile,_protectRemoteRows:protectRemoteRows};window.TidySharing=api;conflicts=U.getBoard().features.browserSync?.conflicts||[];window.dispatchEvent(new Event('tidy-sharing-ready'));/* No 20-second polling. Refresh after local edits, remote changes, and reconnection. */window.addEventListener('online',()=>{if(retryTimer){clearTimeout(retryTimer);retryTimer=null;retryDeferred=true;}listenForHouseholdChanges();queue({immediate:true,remote:true});});window.addEventListener('offline',()=>{if(hasPendingChanges()&&approved(U.getBoard().features.browserSync))statusChanged(displayStatus());});document.getElementById('editor')?.addEventListener('close',()=>queue({immediate:true}));document.addEventListener('visibilitychange',()=>{if(!document.hidden){listenForHouseholdChanges();queue({remote:true});}});if(localStorage.getItem(AUTH_KEY))init().catch(e=>statusChanged(e.message,true));if(pendingInvite)U.navigate('settings',undefined,'household');U.onSyncStatus();
 })();

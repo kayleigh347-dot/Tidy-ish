@@ -100,6 +100,22 @@
   validateResult(payload);
   return {payload,mode,before:counts(current),after:counts(payload)};
  }
+ function prepareSource(current,source,account,house){
+  if(!account||!house)throw Error('Choose the household first.');
+  const board=M.normalize(copy(source));delete board.features.browserSync;delete board.features.connectedHouse;
+  const payload=preserveName(projectBackup(board,account,house),current);
+  validateResult(payload);return {payload,source:board,before:counts(current),after:counts(payload)};
+ }
+ function installOwner(source,remote,project){
+  const next=M.normalize(copy(source));delete next.features.browserSync;
+  // Keep the authoritative device board intact; the cloud is its shared projection.
+  const incoming=validateResult(remote.payload);
+  next.features.householdName=incoming.features.householdName;
+  if(seasonal(remote.payload))next.features.seasonalSharedHouse=remote.house;else delete next.features.seasonalSharedHouse;
+  next.features.connectedHouse=remote.house;
+  next.features.browserSync={account:remote.account,house:remote.house,kind:'v2',project,restoreEpoch:remote.restoreEpoch??0,base:copy(remote.payload),native:S.snapshot(next),initial:false,hidden:[],choices:{},conflicts:[],retired:[],pendingUndos:[]};
+  return next;
+ }
  function previous(current,payload){const next=preserveName(copy(payload),current);validateResult(next);return {payload:next,mode:'previous',before:counts(current),after:counts(next)};}
  function install(current,remote,project){
   const incoming=validateResult(remote.payload),seed=copy(current);
@@ -118,6 +134,6 @@
   next.features.browserSync.native=S.snapshot(next);
   return M.normalize(next);
  }
- const api={prepare,previous,counts,assertEpoch,install,preventDuplicates};
+ const api={prepare,prepareSource,installOwner,previous,counts,assertEpoch,install,preventDuplicates};
  root.TidyHouseholdRestore=api;if(typeof module!=='undefined')module.exports=api;
 })(typeof window==='undefined'?globalThis:window);
