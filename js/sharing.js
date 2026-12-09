@@ -139,7 +139,7 @@ function simplePanel(board,state,user){
  if(user){
   if(houses.length>1)controls='<p class="error">More than one household exists. No household selected automatically.</p>';
   else if(house){
-   controls=`<p><strong>${esc(house.label||'Your household')}</strong></p>${connected?btn(approved(state)?'Sync now':'Enable sync','house-sync','','wide',disabled):btn('Open shared household','house-simple-open','','wide',disabled)}`;
+   controls=`<p><strong>${esc(house.label||'Your household')}</strong></p>${connected?btn(approved(state)?'Sync now':'Enable sync','house-sync','','wide',disabled)+btn('Download latest household','house-simple-open','','ghost wide',disabled):btn('Open shared household','house-simple-open','','wide',disabled)}`;
    if(owner)controls+=detail('Set up or restore your saved data','<p class="small">Use your latest phone or its backup once. This replaces the cloud copy, not your saved phone data.</p>'+btn('Use data on this phone','house-simple-upload','','wide',disabled)+btn('Use a backup file','house-simple-file','','ghost wide',disabled),!connected);
    if(owner&&connected)controls+=detail('Share with Andy or another member',btn('Create invitation link','house-invite','','wide',disabled)+(invite?`<label class="field">Invitation link<input id="house-invite-link" readonly value="${esc(inviteLink(invite))}"></label>${btn('Copy invitation link','house-copy-invite','','ghost')}`:'')+newMembers.filter(m=>m.houseId===house.id).map(m=>'<p>'+esc(m.email)+' '+btn('Remove access','house-remove',m.id,'ghost')+'</p>').join(''),true);
   }else controls='<p>No shared household connected. If you are joining Andy or Kayleigh, use their invitation.</p>'+btn('Refresh connection','house-refresh','','ghost',disabled);
@@ -363,7 +363,9 @@ async function sync({fromRetry=false,fromQueue=false}={}){
   let accepted=result.accepted;
   // A read-only refresh or the acknowledgement of our own edit must not
   // rebuild the device's full board through the shared-field importer.
-  if(project&&window.TidyHouseholdTransfer&&S.equal(result.payload,S.outgoing(snapshot,state))){
+  const sameOutgoing=project&&window.TidyHouseholdTransfer&&S.equal(result.payload,S.outgoing(snapshot,state));
+  const repairReadback=sameOutgoing&&S.missingSharedRecords(snapshot,result.accepted);
+  if(sameOutgoing&&!repairReadback){
    accepted=M.clone(snapshot);accepted.features.browserSync=result.accepted.features.browserSync;
    accepted.features.browserSync.native=S.snapshot(accepted);
   }
@@ -372,6 +374,12 @@ async function sync({fromRetry=false,fromQueue=false}={}){
    S.assertSeasonalMerge(S.outgoing(snapshot,state),S.outgoing(current,state),result.payload);
    const rebased=reconcile(localSnapshot(snapshot),currentSnapshot,localSnapshot(accepted));
    rebased.features.browserSync=accepted.features.browserSync;accepted=rebased;
+  }
+  if(repairReadback){
+   // Protect the prior device view before accepting recovered shared records.
+   const safety=M.clone(U.getBoard());
+   await preserveRestoreDevice(safety,accepted,crypto.randomUUID());
+   if(generation!==runGeneration||!S.equal(safety,M.clone(U.getBoard()))||U.editing())throw Error('Device changed while recovering shared records. Previous work is saved; retry Sync now.');
   }
   await U.acceptSync(accepted);/* No redundant full-board localStorage cache on every sync. */
   updatePeople(result.payload,state.account,state.house);conflicts=[];
@@ -472,7 +480,7 @@ async function installRestoredBoard(next,remote){
 }
 function reviewOpenLatest(remote){
  const snapshot=M.clone(U.getBoard()),account=remote.account,house=remote.house,operation=crypto.randomUUID();
- U.dialog('Open latest household',`<p><strong>${esc(houses.find(h=>h.id===house)?.label||'Household')}</strong></p><p>${esc(restoreCounts(Restore.counts(remote.payload)))}</p><p>The current household is authoritative. This device's saved board, including unsynced work, will be backed up before opening it. Nothing is uploaded or merged from the older device.</p>`,async()=>{
+ U.dialog('Open latest household',`<p><strong>${esc(houses.find(h=>h.id===house)?.label||'Household')}</strong></p><p>${esc(restoreCounts(Restore.counts(remote.payload)))}</p><p>This device currently has ${snapshot.tasks.length} task families and ${snapshot.features.wins.length} completion records. The cloud counts above include completed tasks and subtasks.</p><p>The current household is authoritative. This device's saved board, including unsynced work, will be backed up before opening it. Nothing is uploaded or merged from the older device.</p>`,async()=>{
   if(busy)throw Error('Another household operation is in progress.');
   return run(async()=>{
    sameRestoreSource(snapshot,account,house);const latest=await load(house);

@@ -323,5 +323,16 @@ function reconcile(base,current,incoming){
 }
 async function synchronize(snapshot,load,save,check=()=>{}){const state=snapshot.features.browserSync;if(!state)throw Error('Choose a household first.');const outgoingPayload=outgoing(snapshot,state);for(let attempt=0;attempt<3;attempt++){const remote=await load(state.house);if(remote.account!==state.account||remote.house!==state.house)throw Error('Account or household changed. Saved work was preserved.');if((state.restoreEpoch??0)!==(remote.restoreEpoch??0))throw Error('Household restored on another device. Your local work is preserved. Open the latest household explicitly before syncing.');const combined=merge(state.base,outgoingPayload,remote.payload,state.choices||{},state.initial,state.pendingUndos||[]);if(combined.conflicts.length)return {conflicts:combined.conflicts};const accepted=accept(snapshot,combined.payload,state);await check();if(equal(combined.payload,remote.payload)||await save(remote,combined.payload,state.account))return {accepted,payload:combined.payload,conflicts:[]};}throw Error('Another device is updating this house. Changes remain saved in this browser; syncing did not complete.');}
 
-const api={assertSeasonalMerge,reconcile,synchronize,equal,stable,validateRaw,importRaw,snapshot,project,outgoing,merge,accept,transition,collections};root.TidySharedModel=api;if(typeof module!=='undefined')module.exports=api;
+// The outgoing projection is a delta over a saved raw base. Equality with
+// that base alone does not prove the device actually contains the records.
+function missingSharedRecords(current,accepted){
+ const missing=(before,after)=>{if(!Array.isArray(after))return false;const ids=new Set((Array.isArray(before)?before:[]).map(r=>r?.id).filter(Boolean));return after.some(r=>r?.id&&!ids.has(r.id));};
+ const tasks=b=>b.tasks.flatMap(t=>[t,...(t.children||[])]);
+ if(missing(tasks(current),tasks(accepted))||missing(current.rooms,accepted.rooms))return true;
+ for(const k of ['wins','templates','questTimings','taskDataArchives','dailyLogRecords','dailyLogRewashes','activityDiary','customLaundryLoads','occasionTemplates','occasionOccurrences','gifts','giftPeople','locationEntries','locationMoves']){
+  if(missing(current.features[k],accepted.features[k]))return true;
+ }
+ return false;
+}
+const api={assertSeasonalMerge,reconcile,synchronize,equal,stable,validateRaw,importRaw,snapshot,project,outgoing,merge,accept,transition,collections,missingSharedRecords};root.TidySharedModel=api;if(typeof module!=='undefined')module.exports=api;
 })(typeof window==='undefined'?globalThis:window);
