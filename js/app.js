@@ -2077,7 +2077,7 @@ function timerDialog(t,cid=''){
   ?`${button(item.startedAt?'Pause':'Continue','task-clock-toggle',t.id,'',`data-child="${esc(cid)}"`)}${button('Finish &amp; save time','task-clock-quick-finish',t.id,'complete',`data-child="${esc(cid)}"${quickFinishElapsed(item)>0?'':' disabled'}`)}${button('Finished?','task-clock-finish',t.id,'complete',`data-child="${esc(cid)}"`)}${button('Stop without saving','task-clock-stop',t.id,'ghost',`data-child="${esc(cid)}"`)}`
   :button('Start timer','task-clock-start',t.id,'complete',`data-child="${esc(cid)}"`);
  const elapsedEntry=!started&&!item.done?field('Time already worked (optional)','elapsedMinutes',0,'number','id="quest-timer-elapsed-minutes" inputmode="decimal" min="0" step="any"'):'';
- dialog('Task Timer · '+item.title,`<section class="quest-time-panel" data-quest-timer-task="${esc(t.id)}" data-quest-timer-child="${esc(cid)}"><span class="small" data-quest-timer-label>${state?.overdue?'Extra time':started?'Time remaining':'Personal estimated task time'}</span><div class="timer-value" data-clock-task="${esc(t.id)}" data-clock-child="${esc(cid)}">${started?(state.overdue?'+':'')+TIME.format(state.shownMs):TIME.format(estimateMs)}</div><p class="small">Estimate: ${TIME.format(estimateMs)} · alarm after 5 minutes overtime.</p>${elapsedEntry}<div class="row">${controls}</div><div class="row" data-task-alarm-actions ${!state?.alarmDue?'hidden':''}>${button('Acknowledge alarm','task-alarm-ack',t.id,'ghost',`data-child="${esc(cid)}"`)}${button('Snooze 5 minutes','task-alarm-more',t.id,'ghost',`data-child="${esc(cid)}"`)}</div></section>`);
+ dialog('Task Timer · '+item.title,`<section class="quest-time-panel" data-quest-timer-task="${esc(t.id)}" data-quest-timer-child="${esc(cid)}"><span class="small" data-quest-timer-label>${state?.overdue?'Extra time':started?'Time remaining':'Personal estimated task time'}</span><div class="timer-value" data-clock-task="${esc(t.id)}" data-clock-child="${esc(cid)}">${started?(state.overdue?'+':'')+TIME.format(state.shownMs):TIME.format(estimateMs)}</div><p class="small">Estimate: ${TIME.format(estimateMs)} · alarm after 5 minutes overtime.</p><p class="small">Automatic alarms sound 11am–7pm while the app is running. Outside those hours, the timer still shows extra time.</p>${elapsedEntry}<div class="row">${controls}</div><div class="row" data-task-alarm-actions ${!state?.alarmDue?'hidden':''}>${button('Acknowledge alarm','task-alarm-ack',t.id,'ghost',`data-child="${esc(cid)}"`)}${button('Snooze 5 minutes','task-alarm-more',t.id,'ghost',`data-child="${esc(cid)}"`)}</div></section>`);
  if(window.TidyPhoneTimer?.addPhoneTimer)window.TidyPhoneTimer.addPhoneTimer(editor,editor.querySelector('#modal-form'));
  updateClocks();
 }
@@ -2145,11 +2145,15 @@ function quickFinishTimed(id,cid=''){
  if(save())closeDialog(true);
 }
 const alarmSignals=new Set();
+let lastTaskAlarmQuiet=null;
 function focusBreakPanel(){const state=focusBreakTimer?.peek(Date.now());if(state?.state!=='running')return '';return '<section class="quest-sheet focus-break-timer" data-focus-break><p>Five-minute Focus break · <strong data-focus-break-clock>'+TIME.format(state.remainingMs)+'</strong></p>'+button('Stop break timer','focus-break-stop','','ghost')+'</section>';}
 function updateClocks(){
  const now=Date.now();
  if(route==='room')updateRoomElapsedMeter(now);
- if(laundryQuietHours(now)){timerAlarmAudio?.stopAutomatic?.();if(laundryReminderAudioJobs.size)cancelStaleLaundryReminderAudio();}
+ const alarmQuiet=laundryQuietHours(now);
+ if(alarmQuiet){timerAlarmAudio?.stopAutomatic?.();if(laundryReminderAudioJobs.size)cancelStaleLaundryReminderAudio();}
+ if(typeof lastTaskAlarmQuiet!=='undefined'){if(lastTaskAlarmQuiet===true&&!alarmQuiet)alarmSignals.clear();lastTaskAlarmQuiet=alarmQuiet;}
+ timerAlarmAudio?.pruneInvalid?.();
  if(expireCleaningClock(now)){if(!editor.open){render();return;}const homeTop=$('[data-cleaning-home-top]');if(homeTop)homeTop.outerHTML=globals(true);else $('[data-cleaning-top]')?.remove();const panel=$('.card.cleaning-clock');if(panel)panel.outerHTML=cleaningClockPanel();}
  reconcileCleaningDisplays();
  const cleaningTime=TIME.format(M.cleaningElapsed(M.cleaningActive(board),now));document.querySelectorAll('[data-cleaning-clock]').forEach(face=>face.textContent=cleaningTime);
@@ -2157,10 +2161,20 @@ function updateClocks(){
  const breakFace=$('[data-focus-break-clock]'),breakView=focusBreakTimer?.peek(now);if(breakFace&&breakView?.state==='running')breakFace.textContent=TIME.format(breakView.remainingMs);
  const expiryPassed=nextCompletionExpiry>0&&now>=nextCompletionExpiry;nextCompletionExpiry=M.nextTaskCompletionExpiry(board,now);if(expiryPassed){render();return;}
  document.querySelectorAll('[data-quest-timer-task]').forEach(panel=>{const id=panel.dataset.questTimerTask,cid=panel.dataset.questTimerChild||'',t=task(id),item=cid?t?.children.find(c=>c.id===cid):t;if(!item)return;const estimateMs=Number(item.timerEstimateMs)||questEstimateMs(item),started=!!item.startedAt||!!item.elapsed,status=TIME.status(started?M.time(item):0,estimateMs,item.alarmNextAtMs,item.alarmDismissed),face=panel.querySelector('[data-clock-task]'),label=panel.querySelector('[data-quest-timer-label]'),actions=panel.querySelector('[data-task-alarm-actions]');if(face)face.textContent=(started&&status.overdue?'+':'')+TIME.format(started?status.shownMs:estimateMs);if(label)label.textContent=!started?'Personal estimated task time':status.overdue?'Extra time':'Time remaining';if(actions)actions.hidden=!status.alarmDue;const quick=panel.querySelector('[data-action="task-clock-quick-finish"]');if(quick)quick.disabled=!quickFinishElapsed(item,now);});
- for(const t of board.tasks)for(const item of [t,...t.children]){if(!item.startedAt||!item.timerEstimateMs||item.alarmDismissed)continue;const status=TIME.status(M.time(item),item.timerEstimateMs,item.alarmNextAtMs,item.alarmDismissed);if(!status.alarmDue){alarmSignals.delete(item.id);continue;}if(alarmSignals.has(item.id))continue;alarmSignals.add(item.id);setTimeout(()=>alarmSignals.delete(item.id),TIME.REPEAT_MS);if(F().sound)playTimerAlert(false,item.id);if(!editor.open||!editor.querySelector(`[data-quest-timer-task="${CSS.escape(t.id)}"]`))notice(`Timer finished: ${item.title}. Open its timer to acknowledge or snooze.`);}
+ for(const t of board.tasks)for(const item of [t,...t.children]){
+  const eligible=!t.done&&!t.archived&&!item.done&&!!item.startedAt&&!!item.timerEstimateMs&&!item.alarmDismissed;
+  const status=eligible?TIME.status(M.time(item,now),item.timerEstimateMs,item.alarmNextAtMs,item.alarmDismissed):null;
+  if(!status?.alarmDue){alarmSignals.delete(item.id);continue;}
+  if(alarmSignals.has(item.id))continue;
+  alarmSignals.add(item.id);setTimeout(()=>alarmSignals.delete(item.id),TIME.REPEAT_MS);
+  const rootId=t.id,itemId=item.id,startedAt=item.startedAt,estimate=item.timerEstimateMs,snooze=item.alarmNextAtMs;
+  const stillDue=()=>{const root=board.tasks.find(x=>x.id===rootId),target=rootId===itemId?root:root?.children.find(x=>x.id===itemId);return !!root&&!root.done&&!root.archived&&!!target&&!target.done&&target.startedAt===startedAt&&target.timerEstimateMs===estimate&&target.alarmNextAtMs===snooze&&!target.alarmDismissed&&TIME.status(M.time(target),estimate,snooze,target.alarmDismissed).alarmDue;};
+  if(F().sound)playTimerAlert(false,item.id,stillDue);
+  if(!editor.open||!editor.querySelector(`[data-quest-timer-task="${CSS.escape(t.id)}"]`))notice(`Timer finished: ${item.title}. Open its timer to acknowledge or snooze.`);
+ }
  const cd=$('[data-countdown]');if(cd){const left=Math.max(0,Math.ceil(((F().countdownEndsAt||0)-Date.now())/1000));cd.textContent=F().countdownEndsAt?TIME.format(left*1000):'Ready';if(F().countdownEndsAt&&left===0){change(b=>b.features.countdownEndsAt=0,{redraw:false});notice('Focus countdown finished');if(F().sound)playTimerAlert(false,'focus-countdown');}}
 }
-function playTimerAlert(preview=false,key=''){if(!F().sound||!timerAlarmAudio||(!preview&&laundryQuietHours()))return false;void timerAlarmAudio.prime();return timerAlarmAudio.play({preview,key,isValid:()=>!!F().sound&&(preview||!laundryQuietHours())});}
+function playTimerAlert(preview=false,key='',stillDue=()=>true){if(!F().sound||!timerAlarmAudio||(!preview&&laundryQuietHours()))return false;void timerAlarmAudio.prime();return timerAlarmAudio.play({preview,key,isValid:()=>!!F().sound&&(preview||!laundryQuietHours())&&stillDue()});}
 function focusTimer(){
  dialog('Focus timer & music',`${field('Countdown duration','minutes',10,'number','min="1" max="1440" step="1" required')}${detail('In-browser countdown (only while open)',`<div class="timer-value" data-countdown>Ready</div><div class="row">${button('Start countdown','countdown-start')}${button('Cancel countdown','countdown-stop','','ghost')}</div><p class="small">Browser suspension may delay this countdown. For an actual alarm use the phone timer above.</p>`)}${detail('Music',`${select('Track','track',[['forest-ambience','Forest ambience'],['subtle-bass','Subtle bass']],'forest-ambience')}<div class="row">${button('Play music','music-play')}${button('Stop music','music-stop','','ghost')}</div>`)}<label class="field" for="focus-sound-volume">Music and alarm volume <span class="row"><input id="focus-sound-volume" type="range" min="0" max="30" step="1" value="${Math.round(soundVolume*100)}" aria-label="Music and alarm volume"><output id="focus-sound-output">${Math.round(soundVolume*100)}%</output></span></label><div class="row">${button('Preview selected timer alarm','sound-preview','','ghost')}</div>`);
  if(window.TidyPhoneTimer?.addPhoneTimer)window.TidyPhoneTimer.addPhoneTimer(editor,editor.querySelector('#modal-form'));
@@ -2570,8 +2584,8 @@ default:await window.TidySharing?.submit?.(e.target,fd);}}catch(err){notice(err.
   hideTaskTitleSuggestions({dismiss:true});
  });
  let librarySearchTimer;document.addEventListener('input',e=>{if(e.target.id==='quest-library-query'){libraryQuery=e.target.value;const cursor=e.target.selectionStart;clearTimeout(librarySearchTimer);librarySearchTimer=setTimeout(()=>{if(route!=='library')return;render();const input=$('#quest-library-query');input?.focus();try{input?.setSelectionRange(cursor,cursor)}catch{}},180);}});
-document.addEventListener('pointerdown',()=>{void timerAlarmAudio?.prime();},{once:true,capture:true});
-document.addEventListener('keydown',()=>{void timerAlarmAudio?.prime();},{once:true,capture:true});
+document.addEventListener('pointerdown',()=>{if(F().sound)void timerAlarmAudio?.prime();},{capture:true});
+document.addEventListener('keydown',()=>{if(F().sound)void timerAlarmAudio?.prime();},{capture:true});
 document.addEventListener('input',e=>{if(e.target.id!=='focus-sound-volume')return;soundVolume=Math.min(.3,Math.max(0,Number(e.target.value)/100||0));timerAlarmAudio?.setVolume(soundVolume);const output=$('#focus-sound-output');if(output)output.value=Math.round(soundVolume*100)+'%';if(music)music.volume=soundVolume;if(christmasJingle)christmasJingle.volume=soundVolume;});
 document.addEventListener('change',e=>{if(e.target.id!=='focus-sound-volume')return;try{localStorage.setItem(SOUND_VOLUME_KEY,String(soundVolume));}catch{notice('Sound level will reset when this tab closes.');}});
 document.addEventListener('change',e=>{if(e.target.name!=='timerAlarmTone')return;if(!timerAlarmAudio?.setTone(e.target.value))return;timerAlarmTone=e.target.value;try{localStorage.setItem(TIMER_ALARM_TONE_KEY,timerAlarmTone);}catch{notice('Timer alarm tune will reset when this tab closes.');}void timerAlarmAudio.prime();});

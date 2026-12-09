@@ -21,12 +21,13 @@
   async function prime(){
    const tone=selected,ctx=contextForPlayback();
    if(!ctx||!fetchFn)return false;
-   if(buffers.has(tone.id))return true;
+   if(buffers.has(tone.id)&&(!ctx.state||ctx.state==='running'))return true;
    if(loading.has(tone.id))return loading.get(tone.id);
    const work=(async()=>{
     try{
-     if(ctx.state==='suspended')await ctx.resume();
+     if(ctx.state==='suspended'||ctx.state==='interrupted')await ctx.resume();
      if(ctx.state&&ctx.state!=='running')return false;
+     if(buffers.has(tone.id))return true;
      const response=await fetchFn(urlForTone(tone.file));
      if(response?.ok===false)throw Error('Timer sound file could not be loaded.');
      buffers.set(tone.id,await ctx.decodeAudioData(await response.arrayBuffer()));
@@ -86,14 +87,20 @@
    if(current?.key===key){const handle=current;current=null;try{handle.request?.onCancel?.();}catch{}if(handle.source){try{handle.source.stop();}catch{}}if(handle.audio){try{handle.audio.pause();handle.audio.currentTime=0;}catch{}activeAudio.delete(handle.audio);}if(queue.length)start(queue.shift());cancelled=true;}
    return cancelled;
   }
-  function stop(){for(const request of queue.splice(0))try{request.onCancel?.();}catch{}if(current){const handle=current;current=null;try{handle.request?.onCancel?.();}catch{}if(handle.source){try{handle.source.stop();}catch{}}if(handle.audio){try{handle.audio.pause();}catch{}activeAudio.delete(handle.audio);}}}
+  // Revalidate both queued and active jobs against the originating timer.
+ function pruneInvalid(){
+  const valid=r=>{try{return typeof r.isValid!=='function'||!!r.isValid();}catch{return false;}};
+  for(let i=queue.length-1;i>=0;i--)if(!valid(queue[i])){const [r]=queue.splice(i,1);try{r.onCancel?.();}catch{}}
+  if(current&&!valid(current.request))cancel(current.key);
+ }
+ function stop(){for(const request of queue.splice(0))try{request.onCancel?.();}catch{}if(current){const handle=current;current=null;try{handle.request?.onCancel?.();}catch{}if(handle.source){try{handle.source.stop();}catch{}}if(handle.audio){try{handle.audio.pause();}catch{}activeAudio.delete(handle.audio);}}}
  // Cancel queued automatic requests before the playing one, so none can
  // advance at the quiet-hours boundary. Keep manually requested previews.
  function stopAutomatic(){
   for(let i=queue.length-1;i>=0;i--)if(!queue[i].preview){const [request]=queue.splice(i,1);try{request.onCancel?.();}catch{}}
   if(current&&!current.request?.preview)cancel(current.key);
  }
- return Object.freeze({tones:TONES,storedVolume,tone:()=>selected,setTone,setVolume,volume:()=>volume,prime,play,cancel,stop,stopAutomatic,busy:()=>!!current,queued:()=>queue.length});
+ return Object.freeze({tones:TONES,storedVolume,tone:()=>selected,setTone,setVolume,volume:()=>volume,prime,play,cancel,pruneInvalid,stop,stopAutomatic,busy:()=>!!current,queued:()=>queue.length});
  }
  return Object.freeze({TONES,storedVolume,create});
 });
