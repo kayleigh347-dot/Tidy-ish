@@ -14,25 +14,78 @@ function resumeSummary(board,savedIds,savedSession){
  if(current){const child=(current.children||[]).find(c=>Number(c.startedAt)>0),label=child?`${current.title} · ${child.title}`:current.title,currentIndex=tasks.indexOf(current),next=tasks.slice(currentIndex+1).find(t=>!t.done),nextText=next?`; next: <strong>${esc(next.title)}</strong>`:'; no later saved Focus task is unfinished';return `<p class="quest-resume-summary">You were doing <strong>${esc(label)}</strong>${nextText}.</p>`;}
  return `<p class="quest-resume-summary">${savedSession.startedIds?.length?'Your saved Focus is ready.':'Your saved Focus selection is ready.'} First up: <strong>${esc(unfinished[0].title)}</strong>.</p>`;
 }
-function storageKey(id,mode,forScope){const prefix=mode?'tidyish-html-v023-clear-way-v1:':'tidyish-html-v023-quest-focus-v2:';return prefix+encodeURIComponent(user())+':'+(forScope==='doing'&&!mode?'doing:':'')+encodeURIComponent(id);}
+const household=()=>String(api.householdScope?.()||'');
+const legacyUser=()=>String(api.legacyMemberId?.()||user());
+function storageKey(id,mode,forScope,legacy=false){
+ const prefix=mode?'tidyish-html-v023-clear-way-v1:':'tidyish-html-v023-quest-focus-v2:',house=household();
+ return prefix+(!legacy&&house?'house:'+encodeURIComponent(house)+':':'')+encodeURIComponent(legacy?legacyUser():user())+':'+(forScope==='doing'&&!mode?'doing:':'')+encodeURIComponent(id);
+}
+function contextCurrent(){return !!api&&!!room&&key===storageKey(room,clearMode,scope);}
+function canChange(){
+ if(!contextCurrent()){api.notice('Focus household or profile changed. Reopen this room before continuing.');return false;}
+ if(error){api.notice(error);return false;}
+ try{if((storage().getItem(key)||'')!==last)throw Error('Another tab changed Focus. Reload before saving to protect the session.');}
+ catch(e){api.notice(e.message);return false;}
+ return true;
+}
+function initialSession(board,id,mode,forScope){
+ const fresh=Q.session(id,undefined,mode?'room':forScope);
+ if(mode){fresh.phase='clear-choose';fresh.steps=Q.standardSelection(board,id);}
+ return fresh;
+}
+function ensureView(board,id,mode='focus',forScope='room'){
+ load(board,id,false,mode==='clear',mode==='clear'?'room':forScope);
+ if(!board.rooms.some(r=>r.id===id&&!r.archived)){session=null;error='This room is no longer available. Your saved session is preserved.';return;}
+ if(!session&&!error)session=initialSession(board,id,clearMode,scope);
+}
+function legacyCopies(){
+ if(!household()||!contextCurrent())return [];
+ const keys=[storageKey(room,clearMode,scope,true)];
+ if(clearMode)keys.push(storageKey(room,false,'room',true));
+ const copies=[];
+ for(const k of keys)try{const raw=storage().getItem(k);if(raw){const parsed=JSON.parse(raw);if(parsed?.version===2&&parsed.session?.room===room)copies.push({key:k,raw,parsed});}}catch{}
+ return copies;
+}
+function legacyRecoveryControls(){
+ if(!legacyCopies().length)return '';
+ return '<p class="small">Older unassigned Focus data is preserved. '+(clearMode?btn('Recover older routines','quest-legacy-recover','','quest-no')+' ':'')+btn('Download older session','quest-legacy-download','','quest-no')+'</p>';
+}
+function recoverLegacyRoutines(){
+ if(!canChange())return;
+ const copies=legacyCopies(),existing=new Set(personal.map(r=>r.id)),extra=[];
+ for(const c of copies)for(const r of Array.isArray(c.parsed.personal)?c.parsed.personal:[]){
+  if(r?.scope!=='personal'||r.owner!==legacyUser()||r.room!==room||typeof r.id!=='string'||existing.has(r.id)||!Q.cleanSteps(r.steps).length)continue;
+  existing.add(r.id);extra.push({...r,owner:user(),steps:Q.cleanSteps(r.steps)});
+ }
+ if(!extra.length){api.notice('No additional older personal routines to copy. The original session can still be downloaded.');return;}
+ if(set({},[...personal,...extra]))api.notice('Older routines copied here. Original sessions and completion history are unchanged.');
+}
+
 function load(board,id,force=false,mode=clearMode,forScope='room'){
- const target=storageKey(id,mode,forScope);if(!force&&room===id&&key===target&&session)return;
+ const target=storageKey(id,mode,forScope);if(!force&&room===id&&key===target&&(session||error))return;
  clearMode=mode;scope=mode?'room':forScope;room=id;key=target;session=null;personal=[];previousFocusAvailable=false;overview=false;error='';pending='';query='';chosenRoutine='';editing=null;opened=new Set(['mine','main','bonus','optional','side','future']);last='';
- try{last=storage().getItem(key)||'';if(last){const saved=JSON.parse(last),restored=Q.sanitize(saved.session,board,id);if(!restored)throw Error('Invalid saved Focus session');session=restored;personal=Array.isArray(saved.personal)?saved.personal.filter(r=>r.scope==='personal'&&r.owner===user()&&r.room===id):[];}}
+ try{last=storage().getItem(key)||'';if(last){const saved=JSON.parse(last),restored=Q.sanitize(saved.session,board,id);if(!restored||restored.scope!==(mode?'room':forScope)||mode&&!['clear-choose','clear-active','clear-finished'].includes(restored.phase))throw Error('Invalid saved Focus session');session=restored;personal=Array.isArray(saved.personal)?saved.personal.filter(r=>r.scope==='personal'&&r.owner===user()&&r.room===id):[];}}
  catch{error='Your personal Focus session cannot be opened. No saved board was overwritten.';}previousFocusAvailable=!mode&&hasFocus(session);
 }
-function persist(next,nextPersonal=personal){if(error)throw Error(error);if((storage().getItem(key)||'')!==last)throw Error('Another tab changed Focus. Reload before saving to protect the session.');const value=JSON.stringify({version:2,session:next,personal:nextPersonal});storage().setItem(key,value);last=value;session=next;personal=nextPersonal;previousFocusAvailable=!clearMode&&hasFocus(next);}
+function persist(next,nextPersonal=personal){if(!contextCurrent())throw Error('Focus household or profile changed. Reopen this room before continuing.');if(error)throw Error(error);if((storage().getItem(key)||'')!==last)throw Error('Another tab changed Focus. Reload before saving to protect the session.');const value=JSON.stringify({version:2,session:next,personal:nextPersonal});storage().setItem(key,value);last=value;session=next;personal=nextPersonal;previousFocusAvailable=!clearMode&&hasFocus(next);}
 function set(patch,others=personal){try{persist({...session,...patch},others);api.render();return true;}catch(e){api.notice(e.message);return false;}}
-function enter(board,id,mode='focus',forScope='room'){
+function enter(board,id,mode='focus',forScope='room',skipResumePrompt=false){
  if(!api)throw Error('Task Focus not initialised.');const asClear=mode==='clear';load(board,id,false,asClear,asClear?'room':forScope);
- if(!session){
-  let legacyClear=null,legacySession=null;if(asClear){try{const prev=JSON.parse(storage().getItem(storageKey(id,false,'room'))||'null');personal=Array.isArray(prev?.personal)?prev.personal.filter(r=>r.scope==='personal'&&r.owner===user()&&r.room===id):[];if(['clear-choose','clear-active'].includes(prev?.session?.phase))legacyClear=Q.sanitize(prev.session,board,id);}catch{}}else if(scope==='doing'){try{const old=api.legacyDoingFocus?.();if(old?.ids?.length){const active=old.phase==='active';legacySession=Q.sanitize({...Q.session(id,undefined,'doing'),phase:active?'active':'pick',startedIds:active?old.ids:[],questIds:active?[]:old.ids},board,id);}}catch{}}
+ if(error){api.render();return;}
+ if(!session||!last){
+  let legacyClear=null,legacySession=null;if(asClear){try{const prev=JSON.parse(storage().getItem(storageKey(id,false,'room'))||'null');personal=Array.isArray(prev?.personal)?prev.personal.filter(r=>r.scope==='personal'&&r.owner===user()&&r.room===id):[];if(['clear-choose','clear-active'].includes(prev?.session?.phase))legacyClear=Q.sanitize(prev.session,board,id);}catch{}}else if(scope==='doing'&&!household()){try{const old=api.legacyDoingFocus?.();if(old?.ids?.length){const active=old.phase==='active';legacySession=Q.sanitize({...Q.session(id,undefined,'doing'),phase:active?'active':'pick',startedIds:active?old.ids:[],questIds:active?[]:old.ids},board,id);}}catch{}}
   const fresh=legacyClear||legacySession||Q.session(id,undefined,scope);if(asClear){fresh.phase=legacyClear?.phase||'clear-choose';if(!legacyClear)fresh.steps=Q.standardSelection(board,id);}set(fresh);
+ }else if(asClear&&session.phase==='clear-finished'){
+  // Explicitly opening preparation again starts a new checklist, not a
+  // finished screen. Keep the chosen routine and previous completion records.
+  const fresh=initialSession(board,id,true,'room'),source=all(board).find(r=>r.id===session.routineId);
+  if(source){fresh.routineId=source.id;fresh.routineSourceId=source.id;fresh.steps=source.id==='standard:'+id?Q.standardSelection(board,id):source.steps.slice();}
+  fresh.praiseIndex=session.praiseIndex;set(fresh);
  }else if(!asClear&&scope==='room'&&['clear-choose','clear-active'].includes(session.phase)){
   const clearKey=storageKey(id,true,'room');try{if(!storage().getItem(clearKey))storage().setItem(clearKey,JSON.stringify({version:2,session:{...session},personal:[...personal]}));}catch(e){api.notice('Could not preserve the unfinished preparation routine: '+e.message);return;}set({phase:'pick'});
  }else api.render();
  const recovery=!!session&&(['active','clear-active'].includes(session.phase)&&!!(session.startedIds?.length||session.clearQuests?.length)||session.questIds?.length>0);
- if(recovery){const where=scope==='doing'?'Doing Now across all rooms':board.rooms.find(r=>r.id===id)?.name||'this room';if(!clearMode){const savedIds=Q.uniqueIds([...(session.startedIds||[]),...(session.questIds||[])]),list=savedIds.map(taskId=>{const task=board.tasks.find(t=>t.id===taskId);if(!task)return '';const place=scope==='doing'?` · ${esc(roomName(board,task.room))}`:'';return `<li><span>${esc(task.title)}</span><small>${task.done?'Completed':session.startedIds.includes(taskId)?'In Focus':'Selected'}${place}</small></li>`;}).join('');modal('Previous Focus found',`<p>Focus for <strong>${esc(where)}</strong> has these tasks:</p>${resumeSummary(board,savedIds,session)}<ul class="quest-resume-tasks">${list||'<li>No saved tasks</li>'}</ul><p>Resume as saved, or edit tasks?</p><div class="quest-actions">${btn('Resume Focus','quest-fresh-load','','quest-yes')}${btn('Edit','quest-fresh-change','','quest-no')}${btn('Leave for later','quest-leave-later','','quest-no')}${btn('Start new Focus','quest-fresh-overwrite','','quest-no')}</div><p class="quest-resume-note">Starting new Focus replaces this saved selection and progress. Task completions, room tasks and history stay unchanged.</p>`);}else modal('Previous Focus found',`<p>You have an unfinished or saved Clear the Way session for ${esc(where)}.</p><p><strong>Starting over replaces this saved routine progress.</strong> Task completions, room tasks and history remain untouched.</p><div class="quest-actions">${btn('Resume Clear the Way','quest-fresh-load','','quest-yes')}${btn('Start new routine','quest-fresh-overwrite','','quest-no')}</div>`);}
+ if(recovery&&!skipResumePrompt){const where=scope==='doing'?'Doing Now across all rooms':board.rooms.find(r=>r.id===id)?.name||'this room';if(!clearMode){const savedIds=Q.uniqueIds([...(session.startedIds||[]),...(session.questIds||[])]),list=savedIds.map(taskId=>{const task=board.tasks.find(t=>t.id===taskId);if(!task)return '';const place=scope==='doing'?` · ${esc(roomName(board,task.room))}`:'';return `<li><span>${esc(task.title)}</span><small>${task.done?'Completed':session.startedIds.includes(taskId)?'In Focus':'Selected'}${place}</small></li>`;}).join('');modal('Previous Focus found',`<p>Focus for <strong>${esc(where)}</strong> has these tasks:</p>${resumeSummary(board,savedIds,session)}<ul class="quest-resume-tasks">${list||'<li>No saved tasks</li>'}</ul><p>Resume as saved, or edit tasks?</p><div class="quest-actions">${btn('Resume Focus','quest-fresh-load','','quest-yes')}${btn('Edit','quest-fresh-change','','quest-no')}${btn('Leave for later','quest-leave-later','','quest-no')}${btn('Start new Focus','quest-fresh-overwrite','','quest-no')}</div><p class="quest-resume-note">Starting new Focus replaces this saved selection and progress. Task completions, room tasks and history stay unchanged.</p>`);}else modal('Previous Focus found',`<p>You have an unfinished or saved Clear the Way session for ${esc(where)}.</p><p><strong>Starting over replaces this saved routine progress.</strong> Task completions, room tasks and history remain untouched.</p><div class="quest-actions">${btn('Resume Clear the Way','quest-fresh-load','','quest-yes')}${btn('Start new routine','quest-fresh-overwrite','','quest-no')}</div>`);}
  // New Focus sessions go straight to the room entry choice or Task picker.
 }
 function all(board){return Q.routines(board,room,personal);}
@@ -71,11 +124,11 @@ function clearChoose(board){
  const sourceRows=source.id==='standard:'+room?'':`<div class="quest-compact-list quest-routine-steps">${sourceSteps.map((s,i)=>stepRow(s,i,selected.has(s))).join('')}</div>`;
  const choices=`<div class="quest-source-row">${btn('Edit routine','quest-customise','','quest-no')}</div>`;
  const body=`<section class="quest-sheet quest-clear-setup">${choices}${sourceRows}${defaults}${extras}<div class="quest-clear-bottom">${btn('+','quest-add-clear','','quest-no','aria-label="Add steps"')}${btn('Start Clear the Way','quest-begin-clear','','quest-yes')}${btn('Skip Clear the Way','quest-skip','','quest-no')}</div></section>`;
- return layout(body,'clear-choose');
+ return layout(body+legacyRecoveryControls(),'clear-choose');
 }
 function clearActive(board){
  const state=Q.clearState(board,session),items=session.clearQuests.map((e,i)=>{const win=Q.clearWins(board,e)[0];return `<article class="quest-active-card quest-alt-${i%4} ${win?'quest-finished':''}"><strong class="quest-line-title">${esc(e.title)}</strong><span class="quest-row-action">${win?`<span class="quest-done-mark">✓ Cleared</span>${btn('Undo','quest-undo-clear',e.id,'quest-no')}`:btn('Cleared','quest-finish-clear',e.id,'quest-yes')}</span></article>`;}).join('');
- const body=`<section class="quest-sheet"><div class="quest-progress">${state.completed} of ${state.total}</div><div class="quest-active-list">${items||'<p class="quest-empty">No steps selected.</p>'}</div></section>`;return layout(body,'clear-active');
+ const body=`<section class="quest-sheet"><div class="quest-progress">${state.completed} of ${state.total}</div><div class="quest-active-list">${items||'<p class="quest-empty">No steps selected.</p>'}</div></section>`;return layout(body+legacyRecoveryControls(),'clear-active');
 }
 function returnSection(board){
  const returns=api.returnTasks?.()||[];if(!returns.length)return '';
@@ -115,7 +168,7 @@ function picking(board){
  const time=method==='time'?`<label class="quest-limit">Task time<select id="quest-time"><option value="" ${session.limitMinutes===null?'selected':''}>No limit</option>${[5,10,15,20,30,45,60,90,120,180,240].map(n=>`<option value="${n}" ${session.limitMinutes===n?'selected':''}>${duration(n)}</option>`).join('')}</select></label>`:'';
  const available=scope==='doing'?Q.doingEligible(board,api.date()):Object.values(Q.eligible(board,room,api.date())).flat(),eligibleIds=new Set(available.map(t=>t.id)),lockedReview=session.replaceStarted?session.startedIds.map(id=>board.tasks.find(t=>t.id===id)).filter(t=>t&&!t.done&&!eligibleIds.has(t.id)):[],lockedSection=lockedReview.length?`<details class="quest-category" open><summary>Current Focus tasks <small>${lockedReview.length}</small></summary><div class="quest-compact-list">${lockedReview.map((t,i)=>choiceRow(t,i,selected,board,scope==='doing'?roomName(board,t.room):'')).join('')}</div></details>`:'',noMatches=!!query&&!available.concat(lockedReview,savedRows).some(t=>(t.title+' '+(t.notes||'')+' '+(t.children||[]).map(c=>c.title).join(' ')+' '+(scope==='doing'?roomName(board,t.room):'')).toLowerCase().includes(query));
  const body=`<section class="quest-sheet quest-selection"><div class="quest-plan-bar">${defs}<div class="quest-fields">${amount}${time}</div>${btn('+ Add a Task','quest-add-task','','quest-no')}</div><div class="quest-search-wrap"><label class="quest-search-label" for="quest-search">Search</label><input type="search" id="quest-search" value="${esc(query)}" placeholder="Search tasks…" autocomplete="off"><button type="button" class="quest-search-clear" data-action="quest-clear-search" aria-label="Clear search" title="Clear search">×</button>${btn('🎙','quest-search-voice','','quest-search-mic','aria-label="Search by voice" title="Search by voice"')}</div><p class="quest-counter">${metrics.count} tasks · ${duration(metrics.minutes)}</p><div id="quest-categories">${lockedSection}${sections||`<p class="quest-empty">${emptyText}</p>`}</div><p id="quest-search-empty" class="quest-empty" ${noMatches?'':'hidden'}>No matching tasks.</p></section>`;
- return layout(body,session.phase);
+ return layout(body+legacyRecoveryControls(),session.phase);
 }
 function canUseTask(board,t){return !!t&&(!scope||scope==='doing'||t.room===room);}
 function readyToAdd(board){return session.startedIds.every(id=>{const t=board.tasks.find(x=>x.id===id);return !t||t.done;});}
@@ -130,7 +183,7 @@ function active(board){const ordered=session.startedIds.map(id=>board.tasks.find
   const roomGroups=rows=>{const map=new Map();rows.forEach(t=>{const id=t.room||'';if(!map.has(id))map.set(id,[]);map.get(id).push(t);});return [...map].map(([id,list])=>`<details class="quest-category" open><summary>${esc(roomName(board,id))} <small>${list.length}</small></summary>${render(list,list.every(t=>t.done))}</details>`).join('');};
   body=`${roomGroups(open)}${done.length?`<details class="quest-category quest-completed-section" open><summary>Completed <small>${done.length}</small></summary>${roomGroups(done)}</details>`:''}`;
  }else body=`${render(open,false)}${done.length?`<details class="quest-category quest-completed-section" open><summary>Completed <small>${done.length}</small></summary>${render(done,true)}</details>`:''}`;
- return layout(`<section class="quest-sheet quest-focused-list"><div class="quest-active-list">${body||'<p class="quest-empty">No tasks selected.</p>'}</div></section>${session.startedIds.length&&session.startedIds.every(id=>board.tasks.find(t=>t.id===id)?.done)?finishRoomSection(board):returnSection(board)}`,'active');
+ return layout(`<section class="quest-sheet quest-focused-list"><div class="quest-active-list">${body||'<p class="quest-empty">No tasks selected.</p>'}</div></section>${session.startedIds.length&&session.startedIds.every(id=>board.tasks.find(t=>t.id===id)?.done)?finishRoomSection(board):returnSection(board)}`+legacyRecoveryControls(),'active');
 }
 function activeRow(t,i){return `<article class="quest-active-card quest-alt-${i%4}"><strong>${esc(t.title)}</strong>${btn('Remove','quest-remove-focus',t.id,'quest-no focus-remove',`aria-label="Remove ${esc(t.title)} from Focus"`)}</article>`;}
 function editorPage(board){
@@ -138,15 +191,16 @@ function editorPage(board){
  const used=new Set([...defaults,...(source?.steps||[])]),other=[];for(const r of all(board))if(r.id!==(source?.id||''))for(const s of r.steps)if(!used.has(s)){used.add(s);other.push(s);}
  const extras=other.map((s,i)=>stepRow(s,i,editing.extraSteps.includes(s),'data-routine-extra')).join('');
  const scopeChoice=!source?`<label class="quest-source">Who can use this routine?<select id="quest-routine-scope"><option value="personal" ${editing.scope==='personal'?'selected':''}>Only me</option><option value="shared" ${editing.scope==='shared'?'selected':''}>Everyone in this household</option></select></label>`:'';
- const body=`<section class="quest-sheet quest-routine-editor">${scopeChoice}<details class="quest-category" open><summary>Default Clear the Way steps <small>${Q.standardSteps.length}</small></summary><div class="quest-compact-list">${defaultRows}</div></details><details class="quest-category"><summary>Unique steps from saved routines <small>${other.length}</small></summary><div class="quest-compact-list">${extras||'<p class="quest-empty">No additional routine steps.</p>'}</div></details><label class="field">My custom steps<textarea id="quest-routine-custom" rows="5" maxlength="6000" placeholder="Add one step per line">${esc(editing.customLines.join('\n'))}</textarea></label><div class="quest-routine-bottom">${btn('Exit','quest-editor-exit','','quest-no')}${btn('Save','quest-save-options','','quest-yes')}</div></section>`;
+ const body=`<section class="quest-sheet quest-routine-editor">${scopeChoice}<label class="field">My custom steps<textarea id="quest-routine-custom" rows="5" maxlength="6000" placeholder="Add one step per line">${esc(editing.customLines.join('\n'))}</textarea></label><details class="quest-category" open><summary>Default Clear the Way steps <small>${Q.standardSteps.length}</small></summary><div class="quest-compact-list">${defaultRows}</div></details><details class="quest-category"><summary>Unique steps from saved routines <small>${other.length}</small></summary><div class="quest-compact-list">${extras||'<p class="quest-empty">No additional routine steps.</p>'}</div></details><div class="quest-routine-bottom">${btn('Exit','quest-editor-exit','','quest-no')}${btn('Save','quest-save-options','','quest-yes')}</div></section>`;
  return layout(body,'routine-editor');
 }
-function content(board){if(!session)return '<p class="quest-empty">Choose a room to start Focus Mode.</p>';if(editing)return editorPage(board);if(overview&&session.phase==='active')return layout(`<section class="quest-sheet quest-room-overview">${api.roomOverview?.(board,room,scope)||'<p class="quest-empty">Room overview is unavailable.</p>'}</section>`,'room-overview');switch(session.phase){case 'clear-choose':return clearChoose(board);case 'clear-active':return clearActive(board);case 'pick':case 'plan':return picking(board);case 'active':return active(board);case 'clear-finished':return layout(`<section class="quest-sheet"><h3>Clear the Way finished</h3><div class="quest-actions">${btn("let's get Tidy-ish",'quest-praise-next','','quest-yes')}${btn('Review Clear the Way','quest-review-clear','','quest-no')}</div></section>`,'clear-finished');default:return '<p>Focus session unavailable.</p>';}}
+function content(board){if(error)return '<section class="quest-sheet"><p class="error">'+esc(error)+'</p>'+btn('Reload','quest-reload','','quest-no')+btn('Exit','quest-exit','','quest-no')+'</section>';if(!session||!contextCurrent())return '<p class="quest-empty">Choose a room to start Focus Mode.</p>';if(editing)return editorPage(board);if(overview&&session.phase==='active')return layout(`<section class="quest-sheet quest-room-overview">${api.roomOverview?.(board,room,scope)||'<p class="quest-empty">Room overview is unavailable.</p>'}</section>`,'room-overview');switch(session.phase){case 'clear-choose':return clearChoose(board);case 'clear-active':return clearActive(board);case 'pick':case 'plan':return picking(board);case 'active':return active(board);case 'clear-finished':return layout(`<section class="quest-sheet"><h3>Clear the Way finished</h3><div class="quest-actions">${btn("let's get Tidy-ish",'quest-praise-next','','quest-yes')}${btn('Review Clear the Way','quest-review-clear','','quest-no')}</div></section>`,'clear-finished');default:return '<p>Focus session unavailable.</p>';}}
 function modal(title,body){api.dialog(title,body);}
 function praisePopup(skipped){const i=(session.praiseIndex+1)%Q.praise.length;if(!set({phase:'clear-finished',clearSkipped:!!skipped,praiseIndex:i}))return;modal(skipped?'Clear the Way paused':'Clear the Way complete',`<p class="quest-praise">${esc(Q.praise[i])}</p><div class="quest-actions">${btn("let's get Tidy-ish",'quest-praise-next','','quest-yes')}</div>`);}
 function startPrompt(){const board=api.board(),ids=session.questIds.filter(id=>{const t=board.tasks.find(x=>x.id===id),kept=session.replaceStarted&&session.startedIds.includes(id);return canUseTask(board,t)&&!t.done&&!t.archived&&(kept||!t.paused||t.pauseUntil&&t.pauseUntil<=api.date())&&(scope!=='doing'||t.doing||kept);});if(!ids.length){api.notice('Choose at least one available task.');return;}const m=Q.metrics(board,ids);modal('Start Task?',`<p><strong>${m.count} ${m.count===1?'task':'tasks'}</strong> · ${duration(m.minutes)} estimated time</p><div class="quest-actions">${btn('Re-pick','quest-repick','','quest-no')}${btn('Start Focus','quest-accepted','','quest-yes')}</div>`);}
 function beginClear(){if(!session.steps.length){api.notice('Choose a Clear the Way step, or press Skip Clear the Way.');return;}const src=currentRoutine(api.board()),selected=session.steps.slice();let nextRoutine=src,nextPersonal=personal;if(JSON.stringify(Q.cleanSteps(src.steps))!==JSON.stringify(selected)){const same=personal.find(p=>p.room===room&&p.owner===user()&&p.baseRoutineId===src.id&&JSON.stringify(p.steps)===JSON.stringify(selected));if(same)nextRoutine=same;else{nextRoutine=Q.personalVariation(src,selected,user(),api.makeId);nextPersonal=[...personal,nextRoutine];}}const clearQuests=selected.map(title=>({id:api.makeId(),title,followup:String(src.followups?.[title]||'')}));if(set({phase:'clear-active',routineId:nextRoutine.id,steps:selected,clearQuests},nextPersonal))api.notice('Clear the Way is ready.');}
 function saveRoutine(start){
+ if(!canChange())return;
  const form=document.querySelector('.quest-routine-editor')||api.editor(),name=String(document.querySelector('#quest-routine-name')?.value||'').trim(),custom=String(form.querySelector('#quest-routine-custom')?.value||'').split('\n').map(s=>s.trim()).filter(Boolean),defaults=[...form.querySelectorAll('[data-routine-default]:checked')].map(x=>x.getAttribute('data-routine-default')),extras=[...form.querySelectorAll('[data-routine-extra]:checked')].map(x=>x.getAttribute('data-routine-extra')),steps=Q.cleanSteps([...defaults,...extras,...custom]);
  if(!name||name.length>60)throw Error('Give this routine a name of up to 60 characters.');if(!steps.length)throw Error('Choose at least one step.');if(steps.length>40)throw Error('A routine can contain up to 40 steps.');
  const source=editing.sourceId?all(api.board()).find(r=>r.id===editing.sourceId)||Q.standard(room):null,selectedScope=source?(source.scope==='personal'?'personal':'personal'):String(form.querySelector('#quest-routine-scope')?.value||'personal');let routine,nextPersonal=personal;
@@ -156,12 +210,16 @@ function saveRoutine(start){
  else{routine={id:api.makeId(),room,name,scope:'personal',owner:user(),baseRoutineId:'',steps,followups:{}};nextPersonal=[...personal,routine];}
  editing=null;chosenRoutine=routine.id;const saved=set({phase:'clear-choose',routineId:routine.id,routineSourceId:source?.id||routine.id,steps:steps.slice()},nextPersonal);if(saved&&start)beginClear();else if(saved)api.notice('Routine saved for later.');
 }
-function handle(el){if(!api||!el?.dataset?.action?.startsWith('quest-'))return false;const action=el.dataset.action,id=el.dataset.id,board=api.board();if(!session&&action!=='quest-exit')return true;
+function handle(el){if(!api||!el?.dataset?.action?.startsWith('quest-'))return false;const action=el.dataset.action,id=el.dataset.id,board=api.board();
+ if(!['quest-exit','quest-reload','quest-close'].includes(action)&&(!session||!canChange()))return true;
  switch(action){
  case 'quest-exit':editing=null;api.leave();break;
  case 'quest-overview':if(session.phase==='active'){overview=true;api.render();}break;
  case 'quest-return-focus':overview=false;api.render();break;
- case 'quest-fresh-load':api.closeDialog(true);if(clearMode&&api.showClearWay)api.showClearWay(room);else api.render();break;
+ case 'quest-fresh-load':api.closeDialog(true);if(clearMode&&api.showClearWay)api.showClearWay(room);else if(!clearMode&&scope==='room'&&api.resumeClearPrompt)api.resumeClearPrompt(room);else api.render();break;
+ case 'quest-legacy-recover':modal('Recover older personal routines?', '<p>These routines were saved before household isolation. Copy only your personal routine definitions into the current household. Previous session progress is not imported and the original remains saved.</p><div class="quest-actions">'+btn('Cancel','quest-close','','quest-no')+btn('Copy routines here','quest-legacy-confirm','','quest-yes')+'</div>');break;
+ case 'quest-legacy-confirm':api.closeDialog(true);recoverLegacyRoutines();break;
+ case 'quest-legacy-download':api.downloadLegacy?.(legacyCopies().map(c=>({key:c.key,raw:c.raw})));break;
  case 'quest-leave-later':api.closeDialog(true);api.leaveForLater?.();break;
  case 'quest-fresh-change':{api.closeDialog(true);const ids=session.phase==='active'?session.startedIds.filter(taskId=>{const t=board.tasks.find(x=>x.id===taskId);return t&&!t.done;}):Q.uniqueIds([...(session.replaceStarted?session.startedIds:[]),...session.questIds]).filter(taskId=>{const t=board.tasks.find(x=>x.id===taskId);return t&&!t.done;});set({phase:'pick',questIds:ids,replaceStarted:session.startedIds.length>0,addMethod:'manual',limitMinutes:null,limitCount:null});break;}
  case 'quest-fresh-overwrite':{const fresh=Q.session(room,undefined,scope);if(clearMode){fresh.phase='clear-choose';fresh.steps=Q.standardSelection(board,room);}api.closeDialog(true);if(set(fresh)){if(clearMode)api.showClearWay?.(room);else if(scope==='room')modal('Room Focus',`<p>Start with Clear the Way, or skip to choose tasks?</p><div class="quest-actions">${btn('Clear the Way','focus-start-clearway',room,'quest-yes')}${btn('Skip','focus-skip-clearway',room,'quest-no')}</div>`);}break;}
@@ -230,9 +288,9 @@ function handle(el){if(!api||!el?.dataset?.action?.startsWith('quest-'))return f
  case 'quest-close':api.closeDialog(true);break;
  default:return false;
  }return true;}
-function moveFocus(id,direction){if(!session||session.phase!=='active'||![-1,1].includes(direction))return false;const board=api.board(),at=session.startedIds.indexOf(id);if(at<0)return false;const task=board.tasks.find(t=>t.id===id);let next=at+direction;while(next>=0&&next<session.startedIds.length){const other=board.tasks.find(t=>t.id===session.startedIds[next]);if(other&&!!other.done===!!task?.done)break;next+=direction;}if(next<0||next>=session.startedIds.length)return false;const ids=session.startedIds.slice();[ids[at],ids[next]]=[ids[next],ids[at]];return set({startedIds:ids});}
-function reorderFocus(fromId,toId,after=false){if(!session||session.phase!=='active'||fromId===toId)return false;const board=api.board(),from=board.tasks.find(t=>t.id===fromId),to=board.tasks.find(t=>t.id===toId);if(!from||!to||!!from.done!==!!to.done)return false;const ids=session.startedIds.filter(id=>id!==fromId),target=ids.indexOf(toId);if(target<0)return false;ids.splice(target+(after?1:0),0,fromId);return set({startedIds:ids});}
-function change(event){if(!api||!session)return false;const t=event.target;
+function moveFocus(id,direction){if(!session||!canChange()||session.phase!=='active'||![-1,1].includes(direction))return false;const board=api.board(),at=session.startedIds.indexOf(id);if(at<0)return false;const task=board.tasks.find(t=>t.id===id);let next=at+direction;while(next>=0&&next<session.startedIds.length){const other=board.tasks.find(t=>t.id===session.startedIds[next]);if(other&&!!other.done===!!task?.done)break;next+=direction;}if(next<0||next>=session.startedIds.length)return false;const ids=session.startedIds.slice();[ids[at],ids[next]]=[ids[next],ids[at]];return set({startedIds:ids});}
+function reorderFocus(fromId,toId,after=false){if(!session||!canChange()||session.phase!=='active'||fromId===toId)return false;const board=api.board(),from=board.tasks.find(t=>t.id===fromId),to=board.tasks.find(t=>t.id===toId);if(!from||!to||!!from.done!==!!to.done)return false;const ids=session.startedIds.filter(id=>id!==fromId),target=ids.indexOf(toId);if(target<0)return false;ids.splice(target+(after?1:0),0,fromId);return set({startedIds:ids});}
+function change(event){if(!api||!session)return false;if(!canChange())return true;const t=event.target;
  if(t.id==='quest-routine'&&session.phase==='clear-choose'){const r=all(api.board()).find(x=>x.id===t.value);if(r){chosenRoutine=r.id;set({routineId:r.id,routineSourceId:r.id,steps:r.id==='standard:'+room?Q.standardSelection(api.board(),room):r.steps.slice()});}return true;}
  if(t.dataset?.questClearPick&&session.phase==='clear-choose'){const s=t.dataset.questClearPick;set({steps:t.checked?Q.cleanSteps([...session.steps,s]):session.steps.filter(x=>x!==s)});return true;}
  if(t.dataset?.routineDefault&&editing){const s=t.dataset.routineDefault,next=editing.selectedDefaults.includes(s)?editing.selectedDefaults.filter(x=>x!==s):[...editing.selectedDefaults,s];editing.selectedDefaults=next;return true;}
@@ -243,7 +301,7 @@ function change(event){if(!api||!session)return false;const t=event.target;
  return false;}
 function input(event){if(!api||!session||event.target.id!=='quest-search')return false;query=String(event.target.value||'').toLowerCase().trim();const body=document.querySelector('#quest-categories');if(!body)return true;let count=0;body.querySelectorAll('[data-quest-row]').forEach(row=>{const show=!query||row.dataset.searchText.includes(query);row.hidden=!show;if(show)count++;});body.querySelectorAll('details[data-quest-section]').forEach(details=>{if(query)details.open=true;else details.open=opened.has(details.dataset.questSection);});const message=document.querySelector('#quest-search-empty');if(message)message.hidden=!!count||!query;return true;}
 function sectionToggle(event){const el=event.target;if(!el?.dataset?.questSection||!document.contains(el))return false;if(!query){if(el.open)opened.add(el.dataset.questSection);else opened.delete(el.dataset.questSection);}return true;}
-function pick(id){if(!session||!api)return false;const t=api.board().tasks.find(t=>t.id===id);if(!t||t.done||t.archived||(scope==='room'&&t.room!==room)||(scope==='doing'&&!t.doing))return false;return set({phase:'pick',questIds:Q.uniqueIds([...session.questIds,id]),addMethod:'manual'});}
+function pick(id){if(!session||!api||!canChange())return false;const t=api.board().tasks.find(t=>t.id===id);if(!t||t.done||t.archived||(scope==='room'&&t.room!==room)||(scope==='doing'&&!t.doing))return false;return set({phase:'pick',questIds:Q.uniqueIds([...session.questIds,id]),addMethod:'manual'});}
 function init(callbacks){api=callbacks;}
-return Object.freeze({init,pick,enter,load,content,handle,change,input,sectionToggle,moveFocus,reorderFocus,get:()=>session,hasPreviousFocus:()=>previousFocusAvailable});
+return Object.freeze({init,pick,enter,load,ensureView,keyFor:storageKey,content,handle,change,input,sectionToggle,moveFocus,reorderFocus,get:()=>contextCurrent()&&!error?session:null,hasPreviousFocus:()=>contextCurrent()&&!error&&previousFocusAvailable});
 });
