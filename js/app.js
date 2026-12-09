@@ -466,9 +466,20 @@ function occasionalReminderRow(t){
  const date=OCC.reminderDate(t);
  return '<article class="task room-scheduled-summary"><strong>'+esc(t.title)+'</strong><p class="small">Ready to do'+(date?' · '+esc(date.split('-').reverse().join('/')):'')+'</p><div class="row">'+button('Add to task list','occasional-activate',t.id,'primary')+button('Edit','occasional-edit',t.id,'ghost')+'</div></article>';
 }
+// The care shortcut is not an active task. Only a deliberate action creates
+// or reopens the existing Cat Tray identity, including old local selections.
+function catTrayRoomEntry(r){
+ if(r.id!=='cats')return '';
+ const t=CARE.catTask(board);
+ if(t&&!t.done)return '';
+ const title=CARE.rule('cat',board).title;
+ if(search&&!title.toLowerCase().includes(search.toLowerCase()))return '';
+ const legacy=CARE.legacyCatPending(board);
+ return `<section class="tidy-care-card compact-care-card" aria-label="Cat Tray care"><div class="row spread"><strong>${esc(title)}</strong>${carePill(CARE.status(board,'cat'))}</div><div class="row">${button(t?.done?'Do again':legacy?'Open selected task':'Add to room tasks','cat-tray-open-task','cat','ghost')}${t?.done?'':button('Timer','cat-tray-timer','cat','ghost')}${button('Care history','open-grind','cat','ghost')}</div></section>`;
+}
 function roomScheduledTasks(r){
  const {ordinary,rows}=roomScheduledGroups(board,r.id,visibleTasks('room',r.id,'tasks'),search);
- return taskList(ordinary)+pausedTaskSection('room',r.id,'tasks')+(rows.length?'<details class="room-scheduled-section"><summary><strong>Occasional tasks ('+rows.length+')</strong></summary>'+rows.map(({task:t})=>occasionalReminderRow(t)).join('')+'</details>':'');
+ return catTrayRoomEntry(r)+taskList(ordinary)+pausedTaskSection('room',r.id,'tasks')+(rows.length?'<details class="room-scheduled-section"><summary><strong>Occasional tasks ('+rows.length+')</strong></summary>'+rows.map(({task:t})=>occasionalReminderRow(t)).join('')+'</details>':'');
 }
 function homeOccasionalReminders(){
  const rows=OCC?.dueTasks(board)||[];
@@ -724,7 +735,7 @@ function doingTaskCard(t,pos=0){
  ${t.id==='tidy-care:cat'?'':button(addSubtaskArtwork,'add-child',t.id,'ghost add-subtask','aria-label="Add subtask to '+esc(t.title)+'"')}
  ${button('First','first',t.id,'first doing-order')}${button('Last','last',t.id,'last doing-order')}
  ${button('🔧','task-menu',t.id,'doing-more',`aria-label="Edit and actions for ${esc(t.title)}"`)}
- ${seasonalGiftButton(t,'doing-timer')||button(phoneClock,'timer',t.id,'doing-timer',`aria-label="Set phone alarm timer for ${esc(t.title)}"`)}
+ ${seasonalGiftButton(t,'doing-timer')||button(t.id===CARE.CAT_TASK_ID?'Timer':phoneClock,'timer',t.id,'doing-timer',`aria-label="Set phone alarm timer for ${esc(t.title)}"`)}
  </div>
  </div>
  ${button(t.children.length?'Done em all':'✓ I did a thing!','complete',t.id,'complete doing-complete')}
@@ -746,7 +757,7 @@ function catTrayDoingCard(item,pos){
  return `<article class="task doing-task position-colour-${D.palette(pos)}"${doingPositionStyle(pos)} data-care-id="cat">
  <div class="doing-task-main">
  ${button('Not on it','cat-tray-select','cat','select-task doing-select',`aria-pressed="true" aria-label="Remove from Doing Now: ${esc(item.title)}"`)}
- <div class="doing-task-center"><strong class="doing-task-title">${esc(item.title)}</strong><div class="doing-task-actions">${button(phoneClock,'cat-tray-timer','cat','doing-timer','aria-label="Cat Tray timer"')}${button('Focus','cat-tray-focus','cat','ghost')}</div></div>
+ <div class="doing-task-center"><strong class="doing-task-title">${esc(item.title)}</strong><div class="doing-task-actions">${button('Timer','cat-tray-timer','cat','doing-timer','aria-label="Cat Tray timer"')}${button('Focus','cat-tray-focus','cat','ghost')}</div></div>
  ${button('✓ I did a thing!','care-done','cat','complete doing-complete','data-doing-now="true"')}
  </div></article>`;
 }
@@ -2474,6 +2485,7 @@ const actions={
   if(!current&&CARE.legacyCatPending(b)){delete b.features.catTrayDoingNow;return;}
   CARE.prepareCatTask(b,M,{select:true,reopen:true});
  }),
+ 'cat-tray-open-task':()=>change(b=>CARE.prepareCatTask(b,M,{reopen:true})),
  'cat-tray-reopen':()=>change(b=>CARE.prepareCatTask(b,M,{reopen:true})),
  'cat-tray-timer':()=>{const current=CARE.catTask(board);if(current){timerDialog(current);return;}if(change(b=>CARE.prepareCatTask(b,M)))timerDialog(CARE.catTask(board));},
  'cat-tray-focus':()=>{if(change(b=>CARE.prepareCatTask(b,M,{reopen:true})))startRoomFocus('cats');},
