@@ -2,10 +2,10 @@
 window.TidyBoardReady=(async function(){
 'use strict';
 const SW=window.TidySeasonalWorkflow, TIMER_ALARM_AUDIO=window.TidyTimerAlarmAudio, FOCUS_BREAK_TIMER=window.TidyFocusBreakTimer;
-const M=window.TidyModel, S=window.TidySchedule, OCAL=window.TidyOwnerCalendar, B=window.TidyBackup, D=window.TidyDrag, W=window.TidyScheduleWizard, Q=window.TidyQuestUI, CQ=window.TidyQuestFocus, TIME=window.TidyQuestTime, FTOOLS=window.TidyFocusTools, L=window.TidyQuestLibrary, MEM=window.TidyQuestMemory, REC=window.TidyQuestRecommendations, CARE=window.TidyCare, CW=window.TidyCustomWarnings, OCC=window.TidyOccasional, Z=window.TidyMakerUIV2, V=window.TidyMakerV2, LOC=window.TidyLocationBook, TSC=window.TidyStorageCodec, KEY='tidyish-html-v023-board-v1'+(new URLSearchParams(location.search).get('qa')==='1'?'-qa':''), $=s=>document.querySelector(s), esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const M=window.TidyModel, S=window.TidySchedule, OCAL=window.TidyOwnerCalendar, B=window.TidyBackup, D=window.TidyDrag, Q=window.TidyQuestUI, CQ=window.TidyQuestFocus, TIME=window.TidyQuestTime, FTOOLS=window.TidyFocusTools, L=window.TidyQuestLibrary, MEM=window.TidyQuestMemory, REC=window.TidyQuestRecommendations, CARE=window.TidyCare, CW=window.TidyCustomWarnings, OCC=window.TidyOccasional, LOC=window.TidyLocationBook, TSC=window.TidyStorageCodec, KEY='tidyish-html-v023-board-v1'+(new URLSearchParams(location.search).get('qa')==='1'?'-qa':''), $=s=>document.querySelector(s), esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // Green feedback is a transient presentation state, never the undo record itself.
 const quickFeedback=new Map();let lastCustomLaundryAttention='';
-let grindSection='cat',calendarOffset=0,dataPeriod='30',dataRoom='all',dataVisible=12,dataView='overview',dataDay=window.TidyTaskData?.todayDay()||M.date(),dataTaskId='',calendarView='plan',giftView='christmas',giftPersonTab='all',giftStatusTab='needs-wrap',scheduleWeek=0;
+let grindSection='cat',calendarOffset=0,dataPeriod='30',dataRoom='all',dataVisible=12,dataView='overview',dataDay=window.TidyTaskData?.todayDay()||M.date(),dataTaskId='',calendarView='plan',giftView='christmas',giftPersonTab='all',giftStatusTab='needs-wrap';
 let dataRange='month',dataRangeStart='',dataRangeEnd='',dataMember='all',dataTaskFilter='all',dataChartMode='activity',dataChartSelection=null,dataTaskSearch='',dataReturnScroll=0,dataSearchFrame=0,dataHistoryReturnContext=null,dataFiltersOpen=typeof window.matchMedia==='function'?window.matchMedia('(min-width: 601px)').matches:true,dataOrphanVisible=12,dataOrphanDetailsOpen=false,dataOneoffDetailsOpen=false,dataTaskSort='recent';
 let christmasGiftId='',christmasPerson='all';
 let activityLoadPromise=null,activityLoadAttempted=false,activityLoadError='',pendingActivityDate='';
@@ -43,8 +43,6 @@ function openActivityDate(date){
 }
 
 // Stage 10A: preview settings live only in memory. No board writes or storage changes.
-let scheduleRestDays=new Set(),scheduleOneRoom=false,schedulePreviewMinutes='',scheduleSelected=null;
-let wizardStep=-1,wizardDraft=null,wizardWeek=0;const WIZARD_KEY=KEY+'-maker-draft-v1';
 let board,storageError='',storageWarning='',lastSaved='',route='home',roomId='kitchen',tab='tasks',doingTab='doing',sideTab='all',search='',locationSearch='',detailed=false,deleted=null,openTasks=new Set(),collapsed=new Set(),sideCollapsed=new Set(),doingCollapsed=new Set(),dialogDirty=false,dialogSave=null,dialogCleanup=null,pendingExternal=null,pendingExternalRaw='',noticeTimer,music=null,christmasJingle=null,christmasJinglePending=false,laundryReminderAudioJobs=new Map(),lastLaundryAttention='',lastCareAttention='',lastCustomAttention='',locationTabId='household',soundVolume=.12;
 let taskTitleSuggestionState=null,taskTitleSuggestionTimer=null;
 const SOUND_VOLUME_KEY=KEY+'-focus-volume',TIMER_ALARM_TONE_KEY=KEY+'-timer-alarm-tone',TIMER_ALARM_CACHE_VERSION='20261208-acoustic-alarm1',CHRISTMAS_JINGLE_CACHE_VERSION='20261208-completion-sounds1';
@@ -74,7 +72,7 @@ document.addEventListener('visibilitychange',()=>{document.body.classList.toggle
 window.addEventListener('storage',e=>{if(e.key===KEY+'-seasonal-display-v1'&&seasonalTheme){seasonalDisplay=seasonalTheme.preferences(localStorage,KEY);if(!editor.open)render();}});
 const boardStore=window.TidyBoardStorage?.create({storage:localStorage,db:window.indexedDB,codec:TSC,recovery:window.TidyTransferRecovery,key:KEY,uuid:()=>crypto.randomUUID()});
 if(boardStore)try{const raw=localStorage.getItem(KEY);if(boardStore.isPointer(raw)){await boardStore.load(raw);if(localStorage.getItem(KEY)!==raw)throw Error('Board changed while opening. Reload without clearing storage.');}}catch(e){storageError=e.message;}
-try{const stored=localStorage.getItem(KEY);lastSaved=stored??'';const original=stored===null?null:typeof boardStore!=='undefined'&&boardStore?.isPointer(stored)?boardStore.decode(stored):TSC.decode(stored);board=stored===null?M.board():M.normalize(original);if(!lastSaved)board.features.tools=['Magic Erasers','Microfibre cloths'];const defaultsResult=OCC?.seed(board,M,new Date())||{added:0};M.refresh(board);if(!storageError&&(!lastSaved||defaultsResult.added||Number(original?.features?.occasionalScheduleDefaultsVersion)!==1||Number(original?.features?.laundryCycleVersion)!==1||original.rooms?.some(r=>r.id==='upstairs'||r.id==='cats'&&r.name==='Cat Tray Area'))){const migrated=typeof boardStore!=='undefined'&&boardStore?boardStore.encode(board,lastSaved):TSC.encode(board);if(migrated!==lastSaved)try{localStorage.setItem(KEY,migrated);lastSaved=migrated;}catch(e){storageWarning='Your saved board is still intact, but browser storage is full. Keep your backup; do not delete Task Data.';}}}catch(e){storageError=e.message;board=M.board();}
+try{const stored=localStorage.getItem(KEY);lastSaved=stored??'';const original=stored===null?null:typeof boardStore!=='undefined'&&boardStore?.isPointer(stored)?boardStore.decode(stored):TSC.decode(stored);board=stored===null?M.board():M.normalize(original);if(!lastSaved)board.features.tools=['Magic Erasers','Microfibre cloths'];board.features.occasionalScheduleDefaultsVersion=1;M.refresh(board);if(!storageError&&(!lastSaved||Number(original?.features?.occasionalScheduleDefaultsVersion)!==1||Number(original?.features?.laundryCycleVersion)!==1||original.rooms?.some(r=>r.id==='upstairs'||r.id==='cats'&&r.name==='Cat Tray Area'))){const migrated=typeof boardStore!=='undefined'&&boardStore?boardStore.encode(board,lastSaved):TSC.encode(board);if(migrated!==lastSaved)try{localStorage.setItem(KEY,migrated);lastSaved=migrated;}catch(e){storageWarning='Your saved board is still intact, but browser storage is full. Keep your backup; do not delete Task Data.';}}}catch(e){storageError=e.message;board=M.board();}
 const focusBreakTimer=FOCUS_BREAK_TIMER?.create(localStorage,KEY+'-focus-break-v1-'+encodeURIComponent(TIME.ownerOf(board)));
 let maintenanceDate=M.date();
 const room=id=>board.rooms.find(r=>r.id===id),task=id=>board.tasks.find(t=>t.id===id),rooms=()=>board.rooms.filter(r=>!r.archived),F=()=>board.features;
@@ -406,7 +404,7 @@ function roomScene(r,showProgress=false){const m=M.mess(board,r),state=m>=100?3:
 
 function pausedTaskRows(forRoute=route,forRoom=roomId,forTab=tab){
  const seasonal=forRoute==='doing'&&['doing','seasonal'].includes(doingTab)?new Set((SW?.activeGroups(board,M.date(),{includePaused:true})||[]).flatMap(g=>g.tasks.map(t=>t.id))):null;
- return board.tasks.filter(t=>!t.archived&&M.paused(t)&&(!isRoomScheduled(t)||OCC.added(t)||seasonal?.has(t.id))&&(
+ return board.tasks.filter(t=>!t.archived&&!OCC?.suppressedDefault?.(t)&&M.paused(t)&&(!isRoomScheduled(t)||OCC.added(t)||seasonal?.has(t.id))&&(
   forRoute==='doing'?(doingTab==='attention'?t.attention:t.doing&&(doingTab==='seasonal'?seasonal?.has(t.id):!seasonal?.has(t.id))):
   forRoute==='room'?t.room===forRoom&&(forTab==='side'?t.side&&(sideTab==='all'||t.sideKind===sideTab):forTab==='tasks'&&!t.side):
   forRoute==='side'&&t.side&&(sideTab==='all'||t.sideKind===sideTab)));
@@ -423,7 +421,7 @@ function resumePausedTask(id){
  if(ok){if(editor.open)closeDialog(true);notice('Task resumed.');}return ok;
 }
 function chooseDoingTasks(){
- const choices=board.tasks.filter(t=>!t.done&&!M.paused(t)&&(!isRoomScheduled(t)||OCC.added(t))),offered=new Map(choices.map(t=>[t.id,!!t.doing]));
+ const choices=board.tasks.filter(t=>!t.done&&!OCC?.suppressedDefault?.(t)&&!M.paused(t)&&(!isRoomScheduled(t)||OCC.added(t))),offered=new Map(choices.map(t=>[t.id,!!t.doing]));
  dialog('Choose tasks',choices.map(t=>check(t.title,'task',t.doing,`value="${esc(t.id)}"`)).join('')||'<p>Add a task in a room or Doing Now first.</p>',fd=>{
   const ids=new Set(fd.getAll('task'));
   if(typeof pendingExternal!=='undefined'&&pendingExternal)throw Error('Tasks changed on another device. Close and reopen this list.');
@@ -436,7 +434,7 @@ function chooseDoingTasks(){
 function taskToolbar(){return `<div class="toolbar">${button(detailed?'Detailed view ✓':'Compact view ✓','view')}${button('⌕','search','','search-icon','aria-label="Search tasks"')}${button('＋ Add task','add-task')}${button('▧ Photo list','photo-task-import','','ghost photo-task-import','aria-label="Add tasks from a photo"')}${button('Task Library','library-room',route==='room'?roomId:'all','ghost')}${route==='doing'?button('Choose tasks','choose'):''}${route==='doing'?button('Tools','tools'):''}${deleted&&deleted.page===pageKey()?button('Undo deleted','undo-delete'):''}</div>${search!==null&&uiSearch?`<label class="field">Search ${route==='room'?'this room':'tasks'}<input id="task-search" value="${esc(search)}" placeholder="Search tasks"></label>`:''}`;}
 let uiSearch=false;
 function visibleTasks(forRoute=route,forRoom=typeof roomId==='undefined'?'':roomId,forTab=typeof tab==='undefined'?'tasks':tab){const today=M.date(),upcomingOccasional=t=>isRoomScheduled(t)&&!OCC.added(t);let list=forRoute==='doing'?(doingTab==='attention'?board.tasks.filter(t=>t.attention&&!M.paused(t)):M.doing(board)):forRoute==='room'?board.tasks.filter(t=>t.room===forRoom&&!M.paused(t)&&(forTab==='side'?t.side:forTab==='homeless'?false:!t.side)):board.tasks.filter(t=>t.side&&!M.paused(t)&&(sideTab==='all'||t.sideKind===sideTab));
-if(forRoute==='room'&&forTab==='tasks')list=list.filter(t=>!upcomingOccasional(t)&&!(OCC?.isSeasonal(t)&&t.nextDue&&t.nextDue>today)&&(!V?.isManaged(t)||t.scheduleActive));if(forRoute==='doing'){const seasonal=new Set((SW?.activeGroups(board,today)||[]).flatMap(g=>g.tasks.map(t=>t.id)));list=list.filter(t=>!upcomingOccasional(t)||seasonal.has(t.id));}if(forRoute==='room'&&forTab==='side'&&sideTab!=='all')list=list.filter(t=>t.sideKind===sideTab);if(search)list=list.filter(t=>(t.title+' '+t.notes+' '+t.children.map(c=>c.title).join(' ')).toLowerCase().includes(search.toLowerCase()));return M.orderTaskList(board,list,Date.now());}
+list=list.filter(t=>!OCC?.suppressedDefault?.(t));if(forRoute==='room'&&forTab==='tasks')list=list.filter(t=>!upcomingOccasional(t)&&!(OCC?.isSeasonal(t)&&t.nextDue&&t.nextDue>today)&&(!(t.tidyScheduleV3||t.scheduleMakerManaged)||t.scheduleActive));if(forRoute==='doing'){const seasonal=new Set((SW?.activeGroups(board,today)||[]).flatMap(g=>g.tasks.map(t=>t.id)));list=list.filter(t=>!upcomingOccasional(t)||seasonal.has(t.id));}if(forRoute==='room'&&forTab==='side'&&sideTab!=='all')list=list.filter(t=>t.sideKind===sideTab);if(search)list=list.filter(t=>(t.title+' '+t.notes+' '+t.children.map(c=>c.title).join(' ')).toLowerCase().includes(search.toLowerCase()));return M.orderTaskList(board,list,Date.now());}
 // Presentation only: show dated work, including upcoming/inactive occurrences,
 // without reopening a completed occurrence or creating new scheduling records.
 function roomScheduledDate(t){
@@ -448,7 +446,7 @@ function isRoomScheduled(t){
  return !t.side&&!t.archived&&t.taskType!=='laundry'&&!t.littleOften&&t.occasionKind==='occasional'&&OCC?.isOccasional(t)&&!OCC?.isSeasonal(t);
 }
 function roomScheduledGroups(b,roomKey,visible,query='',today=M.date(),now=Date.now()){
- const ordinary=visible.filter(t=>!isRoomScheduled(t)||OCC.added(t));
+ const ordinary=visible.filter(t=>!OCC?.suppressedDefault?.(t)&&(!isRoomScheduled(t)||OCC.added(t)));
  const rows=OCC.reminders(b).filter(t=>t.room===roomKey&&OCC.ready(b,t,new Date(today+'T12:00:00'))&&(!query||(t.title+' '+t.notes+' '+t.children.map(c=>c.title).join(' ')).toLowerCase().includes(query.toLowerCase()))).map(t=>({task:t,date:OCC.reminderDate(t)}));
  return {ordinary,rows};
 }
@@ -458,11 +456,11 @@ function occasionalReminderRow(t){
 }
 function roomScheduledTasks(r){
  const {ordinary,rows}=roomScheduledGroups(board,r.id,visibleTasks('room',r.id,'tasks'),search);
- return taskList(ordinary)+pausedTaskSection('room',r.id,'tasks')+(rows.length?'<details class="room-scheduled-section" open><summary><strong>Occasional tasks ('+rows.length+')</strong></summary>'+rows.map(({task:t})=>occasionalReminderRow(t)).join('')+'</details>':'');
+ return taskList(ordinary)+pausedTaskSection('room',r.id,'tasks')+(rows.length?'<details class="room-scheduled-section"><summary><strong>Occasional tasks ('+rows.length+')</strong></summary>'+rows.map(({task:t})=>occasionalReminderRow(t)).join('')+'</details>':'');
 }
 function homeOccasionalReminders(){
  const rows=OCC?.dueTasks(board)||[];
- return '<details class="card room-scheduled-section" open><summary><strong>Occasional tasks due now ('+rows.length+')</strong></summary>'+(rows.length?rows.map(t=>'<div class="small">'+esc(room(t.room)?.name||'Whole house')+'</div>'+occasionalReminderRow(t)).join(''):'<p class="small">Nothing needs attention right now.</p>')+'</details>';
+ return '<details class="card room-scheduled-section"><summary><strong>Occasional tasks due now ('+rows.length+')</strong></summary>'+(rows.length?rows.map(t=>'<div class="small">'+esc(room(t.room)?.name||'Whole house')+'</div>'+occasionalReminderRow(t)).join(''):'<p class="small">Nothing needs attention right now.</p>')+'</details>';
 }
 function taskList(list,offset=0){if(!list.length)return '<p class="empty">No tasks to show</p>';return list.map((t,i)=>taskCard(t,offset+i)).join('');}
 function taskCard(t,pos=0,scheduled=false){if(route==='doing')return doingTaskCard(t,pos);const expanded=openTasks.has(t.id);return `<article class="task compact-task-card position-colour-${D.palette(pos)} ${t.children.length?'has-subtasks':''} ${t.done?'done':''}" data-task-id="${esc(t.id)}"><div class="row room-task-main">${button(t.doing?'Not on it':"I’m on it!",'select-task',t.id,'select-task',`aria-pressed="${t.doing}" aria-label="${t.doing?'Remove from':'Add to'} Doing Now: ${esc(t.title)}"`)}<div class="compact-task-center">${button(`${esc(t.title)}${t.children.length?` <span class="small room-subtask-count">${t.children.filter(c=>c.done).length}/${t.children.length}</span> <span class="room-expand-indicator" aria-hidden="true">${expanded?'▾':'▸'}</span>`:''}`,'expand',t.id,'ghost grow task-title',`aria-expanded="${expanded}"`)}<div class="actions compact-task-actions ${t.done?'compact-three-actions':''}">${t.id==='tidy-care:cat'?'':button(addSubtaskArtwork,'add-child',t.id,'ghost add-subtask','aria-label="Add subtask to '+esc(t.title)+'"')}${!t.done&&!scheduled?button('First','first',t.id,'first')+button('Last','last',t.id,'last'):''}${seasonalGiftButton(t,'icon-button')||button(stopwatch,'timer',t.id,'icon-button',`aria-label="Stopwatch for ${esc(t.title)}"`)}${button('🔧','task-menu',t.id,'room-task-menu',`aria-label="Edit and actions for ${esc(t.title)}"`)}</div></div>${button(t.done?'Undo':t.children.length?'Done em all':'✓ I did a thing!','complete',t.id,'complete room-complete')}</div>${detailed?`<div class="task-meta">${esc(room(t.room)?.name||'Homeless')} · Priority ${t.priority}${t.estimate?' · '+TIME.formatMinutes(t.estimate):''}${t.assigned?' · '+esc(t.assigned):''}${(t.occasionKind||t.section==='Seasonal')&&t.dueDate?' · '+esc(t.dueDate):''}</div>`:''}${expanded?childrenHtml(t):''}</article>`;}
@@ -916,7 +914,7 @@ function calendarPage(){
   const upcoming=card(`<div class="row spread"><h3>Occasional &amp; seasonal (${upcomingPlan.sourceTaskCount})</h3><div class="row">${button('View / edit all','navigate','schedule','ghost')}</div></div>${monthList||'<p class="small">No dated occasional or seasonal tasks in the next year.</p>'}${undated.length?'<h4>Date not set</h4>'+undated.map(t=>'<p>'+esc(t.title)+' '+button('Set date','occasional-edit',t.id,'ghost')+'</p>').join(''):''}`);
   return `<section class="calendar-view">${views}<div class="calendar-month-head">${button('‹','calendar-month-prev','','ghost','aria-label="Previous month"')}<h2>${esc(month.toLocaleDateString('en-GB',{month:'long',year:'numeric'}))}</h2>${button('›','calendar-month-next','','ghost','aria-label="Next month"')}</div><div class="calendar-grid">${['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(s=>`<strong class="calendar-heading">${s}</strong>`).join('')}${cells}</div><p class="calendar-footnote"><span>✦ Occasional</span> · <span>🍂 Seasonal</span> · <span>🎂 Birthday</span> · <span>▣ Appointment</span> · Select a past day to add an activity symbol.</p>${message}${upcoming}${button('🎁 Gift tracker','navigate','gifts','ghost wide')}</section>`;
 }
-function calendarChoose(){essentialsSetup();}
+function calendarChoose(){occasionalEditor();}
 function calendarDay(iso){
   if(iso<calendarToday()){
    dialog(dayHeading(iso),organiserAppointments(iso)+(OCC?.dueTasks(board)||[]).filter(t=>OCC.reminderDate(t)===iso).map(occasionalReminderRow).join('')+`<div class="calendar-daybook" data-daily-log-calendar-snapshot data-date="${esc(iso)}"></div><div class="row">${button('Activity symbols and notes','calendar-view-activity',iso,'ghost')}${button('Open Daily Log','daily-log-open',iso,'ghost')}</div>`);
@@ -929,90 +927,11 @@ function calendarDay(iso){
   renderCalendarDailyLogSnapshot(editor.querySelector('[data-daily-log-calendar-snapshot]'),iso);
 }
 // Stage 10C · Draft-only guided Schedule Maker, recovered from the earlier calendar reference.
-// All steps operate only on wizardDraft. No board save, task creation or Apply path exists.
-function wizardSections(){return [{id:'general',title:'General · Whole house',room:''},...rooms().map(r=>({id:r.id,title:r.name,room:r.id})),{id:'settings',title:'Planning settings'},{id:'review',title:'Calendar preview'}];}
-function wizardTaskRow(t){
- const opt=wizardDraft.taskOptions[t.id];if(!opt)return '';
- const isPreset=t.source==='preset',isCustom=t.source==='custom';
- const label=isPreset?'Suggested · '+(t.presetMinutes||0)+' min base':isCustom?'Your custom task':W.recurring(t)?'Saved recurring task':'Saved one-off task';
- return `<div class="wizard-task ${opt.selected?'wizard-selected':''}"><label class="wizard-task-select"><input type="checkbox" data-maker-field="task-selected" data-id="${esc(t.id)}" ${opt.selected?'checked':''}><span><strong>${esc(t.title)}</strong><small>${esc(label)}</small></span></label>${opt.selected?`<details class="wizard-task-settings"><summary>Edit repeat, tools & time</summary>${isCustom?`<label class="field">Task name<input type="text" maxlength="180" data-maker-field="task-title" data-id="${esc(t.id)}" value="${esc(t.title)}"></label>`:''}<div class="columns"><label class="field">Repeat every<input type="number" min="1" max="3650" data-maker-field="task-count" data-id="${esc(t.id)}" value="${esc(opt.count)}"></label><label class="field">Unit<select data-maker-field="task-unit" data-id="${esc(t.id)}">${[['days','Days'],['weeks','Weeks'],['months','Months']].map(([id,label])=>`<option value="${id}" ${opt.unit===id?'selected':''}>${label}</option>`).join('')}</select></label></div><label class="field">Time estimate (minutes, optional)<input type="number" min="0" max="100000" step="1" data-maker-field="task-minutes" data-id="${esc(t.id)}" value="${esc(opt.minutes)}"></label><label class="field">Tools needed (one per line)<textarea data-maker-field="task-tools" data-id="${esc(t.id)}">${esc(opt.tools)}</textarea></label></details>`:''}${isCustom?`<div class="wizard-task-actions">${button('Remove custom task','wizard-remove-custom',t.id,'ghost')}</div>`:''}</div>`;
-}
-function wizardTaskRows(section){
- const existing=W.candidates(board).filter(t=>(t.room||'')===section.room);
- const suggestions=W.suggestions(board,section.room),custom=W.customFor(wizardDraft,section.room);
- const selected=suggestions.filter(t=>wizardDraft.taskOptions[t.id]?.selected);
- const featured=[...selected,...suggestions.filter(t=>!selected.includes(t)).slice(0,5)];
- const overflow=suggestions.filter(t=>!featured.includes(t));
- const suggested=`<div class="row spread wizard-section-head"><h3>Suggested cleaning tasks</h3><small>${suggestions.length} suggestions</small></div><p class="small">From your cleaning-routine reference. A few starters are ticked for preview only. Uncheck anything you don't want.</p><div class="wizard-quick-actions">${button('Add all suggestions','wizard-select-room','','ghost')}${button('Clear suggestions','wizard-clear-room','','ghost')}</div>${featured.map(wizardTaskRow).join('')}${overflow.length?`<details class="wizard-more"><summary>More suggestions (${overflow.length})</summary>${overflow.map(wizardTaskRow).join('')}</details>`:''}`;
- return `<section class="wizard-tasks">${existing.length?`<h3>Already saved in Tidyish</h3>${existing.map(wizardTaskRow).join('')}`:''}${suggested}<div class="wizard-custom-section"><h3>My custom tasks ${custom.length?'('+custom.length+')':''}</h3>${custom.map(wizardTaskRow).join('')}<details class="wizard-add-custom"><summary>+ Add Custom Task</summary><div data-wizard-custom-form class="wizard-custom-fields"><label class="field">Task name<input type="text" data-custom="title" maxlength="180" placeholder="e.g. Wipe the bannister"></label><div class="columns"><label class="field">Repeat every<input data-custom="count" type="number" min="1" max="3650" value="1"></label><label class="field">Unit<select data-custom="unit"><option value="weeks">Weeks</option><option value="days">Days</option><option value="months">Months</option></select></label></div><label class="field">Minutes (your estimate)<input data-custom="minutes" type="number" min="0" max="100000" value="10"></label><label class="field">Tools (optional)<textarea data-custom="tools" placeholder="One per line"></textarea></label>${button('Add to this room','wizard-add-custom','','primary')}</div></details><p class="small">Suggestions and custom tasks are saved only in this Schedule Maker draft, never automatically in your household tasks.</p></div></section>`;
-}
-function wizardPlanningSettings(){const d=wizardDraft;
- const weekdays=[['Mon',1],['Tue',2],['Wed',3],['Thu',4],['Fri',5],['Sat',6],['Sun',0]].map(([day,n])=>`<label class="wizard-day">${esc(day)}<input type="checkbox" data-maker-field="rest-day" data-day="${n}" ${d.restDays.includes(n)?'checked':''}></label>`).join('');
- return `<div class="wizard-settings"><label class="field">Schedule start date<input type="date" data-maker-field="start-date" value="${esc(d.from)}"></label><fieldset><legend>Rest days</legend><div class="wizard-days">${weekdays}</div></fieldset><label class="check"> <input type="checkbox" data-maker-field="one-room" ${d.oneRoomPerDay?'checked':''}> One room per day</label><label class="field">Schedule Maker planning capacity (minutes per day, optional)<input type="number" min="0" max="1440" step="1" data-maker-field="maker-minutes" value="${esc(d.makerMinutes)}" placeholder="No limit"></label><label class="field">Multiplier for preset times only<select data-maker-field="preset-multiplier">${[1,2,3].map(n=>`<option value="${n}" ${d.presetMultiplier===n?'selected':''}>${n===1?'Standard (×1)':'×'+n}</option>`).join('')}</select></label><p class="small">Your daily task cap is separate from this planning setting. User-entered task estimates are never multiplied or padded.</p></div>`;
-}
-function wizardCalendar(){
- const d=wizardDraft,from=d.from||M.date();if(!S.parseDay(from))return `<p class="error">Choose a valid start date in Planning settings.</p>`;
- const displayStart=S.addDays(from,-((S.weekday(from)+6)%7)+7*wizardWeek);
- const through=S.addDays(displayStart,27),requestedDays=Math.round((S.parseDay(through)-S.parseDay(from))/86400000)+1;
- const plan=W.preview(board,d,S,{from,days:Math.min(366,Math.max(28,requestedDays))});
- const byDay=new Map(plan.days.map(item=>[item.date,item]));
- const cells=Array.from({length:28},(_,i)=>{
-  const date=S.addDays(displayStart,i),entries=byDay.get(date)?.items||[],rest=d.restDays.includes(S.weekday(date));
-  const total=entries.reduce((n,t)=>n+(t.minutes||0),0);
-  return `<div class="wizard-calendar-date ${rest?'rest':''}" aria-label="${esc(dayHeading(date))}: ${rest?'Rest day':entries.length+' scheduled task(s)'}"><strong>${esc(date.slice(8))}</strong>${rest?'<span class="wizard-leaf">✿</span><small>Rest day</small>':entries.length?`<span class="wizard-count">${entries.length}</span>${entries.slice(0,2).map(t=>`<small class="wizard-occurrence">${esc(room(t.room)?.name||'Whole house')} · ${esc(t.title)}</small>`).join('')}${entries.length>2?`<small>+${entries.length-2} more</small>`:''}<small>${total} min</small>`:'<small>Free</small>'}</div>`;
- }).join('');
- const chosen=W.chosen(d);
- return `<div class="wizard-review"><div class="wizard-review-stats"><strong>${chosen.length} tasks selected</strong><span>${plan.unplaced.length} occurrence${plan.unplaced.length===1?'':'s'} not placed in the planned range</span></div><div class="row spread"><h3>Four-week view</h3><div class="row">${button('‹ Weeks','wizard-week-prev','','ghost',wizardWeek===0?'disabled':'')}${button('Weeks ›','wizard-week-next','','ghost',wizardWeek>=44?'disabled':'')}</div></div><div class="wizard-calendar"><div class="wizard-calendar-weekdays">${['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(x=>`<span>${x}</span>`).join('')}</div><div class="wizard-calendar-grid">${cells}</div></div><p class="small">${esc(dayHeading(displayStart))} to ${esc(dayHeading(through))}. The plan starts with the first due date roughly one repeat interval after your chosen start date. Rest days and time capacity move previews later; nothing is saved to the household calendar.</p><div class="wizard-review-list">${W.allCandidates(board,wizardDraft).filter(t=>chosen.includes(t.id)).map(t=>`<div><strong>${esc(t.title)}</strong> <small>${esc(room(t.room)?.name||'Whole house')} · every ${wizardDraft.taskOptions[t.id].count} ${esc(wizardDraft.taskOptions[t.id].unit)}</small></div>`).join('')}</div><p class="error">Preview only. This stage cannot apply, replace or delete a recurring task. Final confirmation, backup and Undo will be built separately.</p></div>`;
-}
-function wizardPage(){const sections=wizardSections(),total=sections.length;
- if(wizardStep<0){let saved=false;try{saved=!!localStorage.getItem(WIZARD_KEY)}catch{}
-  return `<section class="wizard-home">${card(`<h2>Schedule Maker</h2><p class="small">General tasks first, then your rooms, planning settings and a calendar preview. Keep all choices as a draft until you deliberately apply a schedule in a future stage.</p><div class="wizard-actions">${button('Start a new draft','wizard-start','','wide')}${button('Use current schedule','wizard-current','','wide ghost')}${saved?button('Resume saved draft','wizard-resume','','wide ghost'):''}</div>`)}${detail('Quick preview (Stage 10A)',schedulePageOld())}</section>`;
- }
- const current=sections[wizardStep],review=current.id==='review',settings=current.id==='settings';
- const middle=review?wizardCalendar():settings?wizardPlanningSettings():wizardTaskRows(current);
- const actions=`<div class="wizard-footer">${button('Back','wizard-back','','ghost',wizardStep===0?'disabled':'')}${!settings&&!review?button('Skip','wizard-next','','ghost'):''}${!review?button('Next','wizard-next','','primary'):''}${button('Save & finish later','wizard-save','','ghost')}${button('Cancel','wizard-cancel','','ghost')}</div>`;
- return `<section class="schedule-wizard"><div class="wizard-progress" aria-label="Step ${wizardStep+1} of ${total}"><span>${wizardStep+1} / ${total}</span><div style="--wizard-progress:${Math.round((wizardStep+1)/total*100)}%"></div></div>${card(`<h2>${esc(current.title)}</h2>${middle}${actions}`)}</section>`;
-}
-function schedulePageOld(){
-
- if(!S?.makerCandidates||!S?.makerPreview)return card('Schedule preview is unavailable. No tasks have been changed.');
- const monday=new Date();monday.setHours(12,0,0,0);
- monday.setDate(monday.getDate()-((monday.getDay()+6)%7)+scheduleWeek*7);
- const from=[monday.getFullYear(),String(monday.getMonth()+1).padStart(2,'0'),String(monday.getDate()).padStart(2,'0')].join('-');
- const existing=S.makerCandidates(board), ids=scheduleSelected===null?existing.map(t=>t.id):existing.filter(t=>scheduleSelected.has(t.id)).map(t=>t.id);
- const minutes=schedulePreviewMinutes===''?0:Number(schedulePreviewMinutes);
- const plan=S.makerPreview(board,ids,{from,days:7,restDays:[...scheduleRestDays],oneRoomPerDay:scheduleOneRoom,dailyCapMinutes:minutes});
- const lookup=new Map(plan.days.map(day=>[day.date,day]));
- const days=Array.from({length:7},(_,i)=>{
-  const date=S.addDays(from,i),entries=lookup.get(date)?.items||[],rest=scheduleRestDays.has(S.weekday(date));
-  const total=entries.reduce((n,t)=>n+(t.minutes||0),0),unknown=entries.some(t=>t.minutes===null);
-  return `<section class="schedule-day ${rest?'schedule-rest-day':''}"><header><strong>${esc(dayHeading(date))}</strong><small>${rest?'Rest day':entries.length?`${total} min${unknown?' + untimed':''}`:'Free'}</small></header>${entries.map(t=>`<div class="schedule-item"><strong>${esc(t.title)}</strong><span>${esc(room(t.room)?.name||'General')}${t.moved?' · moved from '+esc(dayHeading(t.due)):''}</span></div>`).join('')||`<span class="small schedule-quiet">${rest?'No automatically planned cleaning':'No planned tasks'}</span>`}</section>`;
- }).join('');
- const toggles=[['Mon',1],['Tue',2],['Wed',3],['Thu',4],['Fri',5],['Sat',6],['Sun',0]].map(([name,id])=>button(esc(name),'schedule-rest',String(id),scheduleRestDays.has(id)?'active':'ghost',`aria-pressed="${scheduleRestDays.has(id)}"`)).join('');
- const choices=existing.length?existing.map(t=>button(`${ids.includes(t.id)?'✓ ':''}${esc(t.title)} <span class="small">${esc(room(t.room)?.name||'General')}</span>`,'schedule-pick',t.id,ids.includes(t.id)?'active':'ghost',`aria-pressed="${ids.includes(t.id)}"`)).join(''):'<p class="empty">No recurring cleaning tasks are saved yet. Use Add Occasional Task to create your own tasks.</p>';
- const controls=card(`<div class="row spread"><h2>Schedule maker · preview</h2>${button('Add occasional task','schedule-add-task','','ghost')}</div><div class="schedule-preview-controls"><div class="row spread"><strong>Rest days</strong>${button('Clear','schedule-clear-rest','','ghost')}</div><div class="schedule-weekdays">${toggles}</div><div class="row spread schedule-setting"><span>One room per day</span>${button(scheduleOneRoom?'On':'Off','schedule-room-toggle','',scheduleOneRoom?'active':'ghost',`aria-pressed="${scheduleOneRoom}"`)}</div><label class="field">Planning capacity (minutes per day, optional)<input id="schedule-preview-minutes" type="number" min="1" max="1440" step="1" value="${esc(schedulePreviewMinutes)}" placeholder="No limit"></label><span class="small">This preview-only limit is separate from your daily task cap and task estimates. No settings are saved.</span></div>${detail('Choose saved recurring tasks',`<div class="schedule-choices"><div class="row">${button('Select all','schedule-pick-all','','ghost')}${button('Select none','schedule-pick-none','','ghost')}</div>${choices}</div>`)}`);
- return `<section class="schedule-view schedule-maker-preview">${controls}${card(`<div class="row spread"><h2>Weekly plan</h2><div class="row">${button('‹ Week','schedule-prev','','ghost')}${button('Week ›','schedule-next','','ghost')}</div></div><span class="small">${esc(dayHeading(from))} to ${esc(dayHeading(S.addDays(from,6)))} · preview only</span><div class="schedule-week-grid">${days}</div>${plan.unplaced.length?`<p class="small">${plan.unplaced.length} occurrence${plan.unplaced.length===1?'':'s'} could not fit in this week. None were deleted.</p>`:''}`)}<p class="small">Preview only. Opening or adjusting this planner does not create, edit or replace any task or recurring schedule. The guided Schedule Maker and explicit Apply step come later.</p></section>`;
-}
 function managementRoomGroups(items,renderItem,roomIdOf=t=>t.room,renderRows=rows=>rows.map(renderItem).join('')){
  const groups=new Map();for(const item of items){const id=roomIdOf(item)||'';if(!groups.has(id))groups.set(id,[]);groups.get(id).push(item);}
  return [...groups].map(([id,rows])=>`<details open class="room-task-section management-room-group"><summary><span class="management-room-heading">${guardianThumb(id)}<strong>${esc(room(id)?.name||(id?'Unknown room':'General'))}</strong><small>${rows.length}</small></span></summary><div class="management-room-rows">${renderRows(rows)}</div></details>`).join('');
 }
-function schedulePage(){return '<section class="management-page">'+button('＋ Add from my task list','essentials-setup','','ghost')+occasionalLibraryContent()+'</section>';}
-
-function essentialsSetup(){
- if(!OCC)return notice('The task list did not load. Your saved jobs are unchanged.');
- const availableBase=(OCC?.OWNER_ROWS||[]).filter(x=>['Occasional','Seasonal'].includes(x.section)&&!board.tasks.some(t=>(t.occasionSourceId===x.id||t.id==='tidy-occasional:'+x.id)));
- const baseGroups=[...new Set(availableBase.map(x=>x.category))].map(category=>`<details class="essentials-group"><summary>Task list · ${esc(category)} · ${availableBase.filter(x=>x.category===category).length} ideas</summary>${availableBase.filter(x=>x.category===category).map(x=>`<div class="essentials-option"><label class="check"><input type="checkbox" name="baseEssential" value="${esc(x.id)}" checked><strong>${esc(x.title)}</strong></label><p class="small">Every ${esc(x.repeatMonths||12)} months · ${esc(x.sourceFrequency||'')}</p></div>`).join('')}</details>`).join('');
- dialog('Choose from your task list',`<p class="small">Only tasks from your supplied list are shown. All available occasional and seasonal jobs start selected. Uncheck any you do not want to add. All saved Occasional Essentials appear on Calendar. Existing tasks and completion history are preserved.</p>${baseGroups}<p class="small">First dates are spread across the year. You can adjust the dates afterwards.</p>`,fd=>{
-  const baseIds=fd.getAll('baseEssential');
-  if(!baseIds.length)throw Error('Tick at least one job to add, or close without saving.');
-  const preview=OCC.previewSelected(board,M,baseIds);
-  const rows=preview.map(x=>`<li><strong>${esc(x.title)}</strong> · ${esc(x.frequency)} · First date: ${esc(x.firstDue)}${x.seasonal?' · Seasonal':''}${x.existing?' · Saved task, calendar enabled':''}</li>`).join('');
-  dialog('Review your calendar changes',`<p>The following ${preview.length} task${preview.length===1?'':'s'} will be on your calendar. Nothing has been saved yet.</p><ul class="calendar-import-preview">${rows}</ul><p class="small">Existing completions and task details will stay unchanged.</p>`,()=>{
-   if(change(b=>{const result=OCC.addSelected(b,M,baseIds);if(!result.added)throw Error('All selected jobs are already saved.');notice(result.added+' chosen task'+(result.added===1?'':'s')+' added to your calendar.');}))closeDialog(true);
-  },{saveLabel:'Add these tasks'});
- },{saveLabel:'Preview selected dates'});
-}
+function schedulePage(){return '<section class="management-page">'+occasionalLibraryContent()+'</section>';}
 
 function occasionalEditor(existing=null,defaultRoom=''){
  const t=existing||M.task({title:'',room:defaultRoom,repeatMonths:3,seasonMonth:0,nextDue:'',occasionKind:'occasional'});
@@ -2337,19 +2256,6 @@ const actions={
  'open-warning-task':el=>{const t=task(el.dataset.id);if(!t)return;if(t.side){sideTab=t.sideKind||'organisation';navigate('side');return;}if(t.room){navigate('room',t.room);openTasks.add(t.id);tab='tasks';render();return;}dialog('Task reminder',`<p><strong>${esc(t.title)}</strong></p><p>${esc(CW.status(t,M.date())?.label||'Not due')}</p>${button('Edit task','edit-task',t.id,'ghost')}`);},
  'voice-capture':voiceCapture,
  'voice-listen':beginVoiceListening,
- 'wizard-start':()=>{wizardDraft=W.defaultDraft(board,M.date());wizardStep=0;wizardWeek=0;render();},
- 'wizard-current':()=>{wizardDraft=W.defaultDraft(board,M.date(),{starterSelected:false});for(const t of W.candidates(board))if(W.recurring(t))wizardDraft.taskOptions[t.id].selected=true;wizardStep=0;wizardWeek=0;render();},
- 'wizard-resume':()=>{let data=null;try{data=JSON.parse(localStorage.getItem(WIZARD_KEY)||'null');}catch{}wizardDraft=W.loadDraft(data,board,M.date());wizardStep=0;wizardWeek=0;render();},
- 'wizard-next':()=>{wizardStep=Math.min(wizardSections().length-1,wizardStep+1);wizardWeek=0;render();},
- 'wizard-back':()=>{wizardStep=Math.max(0,wizardStep-1);wizardWeek=0;render();},
- 'wizard-save':()=>{try{localStorage.setItem(WIZARD_KEY,JSON.stringify(wizardDraft));wizardStep=-1;render();notice('Draft saved on this device. Household tasks are unchanged.');}catch(e){notice('Could not save draft locally: '+e.message);}},
- 'wizard-cancel':()=>{if(confirm('Exit this draft? Unsaved choices in this session will not be saved.')){wizardStep=-1;wizardDraft=null;render();}},
- 'wizard-week-prev':()=>{wizardWeek=Math.max(0,wizardWeek-1);render()},
- 'wizard-week-next':()=>{wizardWeek=Math.min(44,wizardWeek+1);render()},
- 'wizard-select-room':()=>{const section=wizardSections()[wizardStep];if(!section?.room&&section?.id!=='general')return;for(const t of W.suggestions(board,section.room))wizardDraft.taskOptions[t.id].selected=true;render()},
- 'wizard-clear-room':()=>{const section=wizardSections()[wizardStep];if(!section?.room&&section?.id!=='general')return;for(const t of W.suggestions(board,section.room))wizardDraft.taskOptions[t.id].selected=false;render()},
- 'wizard-add-custom':()=>{const section=wizardSections()[wizardStep],form=document.querySelector('[data-wizard-custom-form]');if(!section||!form)return;const value=name=>form.querySelector('[data-custom="'+name+'"]')?.value||'';try{W.addCustom(wizardDraft,section.room,{title:value('title'),count:value('count'),unit:value('unit'),minutes:value('minutes'),tools:value('tools')});render();notice('Custom task added to your draft.');}catch(e){notice(e.message);}},
- 'wizard-remove-custom':el=>{const task=wizardDraft?.customTasks.find(t=>t.id===el.dataset.id);if(task&&confirm('Remove "'+task.title+'" from this schedule draft?')){W.removeCustom(wizardDraft,task.id);render();}},
 
  'switch-home-utility':()=>{homeUtilityView=homeUtilityView==='sorting'?'floors':'sorting';render();},
  'clear-finish-return':el=>{const t=task(el.dataset.id);if(!t||!String(t.generatedFrom||'').startsWith('clear-way-session:'))return;confirmDialog('Put away collected items?',`Mark “${t.title}” complete? This records one genuine task completion.`,()=>change(b=>M.finish(b,t.id,true)),'Done');},
@@ -2404,14 +2310,6 @@ const actions={
   'calendar-view-activity':el=>{closeDialog(true);openActivityDate(el.dataset.id)},
   'activity-retry':()=>{activityLoadAttempted=false;activityLoadError='';ensureActivity();render()},
  'skip-date':el=>{const date=el.dataset.date,id=el.dataset.id;if(!id||!date)return;const ok=change(b=>{const t=b.tasks.find(t=>t.id===id);if(t){t.skippedDates=[...new Set([...(t.skippedDates||[]),date])];}});if(ok){closeDialog(true);notice('Skipped only this date; the recurring task and history remain.');}},
- 'schedule-prev':()=>{scheduleWeek--;render()},'schedule-next':()=>{scheduleWeek++;render()},
- 'schedule-rest':el=>{const n=Number(el.dataset.id);if(scheduleRestDays.has(n))scheduleRestDays.delete(n);else scheduleRestDays.add(n);render()},
- 'schedule-clear-rest':()=>{scheduleRestDays.clear();render()},
- 'schedule-room-toggle':()=>{scheduleOneRoom=!scheduleOneRoom;render()},
- 'schedule-pick':el=>{if(scheduleSelected===null)scheduleSelected=new Set(S.makerCandidates(board).map(t=>t.id));const id=el.dataset.id;if(scheduleSelected.has(id))scheduleSelected.delete(id);else scheduleSelected.add(id);render()},
- 'schedule-pick-all':()=>{scheduleSelected=null;render()},
- 'schedule-pick-none':()=>{scheduleSelected=new Set();render()},
- 'schedule-add-task':()=>navigate('library',null,'occasional'),
  'room-meter-switch':el=>{const r=room(el.dataset.id);if(r&&roomMeterPreference(r)!=='off')changeRoomMeter(r,roomMeterPreference(r)==='elapsed'?'clean':'elapsed');},
  'room-meter-enable':el=>{const r=room(el.dataset.id);if(r)changeRoomMeter(r,roomMeterPreference(r)==='off'?'elapsed':'off');},
  'data-view':el=>{if(!['day','overview','history','task-times','daybook'].includes(el.dataset.id))return;if(el.dataset.id==='history'){taskDataOpenHistory();return;}dataTaskId='';dataView=el.dataset.id;render()},'data-history-back':taskDataBackFromHistory,'calendar-view':el=>{if(!['plan','activity'].includes(el.dataset.id))return;calendarView=el.dataset.id;render()},'data-meter-view':el=>{if(!['clean','elapsed'].includes(el.dataset.id))return;dataMeterView=el.dataset.id;render()},
@@ -2551,9 +2449,6 @@ const actions={
  'library-reactivate':el=>{const id=el.dataset.id,t=task(id);if(!t||!t.done)return;confirmDialog('Do this Task again?',`Restart ${t.title}? Your previous completions and points will stay in Task Data.`,()=>change(b=>M.reactivate(b,id)),'Do again');},
  'calendar-choose':()=>calendarChoose(),
  'occasional-toggle-calendar':()=>notice('All Occasional Essentials belong on Calendar.'),
- 'occasional-seed':()=>confirmDialog('Add the default occasional jobs?', 'This adds missing longer-interval jobs from your Base Schedule to this household. Existing tasks and completion history stay intact. You can edit or delete any default. This will not re-add deleted defaults automatically.',()=>change(b=>{const result=OCC.seed(b,M,new Date(),true);notice(result.added+' occasional jobs added.')}),'Add defaults'),
- 'occasional-restore':()=>confirmDialog('Restore missing Base Schedule jobs?', 'This WILL bring back default jobs you previously deleted if they are absent. It will not remove existing tasks or completion history. Continue only if you want those defaults restored.',()=>change(b=>{const result=OCC.seed(b,M,new Date(),true,true);notice(result.added+' missing default jobs restored.')}),'Restore defaults'),
- 'essentials-setup':()=>essentialsSetup(),
  'occasional-activate':el=>{const id=el.dataset.id;if(pendingExternal){notice('Data changed. Reopen the task list.');return;}if(change(b=>OCC.activate(b,id,M)))notice('Added to task list.');},
  'occasional-add':el=>occasionalEditor(null,el.dataset.id||''),
  'occasional-edit':el=>occasionalEditor(task(el.dataset.id)),
@@ -2619,7 +2514,7 @@ function childMove(el,first){change(b=>{const t=b.tasks.find(t=>t.id===el.datase
 function timerChange(el,edit){const current=task(el.dataset.id),item=el.dataset.child?current?.children.find(c=>c.id===el.dataset.child):current;if(M.forgottenTaskTimer?.(item,Date.now())){discardOvernightTimers();timerDialog(task(el.dataset.id),el.dataset.child||'');return false;}const result=change(b=>{const t=b.tasks.find(t=>t.id===el.dataset.id),item=el.dataset.child?t.children.find(c=>c.id===el.dataset.child):t;edit(item)},{redraw:false});updateClocks();return result;}
 document.addEventListener('keydown',settingsTabKey);
 document.addEventListener('keydown',e=>{const slice=e.target.closest?.('.data-donut-slice[data-action]');if(!slice||!['Enter',' '].includes(e.key))return;e.preventDefault();slice.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,view:window}));});
-document.addEventListener('click',async e=>{const el=e.target.closest('[data-action]');if(!el)return;if(el.dataset.action.startsWith('v2-')&&Z?.handle(el))return;if(el.dataset.action.startsWith('quest-')&&Q?.handle(el))return;if(el.dataset.action.startsWith('place-')&&handlePlaceAction(el))return;const action=actions[el.dataset.action]||window.TidySharing?.actions?.[el.dataset.action];if(!action)return;try{await action(el);}catch(err){notice(err.message)}});
+document.addEventListener('click',async e=>{const el=e.target.closest('[data-action]');if(!el)return;if(el.dataset.action.startsWith('quest-')&&Q?.handle(el))return;if(el.dataset.action.startsWith('place-')&&handlePlaceAction(el))return;const action=actions[el.dataset.action]||window.TidySharing?.actions?.[el.dataset.action];if(!action)return;try{await action(el);}catch(err){notice(err.message)}});
 let placeGesture=null;
 document.addEventListener('pointerdown',e=>{const grip=e.target.closest('[data-place-drag]');if(route!=='locations'||!grip||e.button!==0)return;const card=grip.closest('[data-place-entry]');if(!card)return;const g={pointer:e.pointerId,id:card.dataset.placeEntry,grip,card,x:e.clientX,y:e.clientY,armed:false,drop:'',hold:null};placeGesture=g;if(e.pointerType==='touch'||e.pointerType==='pen')g.hold=setTimeout(()=>{if(placeGesture!==g)return;g.armed=true;g.card.classList.add('place-dragging');document.body.classList.add('place-dragging');try{g.grip.setPointerCapture(e.pointerId)}catch{}},260);});
 document.addEventListener('pointermove',e=>{const g=placeGesture;if(!g||g.pointer!==e.pointerId)return;const distance=Math.hypot(e.clientX-g.x,e.clientY-g.y);if(!g.armed&&e.pointerType==='mouse'&&distance>6){g.armed=true;g.card.classList.add('place-dragging');document.body.classList.add('place-dragging')}else if(!g.armed&&distance>10){clearTimeout(g.hold);placeGesture=null;return;}if(!g.armed)return;e.preventDefault();document.querySelectorAll('.place-drop-target').forEach(x=>x.classList.remove('place-drop-target'));const target=document.elementFromPoint(e.clientX,e.clientY)?.closest?.('[data-place-drop]');if(target&&target.dataset.placeDrop!==fLocationArea(g.id)){g.drop=target.dataset.placeDrop;target.classList.add('place-drop-target')}else g.drop='';});
@@ -2972,23 +2867,6 @@ document.addEventListener('keydown',e=>{
  const idx=siblings.indexOf(row),next=siblings[idx+(e.key==='ArrowUp'?-1:1)];if(!next)return;
  e.preventDefault();reorderChild(row.dataset.rootId,row.dataset.childId,next.dataset.childId,e.key==='ArrowDown');
 });
-document.addEventListener('change',e=>{
- const el=e.target,kind=el.dataset?.makerField;if(!kind||!wizardDraft||wizardStep<0)return;
- const d=wizardDraft,opt=d.taskOptions?.[el.dataset.id];
- if(kind==='task-selected'&&opt)opt.selected=el.checked;
- else if(kind==='task-title'&&opt){if(!W.renameCustom(wizardDraft,el.dataset.id,el.value)){notice('Enter a task name of up to 180 characters.');render();}}
- else if(kind==='task-count'&&opt){const n=Number(el.value);if(Number.isInteger(n)&&n>=1&&n<=3650)opt.count=n;else{notice('Use a repeat interval between 1 and 3650.');el.value=opt.count;}}
- else if(kind==='task-unit'&&opt&&['days','weeks','months'].includes(el.value))opt.unit=el.value;
- else if(kind==='task-minutes'&&opt){const n=Number(el.value);if(Number.isFinite(n)&&n>=0&&n<=100000){opt.minutes=n;opt.timeEdited=true;}else{notice('Enter a valid time estimate.');el.value=opt.minutes;}}
- else if(kind==='task-tools'&&opt)opt.tools=el.value.slice(0,1000);
- else if(kind==='start-date'){if(S.parseDay(el.value))d.from=el.value;else{notice('Choose a valid start date.');el.value=d.from;}}
- else if(kind==='one-room')d.oneRoomPerDay=el.checked;
- else if(kind==='rest-day'){const n=Number(el.dataset.day);d.restDays=[...new Set([...d.restDays.filter(x=>x!==n),...(el.checked?[n]:[])])];}
- else if(kind==='maker-minutes'){const n=Number(el.value);if(Number.isFinite(n)&&n>=0&&n<=1440)d.makerMinutes=n;else{notice('Planning capacity must be 0 to 1440 minutes.');el.value=d.makerMinutes;}}
- else if(kind==='preset-multiplier'&&[1,2,3].includes(Number(el.value)))d.presetMultiplier=Number(el.value);
- if(kind==='task-selected')render();
-});
-document.addEventListener('change',e=>{if(e.target?.dataset?.makerV2)Z?.change(e);});
 document.addEventListener('input',e=>{if(route==='focus'||route==='clearway'||route==='doing-focus')Q?.input(e)});
 document.addEventListener('toggle',e=>{if(route==='data'&&e.target?.matches?.('.data-filter-details')){dataFiltersOpen=e.target.open;return;}if(route==='data'&&e.target?.matches?.('.data-orphan-details')){dataOrphanDetailsOpen=e.target.open;return;}if(route==='data'&&e.target?.matches?.('.data-oneoff-details')){dataOneoffDetailsOpen=e.target.open;return;}if(route==='focus'||route==='clearway'||route==='doing-focus')Q?.sectionToggle(e);},true);
 document.addEventListener('change',e=>{
@@ -3014,7 +2892,6 @@ document.addEventListener('input',e=>{
  dataSearchFrame=requestAnimationFrame(()=>{dataSearchFrame=0;if(route!=='data')return;render();const input=$('#data-task-search');if(input){input.focus({preventScroll:true});if(Number.isInteger(start)&&Number.isInteger(end))input.setSelectionRange(start,end);}window.scrollTo(0,scrollY);});
 });
 document.addEventListener('change',e=>{if(e.target.id==='data-clock-session'){dataClockDay=dataDay;dataClockSession=e.target.value;render();return;}if(e.target.id!=='data-day-picker')return;if(!window.TidyTaskData?.validDay(e.target.value)){notice('Choose a valid date.');e.target.value=dataDay;return;}dataDay=e.target.value;render();});
-document.addEventListener('change',e=>{if(e.target.id!=='schedule-preview-minutes')return;const raw=e.target.value.trim();if(raw!==''&&(!/^\d+$/.test(raw)||Number(raw)<1||Number(raw)>1440)){notice('Choose 1–1440 planning minutes or leave blank for no limit.');e.target.value=schedulePreviewMinutes;return;}schedulePreviewMinutes=raw;render();});
 document.addEventListener('change',async e=>{const file=e.target.files?.[0];if(!file||!['backup-file','csv-file'].includes(e.target.id))return;try{if(file.size>15*1024*1024)throw Error('Choose a backup smaller than 15 MB.');const text=await file.text();if(e.target.id==='backup-file'){reviewBackup(text);}else{const rows=parseCSV(text),header=rows.shift()||[];if(!header.includes('title')||!header.includes('room'))throw Error('CSV needs title and room columns.');const added=rows.filter(r=>r.some(Boolean)).map(r=>Object.fromEntries(header.map((h,i)=>[h,r[i]||'']))).map(r=>{const found=board.rooms.find(x=>x.id===r.room||x.name.toLowerCase()===r.room.toLowerCase());if(r.room&&!found)throw Error('Unknown room: '+r.room);if(!r.title.trim())throw Error('Every task needs a title.');if(r.sidequest&&!['true','false'].includes(r.sidequest.toLowerCase()))throw Error('sidequest must be true or false.');return M.task({title:r.title.trim(),room:found?.id||'',side:r.sidequest.toLowerCase()==='true',tools:r.tools||'',notes:r.notes||''})}).filter(t=>!board.tasks.some(x=>x.title===t.title&&x.room===t.room));confirmDialog('Preview task upload',`${added.length} new tasks. Existing tasks are kept and matching title/room pairs are skipped.`,()=>change(b=>added.reverse().forEach(t=>M.add(b,t))),'Add these tasks');}}catch(err){notice(err.message)}finally{e.target.value=''}});
 function parseCSV(text){const rows=[];let row=[],value='',quoted=false;for(let i=0;i<text.length;i++){const c=text[i];if(c==='"'){if(quoted&&text[i+1]==='"'){value+='"';i++}else quoted=!quoted;}else if(c===','&&!quoted){row.push(value);value='';}else if((c==='\n'||c==='\r')&&!quoted){if(c==='\r'&&text[i+1]==='\n')i++;row.push(value);rows.push(row);row=[];value='';}else value+=c;}if(quoted)throw Error('CSV contains an unclosed quote.');if(value||row.length){row.push(value);rows.push(row)}return rows;}
 window.addEventListener('storage',async e=>{if(e.key!==KEY||!e.newValue||e.newValue===lastSaved)return;try{const raw=e.newValue,incoming=M.normalize(boardStore?await boardStore.load(raw):TSC.decode(raw));if((localStorage.getItem(KEY)||'')!==raw)return;if(editor.open){pendingExternal=incoming;pendingExternalRaw=raw;notice('Another tab saved changes. Your open form is kept; close and reopen it before saving.');}else{lastSaved=raw;board=incoming;cancelStaleLaundryReminderAudio();render();}}catch{notice('Another tab supplied unreadable data. The open board has been preserved; reload before editing.')}});
@@ -3030,7 +2907,6 @@ function dispatchLaundryReminder(kind,load){const now=Date.now();if(laundryQuiet
 function customLaundryAttentionSignature(){return F().customLaundryLoads.filter(l=>M.customLaundryNeedsAttention(l)).map(l=>`${l.id}:${M.laundryReminderPaused(l)}`).sort().join(',');}
 function customLaundryReminders(){for(const load of F().customLaundryLoads)dispatchLaundryReminder('custom',load);}
 function reminders(){for(const load of F().laundry)dispatchLaundryReminder('standard',load);}
-if(Z)Z.init({board:()=>board,model:M,change,render,notice,confirmDialog,date:()=>M.date(),storage:localStorage});
 window.TidyUI={getBoard:()=>board,assertReadableBoard,change,render,notice,dialog,closeDialog,confirmDialog,button,field,area,check,select,card,detail,esc,navigate,exportBoard,storageKey:KEY,editing:()=>editor.open,prepareConnectedStorage,async acceptSync(next){next.features.cleaningSessions=M.clone(F().cleaningSessions);M.discardForgottenTaskTimers(next);await persistLargeBoard(next);if(!editor.open)render();},onSyncStatus(){if(route==='settings'&&settingsTab==='household'&&!editor.open)render();}};
 if(Q)Q.init({board:()=>board,room:()=>roomId,date:()=>M.date(),notice,render,storage:localStorage,isTaskCompletionVisible:t=>M.isTaskCompletionVisible(board,t,Date.now()),taskCompletionTime:t=>M.taskCompletionTime(board,t),renderFocusTask:(t,pos)=>focusTaskCard(t,pos),savedFocusChoices:focusSavedChoices,activateFocusSaved,focusAttention,roomOverview:(_board,id,scope)=>focusRoomOverview(id,scope),legacyDoingFocus:()=>{loadDoingFocus();return {phase:doingFocusState.phase,ids:[...doingFocusState.ids]};},
  memberId:()=>F().browserSync?.account&&F().browserSync?.house?'account:'+String(F().browserSync.account):String(F().browserSync?.account||'local')+'|member:'+String(F().displayName||'Me'),

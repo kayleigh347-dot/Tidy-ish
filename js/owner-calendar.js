@@ -6,7 +6,7 @@
 })(typeof globalThis!=='undefined'?globalThis:this,function(S,OCC){
  'use strict';
  const units=new Set(['once','days','months']);
- const eligible=t=>!!t&&!t.side&&!t.archived&&t.taskType!=='laundry'&&!t.littleOften&&(OCC?.isOccasional(t)||OCC?.isSeasonal(t));
+ const eligible=t=>!!t&&!t.side&&!t.archived&&t.taskType!=='laundry'&&!t.littleOften&&!OCC?.suppressedDefault(t)&&(OCC?.isOccasional(t)||OCC?.isSeasonal(t));
  const iso=t=>S.parseDay(t)?t:'';
  function settings(t){
   const s=t.calendarSchedule;
