@@ -4,7 +4,7 @@ if(!Q)throw Error('Task Focus selector module is missing.');
 const duration=n=>{const m=Math.max(0,Math.round(Number(n)||0)),h=Math.floor(m/60);return h?h+'h '+m%60+'m':m+' min';};
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const btn=(label,action,id='',cls='',attrs='')=>`<button type="button" class="quest-btn ${cls}" data-action="${action}" data-id="${esc(id)}" ${attrs}>${esc(label)}</button>`;
-let api=null,room='',session=null,personal=[],last='',key='',error='',pending='',query='',chosenRoutine='',clearMode=false,scope='room',editing=null,previousFocusAvailable=false,overview=false,opened=new Set(['mine','main','bonus','optional','side','future']);
+let api=null,room='',session=null,personal=[],last='',key='',error='',pending='',query='',chosenRoutine='',clearMode=false,scope='room',editing=null,previousFocusAvailable=false,overview=false,opened=new Set(['collected','mine','main','bonus','optional','side','future']);
 const storage=()=>api.storage||window.localStorage,user=()=>String(api.memberId?.()||'browser-local');
 const hasFocus=s=>!!s&&((s.startedIds||[]).length>0||(s.questIds||[]).length>0);
 function resumeSummary(board,savedIds,savedSession){
@@ -63,7 +63,7 @@ function recoverLegacyRoutines(){
 
 function load(board,id,force=false,mode=clearMode,forScope='room'){
  const target=storageKey(id,mode,forScope);if(!force&&room===id&&key===target&&(session||error))return;
- clearMode=mode;scope=mode?'room':forScope;room=id;key=target;session=null;personal=[];previousFocusAvailable=false;overview=false;error='';pending='';query='';chosenRoutine='';editing=null;opened=new Set(['mine','main','bonus','optional','side','future']);last='';
+ clearMode=mode;scope=mode?'room':forScope;room=id;key=target;session=null;personal=[];previousFocusAvailable=false;overview=false;error='';pending='';query='';chosenRoutine='';editing=null;opened=new Set(['collected','mine','main','bonus','optional','side','future']);last='';
  try{last=storage().getItem(key)||'';if(last){const saved=JSON.parse(last),restored=Q.sanitize(saved.session,board,id);if(!restored||restored.scope!==(mode?'room':forScope)||mode&&!['clear-choose','clear-active','clear-finished'].includes(restored.phase))throw Error('Invalid saved Focus session');session=restored;personal=Array.isArray(saved.personal)?saved.personal.filter(r=>r.scope==='personal'&&r.owner===user()&&r.room===id):[];}}
  catch{error='Your personal Focus session cannot be opened. No saved board was overwritten.';}previousFocusAvailable=!mode&&hasFocus(session);
 }
@@ -159,7 +159,7 @@ function picking(board){
   const groups=new Map(),attention=new Map();for(const t of Q.doingEligible(board,api.date())){const id=t.room||'';if(!groups.has(id))groups.set(id,[]);groups.get(id).push(t);attention.set(t.id,api.focusAttention?.(t));}
   sections=[...groups].map(([id,list])=>`<details class="quest-category" data-quest-section="room-${esc(id||'none')}" open><summary>${esc(roomName(board,id))} <small>${list.length}</small></summary><div class="quest-compact-list">${[['Due to check',list.filter(t=>attention.get(t.id)?.dueCheck)],['Needs doing',list.filter(t=>!attention.get(t.id)?.dueCheck)]].filter(([,items])=>items.length).map(([label,items])=>'<h4 class="quest-need-heading">'+label+'</h4>'+items.map((t,i)=>choiceRow(t,i,selected,board,roomName(board,id))).join('')).join('')}</div></details>`).join('');emptyText='No active Doing Now tasks across your rooms.';
  }else{
-  const groups=Q.eligible(board,room,api.date()),defs=[['mine','My Tasks'],['main','Main Tasks'],['bonus','Bonus Tasks'],['optional','Optional Tasks'],['side','Side Tasks'],['future','Future Tasks']];
+  const groups=Q.eligible(board,room,api.date()),defs=[...(groups.collected.length?[['collected','Clear the Way collected items']]:[]),['mine','My Tasks'],['main','Main Tasks'],['bonus','Bonus Tasks'],['optional','Optional Tasks'],['side','Side Tasks'],['future','Future Tasks']];
   sections=defs.map(([id,title])=>{const list=groups[id];return `<details class="quest-category" data-quest-section="${id}" ${opened.has(id)||query?'open':''}><summary>${title} <small>${list.length}</small></summary><div class="quest-compact-list">${list.map((t,i)=>choiceRow(t,i,selected,board)).join('')||'<p class="quest-empty">No tasks in this section.</p>'}</div></details>`;}).join('');
  }
  if(scope==='room'&&api.savedFocusChoices){savedRows=api.savedFocusChoices(room);sections+=savedFocusSection(board,savedRows,selected);}
