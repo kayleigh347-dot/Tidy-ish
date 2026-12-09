@@ -172,7 +172,7 @@ test('Do Later routing selects the existing ID only, and rejects stale side-mode
   const end=source.indexOf('\nfunction dismissTaskTitleSuggestion(',start);
   assert.ok(start>=0&&end>start);
   let side=false,saves=0,closes=0,draft=null;
-  const context={M,L,board,taskTitleSuggestionState:{matches},
+  const context={M,L,board,route:'room',doingTab:'doing',taskTitleSuggestionState:{matches},
     editor:{querySelector(selector){return selector.includes('[name="side"]')?{checked:side}:null;}},
     change(edit){saves++;edit(board);return true;},
     closeDialog(){closes++;},notice(){},hideTaskTitleSuggestions(){},focusTaskTitleInput(){},

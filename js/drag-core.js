@@ -10,7 +10,7 @@
     if (!a || !b || a.id===b.id || a.room!==b.room || !!a.side!==!!b.side) return false;
     if (a.side && (a.sideKind||'organisation')!==(b.sideKind||'organisation')) return false;
     if (view==='doing' && (!a.doing || !b.doing)) return false;
-    if (view==='attention' && (!a.attention || !b.attention)) return false;
+    if (view==='attention' && (a.needsDone!==true || b.needsDone!==true)) return false;
     return true;
   }
   function canMove(board,from,to,view='room') {
@@ -51,14 +51,14 @@
     if(isParent(b)&&parentName)throw Error('Existing parents keep their original names.');
     const newParent=!isParent(b)&&!!parentName;
     if(newParent&&typeof createParent!=='function')throw Error('Creating a parent requires a new unique task identity.');
-    const parent=newParent?createParent({room:b.room,title:parentName,side:b.side,sideKind:b.sideKind,doing:b.doing||a.doing,attention:b.attention||a.attention,children:[]}):b;
+    const parent=newParent?createParent({room:b.room,title:parentName,side:b.side,sideKind:b.sideKind,doing:b.doing||a.doing,attention:b.attention||a.attention,needsDone:b.needsDone===true||a.needsDone===true,children:[]}):b;
     if(newParent&&(!parent?.id || board.tasks.some(t=>t.id===parent.id)))throw Error('New parent ID must be unique.');
     const fromSubtree=subtree(a);
     if(newParent) parent.children=[...subtree(b),...fromSubtree];
     else {
       parent.children=[...b.children,...fromSubtree];
       parent.doing=!!(b.doing||a.doing);
-      parent.attention=!!(b.attention||a.attention);
+      parent.attention=!!(b.attention||a.attention);parent.needsDone=b.needsDone===true||a.needsDone===true;
     }
     parent.wasParent=true;
     const after=[];

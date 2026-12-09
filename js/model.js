@@ -169,7 +169,7 @@
   function roomDefaults() {return ROOMS.map(([id,name,art,header])=>({id,name,art,header,mess:0,capacity:14,calibration:'',archived:false}));}
   function board() {return {version:1,rooms:roomDefaults(),tasks:[],doingOrder:[],features:features()};}
   function task(v={}) {
-    return {id:uid(),room:'',title:'',children:[],done:false,doing:false,side:false,attention:false,
+    return {id:uid(),room:'',title:'',children:[],done:false,doing:false,side:false,attention:false,needsDone:false,
       tools:'',notes:'',repeatDays:0,repeatMonths:0,repeatWeekdays:[],repeatRestDays:[],nextDue:'',
       dueDate:'',elapsed:0,startedAt:0,undoChildren:[],skippedDates:[],calendarMoves:{},
       estimate:0,priority:3,rankPriorityWeight:1,rankRecencyWeight:1,rankMessWeight:1,conditionMode:'as-needed',sideKind:'organisation',assigned:'',assignedUserId:'',area:'',
@@ -796,7 +796,7 @@
   // Undo still applies only to the latest completion, not to archived completion records.
   function reopenWarningCycle(t){
     if(!t?.done)return t;
-    t.done=false;t.completedAt='';t.elapsed=0;t.startedAt=0;
+    t.done=false;t.completedAt='';t.elapsed=0;t.startedAt=0;t.needsDone=false;
     t._canUndoFamily=false;
     delete t._finishState;delete t._completionIds;delete t.undoChildren;delete t.warningUndo;delete t.occasionalPreviousDue;delete t._occasionalUndo;
     for(const c of t.children){c.done=false;c.elapsed=0;c.startedAt=0;delete c._winId;}
@@ -947,7 +947,7 @@
   function undoLaundry(b,slot){const l=b.features.laundry.find(x=>x.slot===slot);if(!l?._undo)return;const u=l._undo;if(!u.skipped)b.features.wins=b.features.wins.filter(w=>w.id!==u.win);Object.keys(l).forEach(k=>delete l[k]);Object.assign(l,clone(u.load));}
   function uniform(b){const f=b.features;if(f.uniformIndex<0||f.uniformPaused)return;const snapshot={index:f.uniformIndex,steps:clone(f.uniformSteps),startedAt:f.uniformStartedAt||0};const win=winner(b,{id:`uniform-${uid()}`,title:f.uniformSteps[f.uniformIndex],room:'laundry'},'','laundry');f._uniformUndo={...snapshot,win};f.uniformStartedAt=/^Wash/.test(f.uniformSteps[f.uniformIndex])?Date.now():0;f.uniformIndex++;if(f.uniformIndex>=f.uniformSteps.length-1){const slot=Math.max(0,...f.laundry.map(l=>l.slot))+1;f.laundry.push({slot,step:2,route:'rail',selected:true,uniformWeek:f.uniformWeek,revision:0});f._uniformUndo.handoff=slot;f.uniformIndex=-1;}}
   function undoUniform(b){const f=b.features,u=f._uniformUndo;if(!u)return;if(u.handoff&&f.laundry.find(x=>x.slot===u.handoff)?.revision>0)throw Error('The laundry load has progressed. Undo was not applied.');f.laundry=f.laundry.filter(x=>x.slot!==u.handoff);f.uniformIndex=u.index;f.uniformSteps=u.steps;f.uniformStartedAt=u.startedAt;f.wins=f.wins.filter(w=>w.id!==u.win);delete f._uniformUndo;}
-  function templateCopy(source,room,doing=false){const t=clone(source),ids=new Map(t.children.map(c=>[c.id,uid()]));return task({...t,id:uid(),room,templateId:source.id,done:false,doing:!!doing,elapsed:0,startedAt:0,nextDue:'',generatedFrom:'',generatedFromWinId:undefined,mergedSavedDefinitions:undefined,mergedSavedSourceIds:undefined,savedMergeUndo:undefined,savedSubsection:undefined,completedAt:'',_completionIds:[],_finishState:undefined,children:t.children.map(c=>child({...c,id:ids.get(c.id),parentId:ids.get(c.parentId)||'',done:false,elapsed:0,startedAt:0,_winId:undefined}))});}
+  function templateCopy(source,room,doing=false){const t=clone(source),ids=new Map(t.children.map(c=>[c.id,uid()]));return task({...t,id:uid(),room,templateId:source.id,done:false,doing:!!doing,needsDone:false,elapsed:0,startedAt:0,nextDue:'',generatedFrom:'',generatedFromWinId:undefined,mergedSavedDefinitions:undefined,mergedSavedSourceIds:undefined,savedMergeUndo:undefined,savedSubsection:undefined,completedAt:'',_completionIds:[],_finishState:undefined,children:t.children.map(c=>child({...c,id:ids.get(c.id),parentId:ids.get(c.parentId)||'',done:false,elapsed:0,startedAt:0,_winId:undefined}))});}
   function merge(b,incoming,options={}){const n=normalize(incoming),result=normalize(b);const roomIds=new Set(result.rooms.map(r=>r.id)),taskIds=new Set(result.tasks.map(t=>t.id));for(const r of n.rooms)if(!roomIds.has(r.id)){result.rooms.push(r);roomIds.add(r.id);}for(const t of n.tasks)if(!taskIds.has(t.id)){result.tasks.push(t);taskIds.add(t.id);}for(const id of n.doingOrder)if(taskIds.has(id)&&!result.doingOrder.includes(id))result.doingOrder.push(id);for(const key of ['items','wins','completionSummaries','templates','routines','customLaundryCycles','customLaundryLoads','careDefinitions','locationTabs','locationAreas','locationEntries','locationMoves','locationTrash','questTimings','taskDataArchives','dailyLogRecords','dailyLogRewashes','organiser']){const have=new Set(result.features[key].map(x=>x.id));for(const item of n.features[key])if(!have.has(item.id)){result.features[key].push(item);have.add(item.id);}}if(options.backupGifts===true)mergeBackupGifts(result.features,n.features);mergeOccasions(result,n,options.backupGifts===true);return result;}
   function focus(b,roomId,routine,steps,selected){
     // Called ONLY after explicit user confirmation in the Focus dialog.
