@@ -1130,8 +1130,8 @@ function taskDataUndoAllowed(win){return !!window.TidyTaskData?.completionUndoPl
 function undoDataRecord(id){
  const TD=window.TidyTaskData,win=F().wins.find(w=>w.id===id),plan=TD.completionUndoPlan(board,id);
  if(!win||!plan.allowed){notice(plan.reason||'Completion unavailable.');return;}
- const detail=['laundry','custom-laundry','uniform'].includes(plan.action)?' Its latest laundry step is restored.':plan.action==='occasional'?' Its previous due date is restored.':plan.action==='historical-child'?' This subtask is no longer in the task list. No task will be restarted.':' Its other completion history is retained.';
- confirmDialog('Undo this completion?', 'Remove only “'+(win.title||'this completion')+'” and its awarded points.'+detail+' Other completion records and saved time are kept.',()=>{
+ const detail=['laundry','custom-laundry','uniform'].includes(plan.action)?' Its latest laundry step is restored.':plan.action==='occasional'?' Its previous due date is restored.':plan.action==='historical-child'?' This subtask is no longer in the task list. No task will be restarted.':plan.action==='historical-award'?' The original task is no longer in this local board. Only this historical award will be removed; no task will be recreated or restarted.':' Its other completion history is retained.';
+ confirmDialog(plan.action==='historical-award'?'Remove historical completion?':'Undo this completion?', 'Remove only “'+(win.title||'this completion')+'” and its awarded points.'+detail+' Other completion records and saved time are kept.',()=>{
   if(pendingExternal){notice('Data changed on another device. Reopen the review.');return false;}
   if(!change(b=>TD.applyCompletionUndo(b,id,plan.signature,{M,CARE,OCC,owner:TIME.ownerOf(b)})))return false;
   if(quickFeedback.get(win.taskId)?.winId===id)quickFeedback.delete(win.taskId);

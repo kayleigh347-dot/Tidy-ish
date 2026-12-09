@@ -158,6 +158,26 @@
       points:wins.reduce((n,w)=>n+Math.max(0,Number(w.points)||0),0),
       minutes:owner?selectTimeCredits(board,{fromDay:day,toDayExclusive:plusDay(day,1),roomId,owner}).reduce((n,row)=>n+row.minutes,0):null};
   }
+  // Missing-task history can be corrected without reconstructing a task.
+  // Do not infer a missing task's identity from its name, or treat a hidden
+  // household task as deleted. Stateful workflows retain their own Undo rules.
+  function historicalAwardContext(board,w){
+    const f=board.features||{},tasks=board.tasks||[],id=w.id,taskId=String(w.taskId||''),rootId=String(w.rootId||'');
+    if(!taskId||!rootId||!completionDay(w)||!String(w.title||'').trim()||
+      !Number.isFinite(Number(w.points))||Number(w.points)<=0||w.clearTheWay||w._laundry||w._load||
+      [taskId,rootId].some(k=>/^(?:occ-|seasonal[:_-]|tidy-care:|laundry[-:]|uniform[-:]|clear-way[-:]|sorting-followup:)/i.test(k)))return null;
+    // Connected boards may contain member-hidden rows and stale bases. Keep
+    // those records protected until real two-device sync is verified.
+    if(f.browserSync?.house||f.connectedHouse)return null;
+    const identities=new Set([taskId,rootId]);
+    if(tasks.some(t=>[t,...(t.children||[])].some(r=>identities.has(r.id)||identities.has(r._sharedId)||r._winId===id||r._completionUndo?.winId===id||(r._completionIds||[]).includes(id)||(r._finishState?.added||[]).includes(id)||(r._finishState?.before||[]).some(c=>c.winId===id||identities.has(c.id)))))return null;
+    if(tasks.some(t=>t.generatedFromWinId===id))return null;
+    // Seasonal history may still hold the original task link after removal.
+    const linked=(f.occasionOccurrences||[]).some(o=>(o.taskLinks||[]).some(r=>identities.has(r.taskId)))||
+      (f.occasionPlans?.occurrences||[]).some(({plan})=>['items','activated','history','final'].some(k=>Array.isArray(plan?.[k])&&plan[k].some(r=>identities.has(r.taskId)||(r.winIds||[]).includes(id)||(r.priorWinIds||[]).includes(id))));
+    if(linked)return null;
+    return {taskId,rootId};
+  }
   // Every Undo path must name the exact recorded win. Stateful workflows
   // can only reverse the latest step for which their own undo snapshot exists.
   function completionUndoPlan(board,id){
@@ -196,6 +216,10 @@
         return offer('historical-child',p.id,p);
       }
     }
+    if(roots.length===0){
+      const history=historicalAwardContext(board,w);
+      if(history)return offer('historical-award',taskId,history);
+    }
     if(roots.length!==1)return blocked('The original task or workflow cannot be identified safely.');
     const root=roots[0],child=(root.children||[]).find(c=>c.id===taskId);
     if(root.scheduleMakerManaged||root.tidyScheduleV3||root.section==='Seasonal'&&!(root.occasionKind==='occasional'&&root.taskType==='maintenance')||root.occasionKind&&!(root.occasionKind==='occasional'&&root.occasionalActive===true)||root.littleOften||root._cycle)return blocked('Use the original workflow to Undo this managed completion.');
@@ -217,6 +241,13 @@
       case 'custom-laundry':M.undoCustomStep(board,p.key,id);break;
       case 'laundry':M.undoLaundry(board,p.key);break;
       case 'uniform':M.undoUniform(board);break;
+      case 'historical-award':{
+        // Deliberate record-only correction. Preserve every task, all saved
+        // attempts, and the other member's private timing links.
+        board.features.wins=board.features.wins.filter(row=>row.id!==id);
+        board.features.questTimings=(board.features.questTimings||[]).map(row=>sameOwner(row.owner,owner)&&Array.isArray(row.completionWinIds)&&row.completionWinIds.includes(id)?{...row,completionWinIds:row.completionWinIds.filter(winId=>winId!==id)}:row);
+        break;
+      }
       case 'historical-child':
       case 'ordinary':if(!M.undoCompletion(board,id,owner).removed)throw Error('Completion unavailable.');break;
       default:throw Error('Unsupported completion.');
