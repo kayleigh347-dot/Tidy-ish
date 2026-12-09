@@ -5,6 +5,20 @@ const manifest=Object.freeze({
  christmas:Object.freeze({accent:'#e6c16d',edge:'snow-edge.webp',character:'gonk.webp',tree:'tree.webp',homeOrnaments:'home-ornaments.svg',particles:Object.freeze(['snowflake-01.webp','snowflake-02.webp','snowflake-03.webp','snowflake-04.webp'])}),
  newyear:Object.freeze({accent:'#e5d9ab',edge:null,character:null,sparkles:Object.freeze(['gold-sparkle.webp','silver-sparkle.webp']),particles:Object.freeze([])})
 });
+// Completion effects are independent from persistent page decorations.
+const completionKeys=Object.freeze(['christmas','newyear','birthday','halloween','valentines','easter','mothers','fathers','anniversary','custom']);
+const completionClasses=Object.freeze(completionKeys.map(k=>k+'-completion-pop'));
+function completionTheme(board,today,prefs={}){
+ if(prefs.decorations===false||prefs.animation===false)return null;
+ const festive=resolve(board,today,prefs);if(festive)return festive;
+ const f=board?.features,plans=f?.occasionPlans;if(!plans)return null;
+ const templates=new Map((plans.templates||[]).map(r=>[r.id,r.plan])),occurrences=new Map((plans.occurrences||[]).map(r=>[r.id,r.plan]));
+ const active=(f.occasionOccurrences||[]).filter(o=>{
+  const t=templates.get(o.templateId),w=occurrences.get(o.id);
+  return !!w&&!w.closed&&w.settings?.decorationsEnabled!==false&&today>=o.preparationStartDate&&today<=o.endDate&&completionKeys.includes(t?.preset)&&!['christmas','newyear'].includes(t.preset);
+ }).sort((a,b)=>a.eventDate.localeCompare(b.eventDate)||a.id.localeCompare(b.id));
+ const o=active[0];return o?{key:templates.get(o.templateId).preset,id:o.id}:null;
+}
 const key=boardKey=>boardKey+'-seasonal-display-v1';
 function preferences(storage,boardKey){try{const v=JSON.parse(storage.getItem(key(boardKey))||'{}');return {decorations:v?.decorations!==false,animation:v?.animation!==false};}catch{return {decorations:true,animation:true};}}
 function savePreference(storage,boardKey,name,checked){if(!['decorations','animation'].includes(name)||typeof checked!=='boolean')throw Error('Invalid Seasonal display preference.');const p={...preferences(storage,boardKey),[name]:checked};storage.setItem(key(boardKey),JSON.stringify(p));return p;}
@@ -25,5 +39,5 @@ function resolve(board,today,prefs={}){
  return transition?{key:'newyear',id:transition.id}:null;
 }
 function particles(theme,animation,home){if(theme?.key!=='christmas'||!animation)return '';return Array.from({length:home?12:6},(_,i)=>`<i class="seasonal-snow-particle" style="--snow-size:${8+i%3*2}px;--snow-delay:${-i*2.1}s;--snow-duration:${12+i%4*3}s;background-image:url(assets/seasonal/christmas/${manifest.christmas.particles[i%4]})"></i>`).join('');}
-return Object.freeze({manifest,preferences,savePreference,resolve,particles});
+return Object.freeze({manifest,preferences,savePreference,resolve,particles,completionTheme,completionClasses});
 });

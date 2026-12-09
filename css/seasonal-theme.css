@@ -43,3 +43,34 @@ body.newyear-completion-pop::before{content:"";position:fixed;z-index:120;left:5
 body.newyear-completion-pop::after{content:"✦ ✧ ✦";position:fixed;z-index:121;left:50%;top:40%;color:#e5d9ab;font-size:24px;letter-spacing:8px;pointer-events:none;animation:christmas-star-pop 1.25s ease-out both}
 body.reduce-motion.newyear-completion-pop::before,body.reduce-motion.newyear-completion-pop::after{display:none}
 @media(prefers-reduced-motion:reduce){body.newyear-completion-pop::before,body.newyear-completion-pop::after{display:none}}
+
+/* Brief completion-only effects for the other presets. No new background
+   animation, timers, layout changes or archive image requests. */
+body:is(.birthday-completion-pop,.halloween-completion-pop,.valentines-completion-pop,.easter-completion-pop,.mothers-completion-pop,.fathers-completion-pop,.anniversary-completion-pop,.custom-completion-pop)::before,
+body:is(.birthday-completion-pop,.halloween-completion-pop,.valentines-completion-pop,.easter-completion-pop,.mothers-completion-pop,.fathers-completion-pop,.anniversary-completion-pop,.custom-completion-pop)::after{
+ position:fixed;left:50%;top:35%;z-index:121;pointer-events:none;text-shadow:0 2px 5px #21012a;
+ font-size:clamp(24px,8vw,38px);letter-spacing:.12em;white-space:nowrap;animation:christmas-snowflake-pop 1.25s ease-out both;
+}
+body:is(.birthday-completion-pop,.halloween-completion-pop,.valentines-completion-pop,.easter-completion-pop,.mothers-completion-pop,.fathers-completion-pop,.anniversary-completion-pop,.custom-completion-pop)::after{top:42%;font-size:24px;animation:christmas-star-pop 1.25s ease-out both}
+body.birthday-completion-pop::before{content:"🎈 ✦ 🎈";color:#d7a2e5}
+body.birthday-completion-pop::after{content:"✧ • ✦ • ✧";color:#8ed1cb}
+body.halloween-completion-pop::before{content:"👻 🍬 👻";color:#f1a249}
+body.halloween-completion-pop::after{content:"✦ ✧ ✦";color:#d1a3ff}
+body.valentines-completion-pop::before{content:"♥ ♥ ♥";color:#f28cab}
+body.valentines-completion-pop::after{content:"♡ ♥ ♡";color:#e96082}
+body.easter-completion-pop::before{content:"🥚 🌷 🥚";color:#e4c984}
+body.easter-completion-pop::after{content:"✿ ✧ ✿";color:#a2cfaa}
+body.mothers-completion-pop::before{content:"✿ ♥ ✿";color:#e5a1c5}
+body.mothers-completion-pop::after{content:"✦ ✿ ✦";color:#c8a7ee}
+body.fathers-completion-pop::before{content:"✦ ★ ✦";color:#8bbbcf}
+body.fathers-completion-pop::after{content:"✧ ★ ✧";color:#d3b97a}
+body.anniversary-completion-pop::before{content:"♥ ✦ ♥";color:#d5ad6c}
+body.anniversary-completion-pop::after{content:"♡ ✧ ♡";color:#e3a0b8}
+body.custom-completion-pop::before{content:"✦ ★ ✦";color:#d0a5e9}
+body.custom-completion-pop::after{content:"✧ • ✧";color:#d9bd74}
+body.reduce-motion:is(.birthday-completion-pop,.halloween-completion-pop,.valentines-completion-pop,.easter-completion-pop,.mothers-completion-pop,.fathers-completion-pop,.anniversary-completion-pop,.custom-completion-pop)::before,
+body.reduce-motion:is(.birthday-completion-pop,.halloween-completion-pop,.valentines-completion-pop,.easter-completion-pop,.mothers-completion-pop,.fathers-completion-pop,.anniversary-completion-pop,.custom-completion-pop)::after{display:none}
+@media(prefers-reduced-motion:reduce){
+ body:is(.birthday-completion-pop,.halloween-completion-pop,.valentines-completion-pop,.easter-completion-pop,.mothers-completion-pop,.fathers-completion-pop,.anniversary-completion-pop,.custom-completion-pop)::before,
+ body:is(.birthday-completion-pop,.halloween-completion-pop,.valentines-completion-pop,.easter-completion-pop,.mothers-completion-pop,.fathers-completion-pop,.anniversary-completion-pop,.custom-completion-pop)::after{display:none}
+}
