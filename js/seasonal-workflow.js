@@ -294,8 +294,8 @@ function reconcile(input,today=M.date()){
  const stable=x=>JSON.stringify(x,(_k,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v);
  const out=dehydrate(b);return {board:out,warnings,changed:stable(out)!==stable(input)};
 }
-function activeGroups(input,today=M.date()){
- const b=hydrate(input,true),seen=new Set();return active(b,today).map(({o,t})=>({id:o.id,name:o.workflow.name||t.name,eventDate:o.eventDate,countdown:o.workflow.settings.countdown,tasks:o.workflow.items.filter(r=>eligible(b,o,r,today)&&o.workflow.activated.some(a=>a.definitionId===r.definitionId&&!a.suspended)).map(r=>b.tasks.find(x=>x.id===r.taskId&&x.doing&&!x.archived&&!M.paused(x,today))).filter(x=>x&&!seen.has(x.id)&&seen.add(x.id))}));
+function activeGroups(input,today=M.date(),{includePaused=false}={}){
+ const b=hydrate(input,true),seen=new Set();return active(b,today).map(({o,t})=>({id:o.id,name:o.workflow.name||t.name,eventDate:o.eventDate,countdown:o.workflow.settings.countdown,tasks:o.workflow.items.filter(r=>eligible(b,o,r,today)&&o.workflow.activated.some(a=>a.definitionId===r.definitionId&&!a.suspended)).map(r=>b.tasks.find(x=>x.id===r.taskId&&x.doing&&!x.archived&&(includePaused||!M.paused(x,today)))).filter(x=>x&&!seen.has(x.id)&&seen.add(x.id))}));
 }
 function birthdayMarks(input){if(!hasPlans(input))return [];const b=hydrate(input,true);return pairs(b).filter(({o,t})=>t.workflow?.preset==='birthday'&&o.workflow).map(({o,t})=>({id:o.id,date:o.eventDate,name:o.workflow.name||t.name}));}
 function giftRole(input,taskId,today=M.date()){if(!hasPlans(input))return null;const b=hydrate(input,true);for(const {o,t} of pairs(b).filter(({o})=>o.workflow&&!o.workflow.closed&&phase(o,today)!=='ended').sort((a,z)=>Number(phase(z.o,today)==='active')-Number(phase(a.o,today)==='active')||a.o.eventDate.localeCompare(z.o.eventDate))){const row=o.workflow.items.find(r=>r.selected&&r.taskId===taskId&&['buy','wrap'].includes(r.role));if(row)return {role:row.role,preset:t.workflow?.preset||'custom',occurrenceId:o.id};}return null;}

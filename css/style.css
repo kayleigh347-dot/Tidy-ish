@@ -718,3 +718,6 @@ body.kayleigh-writing-active .tac h3 {
 .room-scheduled-summary p{margin:3px 0 0}
 
 .duration-fields{border:0;padding:0;margin:0 0 8px;min-width:0;width:100%}.duration-fields legend{font-size:.9rem;font-weight:600;padding:0;margin-bottom:4px}.duration-fields .columns{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}.duration-fields .field{min-width:0;margin:0}.duration-fields input{width:100%;min-width:0;box-sizing:border-box}
+
+/* Four Doing Now tabs remain visible at narrow phone widths. */
+@media(max-width:390px){.doing-board>.doing-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));overflow:visible}.doing-board>.doing-tabs button{min-width:0;min-height:45px;padding:5px 4px;white-space:normal;clip-path:none;line-height:1.15}}
