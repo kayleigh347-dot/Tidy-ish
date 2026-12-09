@@ -60,8 +60,27 @@ async function copyInviteLink(){
 if(!U||!M||!S)throw Error('Sharing requires the current Tidyish model and UI. Nothing was synced.');
 const {button:btn,field,card,detail,esc}=U;
 function statusChanged(message,isError=false){status=message;statusError=isError;U.onSyncStatus();}
-async function init(){if(client)return client;if(location.protocol==='file:')throw Error('Household sign-in needs the local HTTP preview or an HTTPS website. Open the supplied local preview.');if(loading)return loading;loading=(async()=>{const {createClient}=await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm');client=createClient(SUPABASE_URL,PUBLIC_KEY,{auth:{storageKey:AUTH_KEY,persistSession:true,autoRefreshToken:true,detectSessionInUrl:true,flowType:'implicit'}});const {data,error}=await client.auth.getSession();if(error)throw error;session=data.session;client.auth.onAuthStateChange((_event,s)=>{session=s;generation++;setTimeout(()=>{statusChanged(s?'Signed in as '+s.user.email+'. Choose a household.':'Signed out. Your saved board remains in this browser.');if(s){listenForHouseholdChanges();if(U.getBoard().features.browserSync?.account===s.user.id)queue({remote:true});}else stopListening();},0)});if(session){statusChanged('Signed in as '+session.user.email+'.');listenForHouseholdChanges();if(project&&window.TidyHouseholdTransfer)setTimeout(()=>refreshHouses().then(()=>U.onSyncStatus()).catch(e=>statusChanged(e.message,true)),0);}return client;})();try{return await loading;}catch(e){client=null;loading=null;throw e;}}
-async function verified(){const db=await init(),{data,error}=await db.auth.getUser();if(error)throw error;if(!data.user)throw Error('Sign in with your own email first.');session={...session,user:data.user};return data.user;}
+// Refreshes and repeated sign-in notifications are not account switches.
+// Keep the current transfer generation for the same authenticated user.
+function authSessionChanged(_event,next){
+ const previous=session?.user?.id||'',current=next?.user?.id||'';
+ session=next;
+ if(previous===current)return;
+ const changedGeneration=++generation;
+ // Lists and invitations belong to the previous authenticated identity.
+ houses=[];members=[];newMembers=[];people=[];invite='';
+ clearTimeout(timer);timer=null;clearTimeout(retryTimer);retryTimer=null;
+ retryAttempt=0;retryDeferred=false;pendingNotice=false;remoteReadPending=false;
+ setTimeout(()=>{
+  if(generation!==changedGeneration||(session?.user?.id||'')!==current)return;
+  stopListening();
+  statusChanged(current?'Signed in as '+(session.user.email||'your account')+'. Choose a household.':'Signed out. Your saved board remains in this browser.');
+  if(current){listenForHouseholdChanges();if(U.getBoard().features.browserSync?.account===current)queue({remote:true});}
+ },0);
+}
+
+async function init(){if(client)return client;if(location.protocol==='file:')throw Error('Household sign-in needs the local HTTP preview or an HTTPS website. Open the supplied local preview.');if(loading)return loading;loading=(async()=>{const {createClient}=await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm');client=createClient(SUPABASE_URL,PUBLIC_KEY,{auth:{storageKey:AUTH_KEY,persistSession:true,autoRefreshToken:true,detectSessionInUrl:true,flowType:'implicit'}});const {data,error}=await client.auth.getSession();if(error)throw error;session=data.session;client.auth.onAuthStateChange(authSessionChanged);if(session){statusChanged('Signed in as '+session.user.email+'.');listenForHouseholdChanges();const startupGeneration=generation,startupAccount=session.user.id;setTimeout(()=>{if(generation!==startupGeneration||session?.user?.id!==startupAccount)return;if(U.getBoard().features.browserSync?.account===startupAccount)queue({remote:true});if(project&&window.TidyHouseholdTransfer)refreshHouses().then(()=>U.onSyncStatus()).catch(e=>statusChanged(e.message,true));},0);}return client;})();try{return await loading;}catch(e){client=null;loading=null;throw e;}}
+async function verified(){const db=await init(),g=generation,{data,error}=await db.auth.getUser();if(error)throw error;if(!data.user)throw Error('Sign in with your own email first.');if(generation!==g||session?.user?.id!==data.user.id)throw Error('Account changed while verifying sign-in.');session={...session,user:data.user};return data.user;}
 function rpcFailure(error,missingMessage){
  const wrapped=Error(error?.code==='PGRST202'?missingMessage:error?.message||String(error||'Household request failed.'));
  if(error&&typeof error==='object'){
@@ -646,7 +665,7 @@ async function submit(form,fd){if(form.id==='house-signin')return run(async()=>{
  if(project){
   const {data,error}=await db.auth.signInWithPassword({email,password:String(fd.get('password')||'')});
   if(error)throw error;
-  session=data.session;
+  authSessionChanged('SIGNED_IN',data.session);
   await refreshHouses();
   statusChanged(houses.length?'Signed in. Choose a household.':'Signed in. Create a household or open a household invitation.');
   return;
