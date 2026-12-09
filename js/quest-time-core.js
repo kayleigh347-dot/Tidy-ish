@@ -99,10 +99,19 @@
   if(!Number.isFinite(n)||n>max||!Number.isSafeInteger(Math.round(n*60000)))throw Error('Elapsed time exceeds the allowed duration.');
   return n;
  }
+ // An estimate is not elapsed time and must never become a learning sample.
+ function estimateInputMs(field,fallback){
+  if(!field)return fallback;
+  const raw=String(field.value??'').trim();
+  if(field.validity?.badInput||!/^\d+(?:\.\d+)?$/.test(raw))throw Error('Enter a positive estimated time in minutes.');
+  const n=Number(raw),ms=Math.round(n*60000);
+  if(!Number.isFinite(n)||n<0.1||n>100000||!Number.isSafeInteger(ms))throw Error('Estimate must be between 0.1 and 100,000 minutes.');
+  return ms;
+ }
  function formatMinutes(minutes){
   const n=Math.max(0,Math.round(Number(minutes)||0)),h=Math.floor(n/60),m=n%60;
   return h?h+'h '+m+'m':m+' min';
  }
  function format(ms){const seconds=Math.floor(Math.max(0,Number(ms)||0)/1000),hours=Math.floor(seconds/3600),minutes=Math.floor(seconds/60)%60;return (hours?String(hours)+':':'')+String(minutes).padStart(2,'0')+':'+String(seconds%60).padStart(2,'0');}
- return Object.freeze({BUFFER_MS,REPEAT_MS,SNOOZE_MS,RECENT_LIMIT,DECAY,average,weightedAverageMs,learningTemplateId,learningSamples,learnedFor,ownerOf,suggested,hasAttempt,focusQuestCompleted,focusQuestCompletionId,status,format,formatMinutes,durationMinutes,valid,distraction,elapsedMinutesToMs,learningDuration});
+ return Object.freeze({BUFFER_MS,REPEAT_MS,SNOOZE_MS,RECENT_LIMIT,DECAY,average,weightedAverageMs,learningTemplateId,learningSamples,learnedFor,ownerOf,suggested,hasAttempt,focusQuestCompleted,focusQuestCompletionId,status,format,formatMinutes,durationMinutes,estimateInputMs,valid,distraction,elapsedMinutesToMs,learningDuration});
 });
