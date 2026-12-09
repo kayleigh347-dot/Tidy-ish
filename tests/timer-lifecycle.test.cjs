@@ -42,13 +42,13 @@ test('undoing the completion that triggered a Focus break cancels that break',()
  assert.deepEqual(timer.peek(start+1),{state:'idle',endsAt:0,remainingMs:0});
 });
 
-test('Focus break integration has current caches, cancels its panel and has no overnight expiry path',()=>{
+test('Focus break integration has current caches, cancels its panel and includes overnight task expiry',()=>{
  const app=fs.readFileSync(path.join(__dirname,'../js/app.js'),'utf8');
  const html=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8');
  assert.match(html,/js\/focus-break-timer\.js\?v=/);
  assert.match(html,/js\/quest-time-core\.js\?v=3-focusbreak1-elapsedentry1/);
  assert.match(html,/js\/app\.js\?v=[^\"]*focusbreak2-elapsedentry1-doingcollapse1-seasonalhomecomplete1-liftduedate1/);
- assert.doesNotMatch(app,/discardExpiredTaskTimers|hasExpiredTaskTimer|timerExpirySyncPending/);
+ assert.match(app,/discardOvernightTimers/);
  assert.match(app,/TIME\.focusQuestCompleted\(board,next,route,Q\?\.get\?\.\(\)\)/);
  assert.match(app,/focusBreakTimer\?\.cancelIfTaskUndone\(next\)/);
  assert.match(app,/function cancelFocusBreakTimer\(\)\{focusBreakTimer\?\.cancel\(\);document\.querySelector\('\[data-focus-break\]'\)\?\.remove\(\);\}/);

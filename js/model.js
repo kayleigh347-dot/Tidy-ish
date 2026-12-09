@@ -621,7 +621,26 @@
     return b;
   }
   function paused(t,today=date()) {return !!(t?.paused&&(!t.pauseUntil||t.pauseUntil>today));}
-  const time=(t,now=Date.now())=>Math.max(0,Number(t?.elapsed)||0)+(t?.startedAt?Math.max(0,now-Number(t.startedAt)):0);
+  // Running task attempts expire at the UK 03:00 cleaning-day boundary.
+  // Paused attempts and recorded completions are not overnight-running timers.
+  function forgottenTaskTimer(t,now=Date.now(),cutoff){
+    const started=Number(t?.startedAt);
+    return Number.isFinite(started)&&started>0&&started<=now&&started<(cutoff??cleaningWindowStart(now));
+  }
+  function discardForgottenTaskTimers(b,now=Date.now()){
+    let cutoff,discarded=[];
+    for(const root of b.tasks||[])for(const item of [root,...(root.children||[])]){
+      if(root.done||item.done||!item.startedAt)continue;
+      cutoff??=cleaningWindowStart(now);
+      if(!forgottenTaskTimer(item,now,cutoff))continue;
+      item.startedAt=0;item.elapsed=0;item.timerEstimateMs=0;item.alarmNextAtMs=0;item.alarmDismissed=true;
+      // Private suppression of unfinished shared elapsed fields; never
+      // project a local discard as a change to another device's time.
+      item._localTimerDiscarded=true;discarded.push(item.id);
+    }
+    return discarded;
+  }
+  const time=(t,now=Date.now())=>forgottenTaskTimer(t,now)?0:Math.max(0,Number(t?.elapsed)||0)+(t?.startedAt?Math.max(0,now-Number(t.startedAt)):0);
   const repeat=t=>Number(t?.repeatDays)>0||Number(t?.repeatMonths)>0||!!t?.repeatWeekdays?.length;
   function next(t,from=date()) {
     let day=Number(t?.repeatMonths)>0?months(from,Number(t.repeatMonths)):plus(from,Math.max(1,Number(t.repeatDays)||1));
@@ -745,6 +764,7 @@
   function finish(b,id,done=true){
     const t=b.tasks.find(x=>x.id===id);if(!t||!!t.done===!!done)return;
     if(done){
+      discardForgottenTaskTimers({tasks:[t]});
       const before=t.children.map(c=>({id:c.id,done:!!c.done,winId:c._winId||''})),added=[];
       for(const c of (t.children.length?leaf(t):[t])){
         if(c.done)continue;
@@ -791,6 +811,7 @@
   function completeChild(b,id,childId,done){
     const t=b.tasks.find(x=>x.id===id),c=t?.children.find(x=>x.id===childId);
     if(!c||!!c.done===!!done)return;
+    if(done)discardForgottenTaskTimers({tasks:[t]});
     const family=new Set([childId]);for(let i=0;i<t.children.length;i++)for(const kid of t.children)if(family.has(kid.parentId))family.add(kid.id);
     const before=new Map(t.children.map(c=>[c.id,{done:!!c.done,winId:c._winId||''}]));
     const changedWinIds=[],removedWinIds=new Set();
@@ -945,7 +966,7 @@
   }
   function doing(b){const withheld=new Set(b.features.focusSessions.filter(s=>(s.resetIds||[]).some(id=>b.tasks.some(t=>t.id===id&&!t.done))).flatMap(s=>s.taskIds||[]));return b.doingOrder.map(id=>b.tasks.find(t=>t.id===id&&t.doing&&!paused(t)&&!withheld.has(id))).filter(Boolean);}
   function move(b,id,to,doingView=false){const list=doingView?b.doingOrder:b.tasks.map(t=>t.id);const from=list.indexOf(id),target=to==='first'?0:to==='last'?list.length-1:list.indexOf(to);if(from<0||target<0)return;list.splice(from,1);list.splice(target,0,id);if(doingView)b.doingOrder=list;else b.tasks=list.map(id=>b.tasks.find(t=>t.id===id));}
-  return {id:ID,uid,clone,date,plus,months,board,features,task,child,reconcileChildren,normalize,paused,time,repeat,next,
+  return {id:ID,uid,clone,date,plus,months,board,features,task,child,reconcileChildren,normalize,paused,time,forgottenTaskTimer,discardForgottenTaskTimers,repeat,next,
     cleaningActive,cleaningAction,cleaningExpire,cleaningDeadline,cleaningElapsed,cleaningDailyMs,
     taskCompletionTime,taskCompletionExpiresAt,isTaskCompletionVisible,orderTaskList,orderChildList,nextTaskCompletionExpiry,
     validateOrganiser,organiserRows,organiserSave,organiserMark,organiserRemove,organiserMove,organiserOpening,

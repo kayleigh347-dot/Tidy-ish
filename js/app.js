@@ -2097,20 +2097,35 @@ function childEditor(t,c=null,parent=''){const original=c?M.clone(c):M.child({pa
 function pageKey(){return `${route}:${roomId}:${tab}:${doingTab}`;}
 function questEstimateMs(item){const minutes=Q?.estimate?.(item,board)??TIME.suggested(board,item);return Math.round(minutes*60000);}
 function hasTimedAttempt(item){return TIME.hasAttempt(item);}
+// Persist only local timer state. No completion, award, timing attempt or
+// shared edit stamp is created, and the existing storage CAS still applies.
+function discardOvernightTimers(now=Date.now()){
+ if(!M.discardForgottenTaskTimers||!board.tasks.some(t=>!t.done&&[t,...t.children].some(item=>!item.done&&item.startedAt&&M.forgottenTaskTimer(item,now))))return false;
+ try{
+  const next=M.clone(board),ids=M.discardForgottenTaskTimers(next,now);
+  if(!ids.length)return false;
+  persist(next);
+  for(const id of ids){alarmSignals.delete(id);timerAlarmAudio?.cancel?.(id);}
+  notice('Forgotten task timers stopped at 3am. No time was recorded.');
+  return ids;
+ }catch(e){notice(e.message||'Could not discard forgotten timers. Reopen the app before recording time.');return false;}
+}
 function timerDialog(t,cid=''){
- if(!t)return;const item=cid?t.children.find(c=>c.id===cid):t;if(!item)return;
+ if(!t)return;
+ if(typeof discardOvernightTimers==='function'&&discardOvernightTimers())t=task(t.id);if(!t)return;const item=cid?t.children.find(c=>c.id===cid):t;if(!item)return;
  const estimateMs=Number(item.timerEstimateMs)||questEstimateMs(item),started=!!item.startedAt||!!item.elapsed;
  const state=started?TIME.status(M.time(item),estimateMs,item.alarmNextAtMs,item.alarmDismissed):null;
  const controls=item.done?'<p>This Task is complete. Its timing history is preserved.</p>':started
   ?`${button(item.startedAt?'Pause':'Continue','task-clock-toggle',t.id,'',`data-child="${esc(cid)}"`)}${button('Finish &amp; save time','task-clock-quick-finish',t.id,'complete',`data-child="${esc(cid)}"${quickFinishElapsed(item)>0?'':' disabled'}`)}${button('Finished?','task-clock-finish',t.id,'complete',`data-child="${esc(cid)}"`)}${button('Stop without saving','task-clock-stop',t.id,'ghost',`data-child="${esc(cid)}"`)}`
   :button('Start timer','task-clock-start',t.id,'complete',`data-child="${esc(cid)}"`);
  const elapsedEntry=!started&&!item.done?field('Time already worked (optional)','elapsedMinutes',0,'number','id="quest-timer-elapsed-minutes" inputmode="decimal" min="0" step="any"'):'';
- dialog('Task Timer · '+item.title,`<section class="quest-time-panel" data-quest-timer-task="${esc(t.id)}" data-quest-timer-child="${esc(cid)}"><span class="small" data-quest-timer-label>${state?.overdue?'Extra time':started?'Time remaining':'Personal estimated task time'}</span><div class="timer-value" data-clock-task="${esc(t.id)}" data-clock-child="${esc(cid)}">${started?(state.overdue?'+':'')+TIME.format(state.shownMs):TIME.format(estimateMs)}</div><p class="small">Estimate: ${TIME.format(estimateMs)} · alarm after 5 minutes overtime.</p><p class="small">Automatic alarms sound 11am–7pm while the app is running. Outside those hours, the timer still shows extra time.</p>${elapsedEntry}<div class="row">${controls}</div><div class="row" data-task-alarm-actions ${!state?.alarmDue?'hidden':''}>${button('Acknowledge alarm','task-alarm-ack',t.id,'ghost',`data-child="${esc(cid)}"`)}${button('Snooze 5 minutes','task-alarm-more',t.id,'ghost',`data-child="${esc(cid)}"`)}</div></section>`);
+ dialog('Task Timer · '+item.title,`<section class="quest-time-panel" data-quest-timer-task="${esc(t.id)}" data-quest-timer-child="${esc(cid)}"><span class="small" data-quest-timer-label>${state?.overdue?'Extra time':started?'Time remaining':'Personal estimated task time'}</span><div class="timer-value" data-clock-task="${esc(t.id)}" data-clock-child="${esc(cid)}">${started?(state.overdue?'+':'')+TIME.format(state.shownMs):TIME.format(estimateMs)}</div><p class="small">Estimate: ${TIME.format(estimateMs)} · alarm after 5 minutes overtime.</p><p class="small">Automatic alarms sound 11am–7pm while the app is running. Outside those hours, the timer still shows extra time. Running timers are discarded at 3am UK without recording time.</p>${elapsedEntry}<div class="row">${controls}</div><div class="row" data-task-alarm-actions ${!state?.alarmDue?'hidden':''}>${button('Acknowledge alarm','task-alarm-ack',t.id,'ghost',`data-child="${esc(cid)}"`)}${button('Snooze 5 minutes','task-alarm-more',t.id,'ghost',`data-child="${esc(cid)}"`)}</div></section>`);
  if(window.TidyPhoneTimer?.addPhoneTimer)window.TidyPhoneTimer.addPhoneTimer(editor,editor.querySelector('#modal-form'));
  updateClocks();
 }
 function finishTimed(id,cid='',priorNote=''){
- const t=task(id),item=cid?t?.children.find(c=>c.id===cid):t;if(!t||!item||item.done)return;
+ const discarded=typeof discardOvernightTimers==='function'&&discardOvernightTimers();if(discarded&&discarded.includes(cid||id)){timerDialog(task(id),cid);return;}
+ const t=task(id),item=cid?t?.children.find(c=>c.id===cid):t;if(!t||!item||item.done||M.forgottenTaskTimer?.(item,Date.now()))return;
  const elapsed=M.time(item);if(!hasTimedAttempt(item)){const done=()=>change(b=>{const current=b.tasks.find(x=>x.id===id),target=cid?current?.children.find(c=>c.id===cid):current;if(!current||!target||target.done)return;if(cid)M.completeChild(b,id,cid,true);else M.finish(b,id,true);});if(cid&&confirmFinalChild(t,cid,done))return;if(!cid&&t.children.some(c=>!c.done))confirmDialog('Done em all',`Complete all subtasks in ${t.title}?`,done,'Done em all');else done();return;}
  const record=button('Yes, record this time','task-clock-commit',id,'complete',`data-child="${esc(cid)}" data-mode="valid"${elapsed>0?'':' disabled'}`);
  dialog('Finish Task?',`<p>Did this timed attempt reflect how long you worked on <strong>${esc(item.title)}</strong>?</p><p class="timer-value">${TIME.format(elapsed)}</p>${elapsed>0?'':'<p class="small">No time has elapsed yet. Continue working, or complete without recording time.</p>'}<label class="field">Optional note<textarea id="quest-timer-note" rows="2" placeholder="Why was this attempt different?">${esc(priorNote)}</textarea></label><div class="quest-timer-choices">${record}${button('I got distracted','task-clock-commit',id,'ghost',`data-child="${esc(cid)}" data-mode="distracted"`)}${button('Complete without using this time','task-clock-commit',id,'ghost',`data-child="${esc(cid)}" data-mode="no-time"`)}${button('Continue Working','task-clock-continue',id,'ghost',`data-child="${esc(cid)}"`)}</div><p class="small">If distracted, you can enter minutes lost so only working time informs the estimate. Leave minutes blank to exclude the attempt. Original time and note stay in history.</p>`);
@@ -2146,17 +2161,19 @@ function completeSeasonalHomeTask(id){
  commit();
 }
 function distractionTimed(id,cid='',note=''){
- const t=task(id),item=cid?t?.children.find(c=>c.id===cid):t;if(!t||!item||item.done)return;
+ const discarded=typeof discardOvernightTimers==='function'&&discardOvernightTimers();if(discarded&&discarded.includes(cid||id)){timerDialog(task(id),cid);return;}
+ const t=task(id),item=cid?t?.children.find(c=>c.id===cid):t;if(!t||!item||item.done||M.forgottenTaskTimer?.(item,Date.now()))return;
  const elapsed=M.time(item);
  dialog('I got distracted',`<p>Original timed duration: <strong>${TIME.format(elapsed)}</strong>.</p><p class="small">How long were you distracted? Leave blank if you cannot estimate. A known duration is subtracted from the working time used to learn your estimate.</p>${field('Time distracted (optional)','distractionMinutes','','number','id="quest-distraction-minutes" inputmode="decimal" min="0" step="any"')}<label class="field">Optional note<textarea id="quest-timer-note" rows="2">${esc(note)}</textarea></label><div class="quest-timer-choices">${button('Confirm completion','task-clock-commit',id,'complete',`data-child="${esc(cid)}" data-mode="distracted" data-final="1"`)}${button('Back to choices','task-clock-distraction-back',id,'ghost',`data-child="${esc(cid)}"`) }${button('Continue Working','task-clock-continue',id,'ghost',`data-child="${esc(cid)}"`)}</div><p class="small">The full elapsed time and your note remain in Task Data history.</p>`);
 }
 function commitTimed(id,cid,kind,note,distractionRaw=null,quick=null){
- const current=task(id),item=cid?current?.children.find(c=>c.id===cid):current;if(!current||!item||item.done||!['valid','distracted','no-time'].includes(kind))return false;const elapsed=quick?quick.durationMs:M.time(item);if(kind==='valid'&&(!Number.isFinite(elapsed)||elapsed<=0))return false;if(quick&&(!quickFinishElapsed(item)||item.startedAt!==quick.startedAt||item.elapsed!==quick.elapsed))return false;const adjustment=kind==='distracted'?TIME.distraction(elapsed,distractionRaw):null;
+ const current=task(id),item=cid?current?.children.find(c=>c.id===cid):current;if(!current||!item||item.done||!['valid','distracted','no-time'].includes(kind))return false;
+ if(M.forgottenTaskTimer?.(item,Date.now())||!hasTimedAttempt(item)){if(typeof discardOvernightTimers==='function')discardOvernightTimers();notice('This timed attempt is no longer running or saved. Open the timer again.');return false;}const elapsed=quick?quick.durationMs:M.time(item);if(kind==='valid'&&(!Number.isFinite(elapsed)||elapsed<=0))return false;if(quick&&(!quickFinishElapsed(item)||item.startedAt!==quick.startedAt||item.elapsed!==quick.elapsed))return false;const adjustment=kind==='distracted'?TIME.distraction(elapsed,distractionRaw):null;
  return change(b=>{const t=b.tasks.find(x=>x.id===id),target=cid?t?.children.find(x=>x.id===cid):t;if(!t||!target||target.done)return;if(quick&&(!quickFinishElapsed(target)||target.startedAt!==quick.startedAt||target.elapsed!==quick.elapsed))throw Error('The timer changed. Open the timer again to finish it.');const at=new Date().toISOString(),record={id:M.uid(),taskId:target.id,taskTitle:target.title,owner:TIME.ownerOf(b),kind,durationMs:elapsed,at,room:t.room,note:String(note||'').slice(0,500)},beforeWins=new Set(b.features.wins.map(w=>w.id));const learningTemplate=!cid?TIME.learningTemplateId(b,t):'';if(learningTemplate)record.learningTemplateId=learningTemplate;if(adjustment&&adjustment.distractionMinutes!==null){record.distractionMinutes=adjustment.distractionMinutes;record.workDurationMs=adjustment.workDurationMs;}b.features.questTimings.push(record);target.elapsed=elapsed;target.startedAt=0;target.timerEstimateMs=0;target.alarmNextAtMs=0;target.alarmDismissed=true;if(cid)M.completeChild(b,id,cid,true);else M.finish(b,id,true);record.completionWinIds=b.features.wins.filter(w=>!beforeWins.has(w.id)).map(w=>w.id);});
 }
 // Quick-Finish uses the existing timer outcome transaction, not a second completion path.
 function quickFinishElapsed(item,now=Date.now()){
- if(!item||item.done||!hasTimedAttempt(item)||!Number.isSafeInteger(item.elapsed)||item.elapsed<0||!Number.isSafeInteger(item.startedAt)||item.startedAt<0||item.startedAt>now)return 0;
+ if(!item||item.done||!hasTimedAttempt(item)||M.forgottenTaskTimer?.(item,now)||!Number.isSafeInteger(item.elapsed)||item.elapsed<0||!Number.isSafeInteger(item.startedAt)||item.startedAt<0||item.startedAt>now)return 0;
  const elapsed=M.time(item,now);return Number.isSafeInteger(elapsed)&&elapsed>0?elapsed:0;
 }
 function quickFinishTimed(id,cid=''){
@@ -2177,6 +2194,12 @@ let lastTaskAlarmQuiet=null;
 function focusBreakPanel(){const state=focusBreakTimer?.peek(Date.now());if(state?.state!=='running')return '';return '<section class="quest-sheet focus-break-timer" data-focus-break><p>Five-minute Focus break · <strong data-focus-break-clock>'+TIME.format(state.remainingMs)+'</strong></p>'+button('Stop break timer','focus-break-stop','','ghost')+'</section>';}
 function updateClocks(){
  const now=Date.now();
+ const discarded=typeof discardOvernightTimers==='function'&&discardOvernightTimers(now);
+ if(discarded){
+  const panel=editor.querySelector('[data-quest-timer-task]');
+  if(panel&&discarded.includes(panel.dataset.questTimerChild||panel.dataset.questTimerTask)){timerDialog(task(panel.dataset.questTimerTask),panel.dataset.questTimerChild||'');return;}
+  if(!editor.open){render();return;}
+ }
  if(route==='room')updateRoomElapsedMeter(now);
  const alarmQuiet=laundryQuietHours(now);
  if(alarmQuiet){timerAlarmAudio?.stopAutomatic?.();if(laundryReminderAudioJobs.size)cancelStaleLaundryReminderAudio();}
@@ -2190,13 +2213,13 @@ function updateClocks(){
  const expiryPassed=nextCompletionExpiry>0&&now>=nextCompletionExpiry;nextCompletionExpiry=M.nextTaskCompletionExpiry(board,now);if(expiryPassed){render();return;}
  document.querySelectorAll('[data-quest-timer-task]').forEach(panel=>{const id=panel.dataset.questTimerTask,cid=panel.dataset.questTimerChild||'',t=task(id),item=cid?t?.children.find(c=>c.id===cid):t;if(!item)return;const estimateMs=Number(item.timerEstimateMs)||questEstimateMs(item),started=!!item.startedAt||!!item.elapsed,status=TIME.status(started?M.time(item):0,estimateMs,item.alarmNextAtMs,item.alarmDismissed),face=panel.querySelector('[data-clock-task]'),label=panel.querySelector('[data-quest-timer-label]'),actions=panel.querySelector('[data-task-alarm-actions]');if(face)face.textContent=(started&&status.overdue?'+':'')+TIME.format(started?status.shownMs:estimateMs);if(label)label.textContent=!started?'Personal estimated task time':status.overdue?'Extra time':'Time remaining';if(actions)actions.hidden=!status.alarmDue;const quick=panel.querySelector('[data-action="task-clock-quick-finish"]');if(quick)quick.disabled=!quickFinishElapsed(item,now);});
  for(const t of board.tasks)for(const item of [t,...t.children]){
-  const eligible=!t.done&&!t.archived&&!item.done&&!!item.startedAt&&!!item.timerEstimateMs&&!item.alarmDismissed;
+  const eligible=!t.done&&!t.archived&&!item.done&&!M.forgottenTaskTimer?.(item,now)&&!!item.startedAt&&!!item.timerEstimateMs&&!item.alarmDismissed;
   const status=eligible?TIME.status(M.time(item,now),item.timerEstimateMs,item.alarmNextAtMs,item.alarmDismissed):null;
   if(!status?.alarmDue){alarmSignals.delete(item.id);continue;}
   if(alarmSignals.has(item.id))continue;
   alarmSignals.add(item.id);setTimeout(()=>alarmSignals.delete(item.id),TIME.REPEAT_MS);
   const rootId=t.id,itemId=item.id,startedAt=item.startedAt,estimate=item.timerEstimateMs,snooze=item.alarmNextAtMs;
-  const stillDue=()=>{const root=board.tasks.find(x=>x.id===rootId),target=rootId===itemId?root:root?.children.find(x=>x.id===itemId);return !!root&&!root.done&&!root.archived&&!!target&&!target.done&&target.startedAt===startedAt&&target.timerEstimateMs===estimate&&target.alarmNextAtMs===snooze&&!target.alarmDismissed&&TIME.status(M.time(target),estimate,snooze,target.alarmDismissed).alarmDue;};
+  const stillDue=()=>{const root=board.tasks.find(x=>x.id===rootId),target=rootId===itemId?root:root?.children.find(x=>x.id===itemId);return !!root&&!root.done&&!root.archived&&!!target&&!target.done&&!M.forgottenTaskTimer?.(target,Date.now())&&target.startedAt===startedAt&&target.timerEstimateMs===estimate&&target.alarmNextAtMs===snooze&&!target.alarmDismissed&&TIME.status(M.time(target),estimate,snooze,target.alarmDismissed).alarmDue;};
   if(F().sound)playTimerAlert(false,item.id,stillDue);
   if(!editor.open||!editor.querySelector(`[data-quest-timer-task="${CSS.escape(t.id)}"]`))notice(`Timer finished: ${item.title}. Open its timer to acknowledge or snooze.`);
  }
@@ -2572,7 +2595,7 @@ const actions={
  'close-dialog':()=>closeDialog()
 };
 function childMove(el,first){change(b=>{const t=b.tasks.find(t=>t.id===el.dataset.id),c=t.children.find(c=>c.id===el.dataset.child),family=new Set([c.id]);for(let i=0;i<t.children.length;i++)t.children.forEach(x=>{if(family.has(x.parentId))family.add(x.id)});const block=t.children.filter(x=>family.has(x.id)),rest=t.children.filter(x=>!family.has(x.id));let target=first?rest.findIndex(x=>x.parentId===c.parentId):rest.findLastIndex(x=>x.parentId===c.parentId)+1;if(target<0)target=rest.length;rest.splice(target,0,...block);t.children=rest;});}
-function timerChange(el,edit){const result=change(b=>{const t=b.tasks.find(t=>t.id===el.dataset.id),item=el.dataset.child?t.children.find(c=>c.id===el.dataset.child):t;edit(item)},{redraw:false});updateClocks();return result;}
+function timerChange(el,edit){const current=task(el.dataset.id),item=el.dataset.child?current?.children.find(c=>c.id===el.dataset.child):current;if(M.forgottenTaskTimer?.(item,Date.now())){discardOvernightTimers();timerDialog(task(el.dataset.id),el.dataset.child||'');return false;}const result=change(b=>{const t=b.tasks.find(t=>t.id===el.dataset.id),item=el.dataset.child?t.children.find(c=>c.id===el.dataset.child):t;edit(item)},{redraw:false});updateClocks();return result;}
 document.addEventListener('keydown',settingsTabKey);
 document.addEventListener('keydown',e=>{const slice=e.target.closest?.('.data-donut-slice[data-action]');if(!slice||!['Enter',' '].includes(e.key))return;e.preventDefault();slice.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,view:window}));});
 document.addEventListener('click',async e=>{const el=e.target.closest('[data-action]');if(!el)return;if(el.dataset.action.startsWith('v2-')&&Z?.handle(el))return;if(el.dataset.action.startsWith('quest-')&&Q?.handle(el))return;if(el.dataset.action.startsWith('place-')&&handlePlaceAction(el))return;const action=actions[el.dataset.action]||window.TidySharing?.actions?.[el.dataset.action];if(!action)return;try{await action(el);}catch(err){notice(err.message)}});
@@ -2987,7 +3010,7 @@ function customLaundryAttentionSignature(){return F().customLaundryLoads.filter(
 function customLaundryReminders(){for(const load of F().customLaundryLoads)dispatchLaundryReminder('custom',load);}
 function reminders(){for(const load of F().laundry)dispatchLaundryReminder('standard',load);}
 if(Z)Z.init({board:()=>board,model:M,change,render,notice,confirmDialog,date:()=>M.date(),storage:localStorage});
-window.TidyUI={getBoard:()=>board,assertReadableBoard,change,render,notice,dialog,closeDialog,confirmDialog,button,field,area,check,select,card,detail,esc,navigate,exportBoard,storageKey:KEY,editing:()=>editor.open,prepareConnectedStorage,async acceptSync(next){next.features.cleaningSessions=M.clone(F().cleaningSessions);await persistLargeBoard(next);if(!editor.open)render();},onSyncStatus(){if(route==='settings'&&settingsTab==='household'&&!editor.open)render();}};
+window.TidyUI={getBoard:()=>board,assertReadableBoard,change,render,notice,dialog,closeDialog,confirmDialog,button,field,area,check,select,card,detail,esc,navigate,exportBoard,storageKey:KEY,editing:()=>editor.open,prepareConnectedStorage,async acceptSync(next){next.features.cleaningSessions=M.clone(F().cleaningSessions);M.discardForgottenTaskTimers(next);await persistLargeBoard(next);if(!editor.open)render();},onSyncStatus(){if(route==='settings'&&settingsTab==='household'&&!editor.open)render();}};
 if(Q)Q.init({board:()=>board,room:()=>roomId,date:()=>M.date(),notice,render,storage:localStorage,isTaskCompletionVisible:t=>M.isTaskCompletionVisible(board,t,Date.now()),taskCompletionTime:t=>M.taskCompletionTime(board,t),renderFocusTask:(t,pos)=>focusTaskCard(t,pos),savedFocusChoices:focusSavedChoices,activateFocusSaved,focusAttention,roomOverview:(_board,id,scope)=>focusRoomOverview(id,scope),legacyDoingFocus:()=>{loadDoingFocus();return {phase:doingFocusState.phase,ids:[...doingFocusState.ids]};},
  memberId:()=>F().browserSync?.account&&F().browserSync?.house?'account:'+String(F().browserSync.account):String(F().browserSync?.account||'local')+'|member:'+String(F().displayName||'Me'),
  householdScope:()=>F().browserSync?.house&&F().browserSync?.account?JSON.stringify([F().browserSync.project||window.TidyHouseholdProject?.url||'legacy',F().browserSync.house]):'',
