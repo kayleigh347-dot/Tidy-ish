@@ -204,6 +204,7 @@ async function refreshHouses(){
   const fresh=await callNew('list');
   houses=(fresh.houses||[]).map(h=>({...h,kind:'v2'}));
   newMembers=fresh.members||[];
+  if(!canManageHouse(houses.find(h=>h.id===U.getBoard().features.browserSync?.house),user))invite='';
   return houses;
  }
  let old={houses:[],members:[]};
@@ -239,8 +240,18 @@ function updatePeople(payload,account,house){const map=new Map((payload.househol
   const allowed=new Set([account,house,...(house===account?members.map(p=>p.id):[])]);
   people=[...map.values()].filter(p=>allowed.has(p.id));
  }}
+function canManageHouse(h,user){return !!h&&!!user&&(h.ownerId===user.id||h.isAdmin===true);}
+function householdMemberRows(h,user,disabled=''){
+ const owner=h.ownerId===user.id,manage=canManageHouse(h,user);
+ return newMembers.filter(m=>m.houseId===h.id).map(m=>{
+  const role=m.id===h.ownerId?'Owner':m.isAdmin===true?'Admin':'Member';
+  const changeRole=owner&&m.id!==h.ownerId?btn(m.isAdmin===true?'Remove admin':'Make admin',m.isAdmin===true?'house-revoke-admin':'house-grant-admin',m.id,'ghost',disabled):'';
+  const remove=manage&&m.id!==h.ownerId&&(owner||m.isAdmin!==true)?btn('Remove access','house-remove',m.id,'ghost',disabled):'';
+  return '<div class="card"><strong>'+esc(m.email||'Household member')+'</strong><p class="small">'+role+'</p><div class="row">'+changeRole+remove+'</div></div>';
+ }).join('');
+}
 function simplePanel(board,state,user){
- const connected=connectedToAccount(state,user)&&state.simpleSyncVersion===1,house=houses.find(h=>h.id===state?.house)||houses[0],owner=!!user&&house?.ownerId===user.id,disabled=busy?'disabled':'';
+ const connected=connectedToAccount(state,user)&&state.simpleSyncVersion===1,house=houses.find(h=>h.id===state?.house)||houses[0],owner=!!user&&house?.ownerId===user.id,manage=canManageHouse(house,user),disabled=busy?'disabled':'';
  const signIn=user?'<p class="small">'+esc(user.email)+'</p>'+btn('Sign out','house-signout','','ghost',disabled):`<form id="house-signin">${field('Email','email','','email','required autocomplete="email"')}${field('Password','password','','password','required autocomplete="current-password"')}<button ${disabled}>Sign in</button></form>`;
  let controls='';
  if(user){
@@ -248,7 +259,7 @@ function simplePanel(board,state,user){
   else if(house){
    controls=`<p><strong>${esc(house.label||'Your household')}</strong></p>${connected?btn(approved(state)?'Sync now':'Enable sync','house-sync','','wide',disabled)+btn('Download latest household','house-simple-open','','ghost wide',disabled):btn('Open shared household','house-simple-open','','wide',disabled)}`;
    if(owner)controls+=detail('Set up or restore your saved data','<p class="small">Use your latest phone or its backup once. This replaces the cloud copy, not your saved phone data.</p>'+btn('Use data on this phone','house-simple-upload','','wide',disabled)+btn('Use a backup file','house-simple-file','','ghost wide',disabled),!connected);
-   if(owner&&connected)controls+=detail('Share with Andy or another member',btn('Create invitation link','house-invite','','wide',disabled)+(invite?`<label class="field">Invitation link<input id="house-invite-link" readonly value="${esc(inviteLink(invite))}"></label>${btn('Copy invitation link','house-copy-invite','','ghost')}`:'')+newMembers.filter(m=>m.houseId===house.id).map(m=>'<p>'+esc(m.email)+' '+btn('Remove access','house-remove',m.id,'ghost')+'</p>').join(''),true);
+   if(connected)controls+=detail('Household members', '<p class="small">Your role: '+(owner?'Owner':manage?'Admin':'Member')+'. '+(owner?'Choose who can manage invitations, ordinary members and the household name.':manage?'You can manage invitations and ordinary members. Only the owner can change admin privileges.':'Only the owner and admins can manage this household.')+'</p>'+householdMemberRows(house,user,disabled)+(manage?btn('Rename household','house-rename','','ghost wide',disabled)+btn('Create invitation link','house-invite','','wide',disabled)+btn('Cancel unused invite','house-cancel-invite','','ghost wide',disabled)+(invite?`<label class="field">Invitation link<input id="house-invite-link" readonly value="${esc(inviteLink(invite))}"></label>${btn('Copy invitation link','house-copy-invite','','ghost')}`:''):''),true);
   }else controls='<p>No shared household connected. If you are joining Andy or Kayleigh, use their invitation.</p>'+btn('Refresh connection','house-refresh','','ghost',disabled);
   controls+=detail('Join a household',`<form id="house-join">${field('Invitation code','code',pendingInvite,'text','required autocomplete="off"')}<button ${disabled}>Join household</button></form>`,!!pendingInvite);
  }
@@ -262,8 +273,9 @@ function panel(){
  const options=houses.map(h=>[h.id,h.id===state?.house&&savedName?savedName:h.label]);
  const connected=connectedToAccount(state,user);
  const ownerSelected=houses.find(h=>h.id===state?.house)?.ownerId;
- const canInvite=connected&&(!project||!ownerSelected||ownerSelected===user.id);
- const canRename=connected&&(!project||ownerSelected===user.id);
+ const selectedHouse=houses.find(h=>h.id===state?.house);
+ const canInvite=connected&&(!project||canManageHouse(selectedHouse,user));
+ const canRename=connected&&(!project||canManageHouse(selectedHouse,user));
  const setupHelp=project&&!connected?card(`<h3>Connect your saved data</h3><p class="small">Restoring a backup saves it on this device. It does not reconnect your old household. ${user?'Create a separate household from the data currently saved here, or use Restore backup to existing household to upload a chosen backup into a household you own.':'Sign in above to create a household from your saved data.'}</p>${user?btn('Create household from saved data','house-connect-local','','',busy?'disabled':''):''}`):'';
  const signInFields=project?field('Password','password','','password','required autocomplete="current-password"'):'';
  const signInLabel=project?'Sign in':'Send sign-in link';
@@ -699,7 +711,63 @@ async function simpleUpload(useFile=false){
   await review(window.TidyBackup.fromText(await file.text(),M));return false;
  },{saveLabel:'Review backup'});
 }
+function sameManagementScope(expected){
+ const now=U.getBoard().features.browserSync;
+ if(!connectedToAccount(now,session?.user)||now.house!==expected.house||now.account!==expected.account||generation!==expected.generation)throw Error('Household or account changed. Reopen member settings.');
+ return now;
+}
+function managementScope(){
+ const state=U.getBoard().features.browserSync;
+ if(!connectedToAccount(state,session?.user))throw Error('Open your shared household first.');
+ return {house:state.house,account:state.account,generation};
+}
+async function managementHouse(expected,ownerOnly=false){
+ sameManagementScope(expected);await refreshHouses();sameManagementScope(expected);
+ const house=houses.find(h=>h.id===expected.house);
+ if(!house||!canManageHouse(house,session.user)||ownerOnly&&house.ownerId!==expected.account)throw Error(ownerOnly?'Only the household owner can change admin privileges.':'Household admin access required.');
+ return house;
+}
+async function managementCall(expected,action,extra={}){
+ await verified();sameManagementScope(expected);
+ const {data,error}=await client.rpc('tidyish_household_v2',{action,p_house_id:expected.house,...extra});
+ sameManagementScope(expected);
+ if(error)throw rpcFailure(error,'Household permissions are unavailable. Refresh the app.');
+ return data;
+}
+function changeAdmin(memberId,grant){
+ const expected=managementScope(),member=newMembers.find(m=>m.houseId===expected.house&&m.id===memberId);
+ if(!member)throw Error('Refresh household members first.');
+ U.confirmDialog(grant?'Grant admin privileges?':'Remove admin privileges?',member.email+(grant?' can invite members, remove ordinary members and rename the household. Ownership and backups remain with you.':' will remain a normal member. Unused household invitations will be cancelled.'),async()=>{
+  await run(async()=>{
+   const house=await managementHouse(expected,true);
+   if(memberId===house.ownerId||!newMembers.some(m=>m.houseId===house.id&&m.id===memberId))throw Error('Member changed. Refresh the list.');
+   const result=await managementCall(expected,grant?'grant-admin':'revoke-admin',{target_member:memberId});
+   sameManagementScope(expected);
+   if(result?.memberId!==memberId||result?.isAdmin!==grant)throw Error('Permission change not verified. Refresh members.');
+   invite='';await refreshHouses();sameManagementScope(expected);
+   if(newMembers.find(m=>m.houseId===house.id&&m.id===memberId)?.isAdmin!==grant)throw Error('Permission changed again. Refresh members.');
+   U.closeDialog(true);statusChanged(grant?'Admin privileges granted.':'Admin privileges removed.');
+  });
+ },grant?'Make admin':'Remove admin');
+}
+async function renameManagedHouse(){
+ const expected=managementScope(),house=await managementHouse(expected);
+ const previous=house.label||'Household';
+ U.dialog('Rename household',field('Household name','householdName',previous,'text','required maxlength="60"'),async fd=>{
+  const name=String(fd.get('householdName')||'').trim();if(!name||name.length>60)throw Error('Enter a household name between 1 and 60 characters.');
+  await run(async()=>{
+   await managementHouse(expected);
+   const result=await managementCall(expected,'rename-household',{new_payload:{name,previousName:previous}});
+   sameManagementScope(expected);
+   if(result?.renamed!==true||result.label!==name)throw Error('Household name changed. Reopen the dialog.');
+   await refreshHouses();sameManagementScope(expected);
+   if(houses.find(h=>h.id===expected.house)?.label!==name)throw Error('Name changed again. Refresh household settings.');
+   U.closeDialog(true);statusChanged('Household renamed on the server. Refreshing the shared board.');queue({remote:true,immediate:true});
+  });
+ },{saveLabel:'Save name'});
+}
 function renameHousehold(){
+ if(project)return renameManagedHouse();
  const state=U.getBoard().features.browserSync;
  if(!state||!session?.user||state.account!==session.user.id)throw Error('Connect this browser to the household before renaming it.');
  if(!approved(state))throw Error('Enable household sync before changing its shared name.');
@@ -740,6 +808,8 @@ const actions={
  'private-gift-receive':el=>privateGiftStatus(el.dataset.id,'receive'),
  'private-gift-wrap':el=>privateGiftStatus(el.dataset.id,'wrap'),
  'private-gift-delete':el=>privateGiftDelete(el.dataset.id),
+ 'house-grant-admin':el=>changeAdmin(el.dataset.id,true),
+ 'house-revoke-admin':el=>changeAdmin(el.dataset.id,false),
  'house-invite':()=>run(async()=>{
   invite=''; // A failed reissue must not leave a possibly revoked link on screen.
   const house=U.getBoard().features.browserSync;
@@ -749,19 +819,26 @@ const actions={
   if(house.kind!=='v2'&&house.house!==user.id)throw Error('Only the owner can invite others. Select your own household.');
   if(house?.kind==='v2'){
    if(!house.house)throw Error('Choose your household before creating an invitation.');
-   const selected=houses.find(h=>h.id===house.house);
-   if(selected?.ownerId&&selected.ownerId!==user.id)throw Error('Only the household owner can create an invitation link.');
+   if(project){const expected=managementScope();await managementHouse(expected);if(expected.house!==house.house||expected.account!==user.id)throw Error('Household changed. Reopen member settings.');}
+   else {const selected=houses.find(h=>h.id===house.house);if(selected?.ownerId&&selected.ownerId!==user.id)throw Error('Only the household owner can create an invitation link.');}
   }
   // Do not invent a code or quietly fall back to another household after a v2 RPC failure.
-  const result=house?.kind==='v2'?await callNew('invite',{p_house_id:house.house}):await call('invite');
+  const result=project?await managementCall({house:house.house,account:user.id,generation},'invite'):house?.kind==='v2'?await callNew('invite',{p_house_id:house.house}):await call('invite');
   const code=inviteCode(result);
   if(!code)throw Error('Supabase did not return an invitation code. No link was generated.');
   invite=code;
   statusChanged('Invitation link created for your household. Share it privately.');
  }),
- 'house-copy-invite':()=>copyInviteLink(),
- 'house-cancel-invite':()=>run(async()=>{const house=U.getBoard().features.browserSync;if(!house?.house||project&&!connectedToAccount(house,session?.user))throw Error('Choose and connect a household before cancelling an invitation.');if(house.kind==='v2')await callNew('cancel-invite',{p_house_id:house.house});else await call('cancel-invite');invite='';statusChanged('Unused invitation cancelled.')}),
- 'house-remove':el=>U.confirmDialog('Remove household access?','This removes this member’s access to your house. Previously downloaded copies remain on their device.',()=>{run(async()=>{const house=U.getBoard().features.browserSync;if(project&&!connectedToAccount(house,session?.user))throw Error('Choose and connect your household before removing a member.');if(house?.kind==='v2')await callNew('remove-member',{p_house_id:house.house,target_member:el.dataset.id});else await call('remove-member',{target_member:el.dataset.id});await refreshHouses();statusChanged('Member access removed.')}).catch(()=>{});},'Remove access'),
+ 'house-copy-invite':async()=>{if(project){const expected=managementScope();await managementHouse(expected);}return copyInviteLink();},
+ 'house-cancel-invite':()=>run(async()=>{const house=U.getBoard().features.browserSync;if(!house?.house||project&&!connectedToAccount(house,session?.user))throw Error('Choose and connect a household before cancelling an invitation.');if(project){const expected=managementScope();await managementHouse(expected);await managementCall(expected,'cancel-invite');}else if(house.kind==='v2')await callNew('cancel-invite',{p_house_id:house.house});else await call('cancel-invite');invite='';statusChanged('Unused invitation cancelled.')}),
+ 'house-remove':el=>{
+  const target=el.dataset.id,expected=project?managementScope():null;
+  U.confirmDialog('Remove household access?','This removes this member’s access to your house. Previously downloaded copies remain on their device.',async()=>run(async()=>{
+   if(project){const house=await managementHouse(expected),member=newMembers.find(m=>m.houseId===house.id&&m.id===target);if(!member||target===house.ownerId||target===expected.account||house.ownerId!==expected.account&&member.isAdmin===true)throw Error('This member cannot be removed by your account.');await managementCall(expected,'remove-member',{target_member:target});}
+   else{const house=U.getBoard().features.browserSync;if(house?.kind==='v2')await callNew('remove-member',{p_house_id:house.house,target_member:target});else await call('remove-member',{target_member:target});}
+   invite='';await refreshHouses();if(expected){sameManagementScope(expected);if(newMembers.some(m=>m.houseId===expected.house&&m.id===target))throw Error('Member removal not verified. Refresh members.');}U.closeDialog(true);statusChanged('Member access removed.');
+  }),'Remove access');
+ },
 };
 async function submit(form,fd){if(form.id==='house-signin')return run(async()=>{const db=await init(),email=String(fd.get('email')).trim();
  if(project){
