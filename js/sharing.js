@@ -402,7 +402,10 @@ async function sync({fromRetry=false,fromQueue=false}={}){
   }
   await U.acceptSync(accepted);/* No redundant full-board localStorage cache on every sync. */
   updatePeople(result.payload,state.account,state.house);conflicts=[];
-  statusChanged('Synced at '+new Date().toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})+'. Changes share with this household.');
+  if(result.skippedHistoricalUndoIds?.length){
+   const message='Historical Undo was not applied because the shared record or its task changed. The shared completion is kept.';
+   statusChanged(message);U.notice(message);
+  }else statusChanged('Synced at '+new Date().toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})+'. Changes share with this household.');
   if(remoteSave)announceSavedHousehold(state.house);
   if(!S.equal(localSnapshot(snapshot),currentSnapshot))queue();
  });retryAttempt=0;retryDeferred=false;}catch(error){scheduleSyncRetry(initial,error,retryGeneration);throw error;}finally{syncAttemptActive=false;if(pendingNotice){pendingNotice=false;queue();}if(syncTarget(U.getBoard().features.browserSync)!==target)alignRetryTarget(U.getBoard().features.browserSync);}

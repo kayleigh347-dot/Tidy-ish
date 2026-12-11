@@ -161,14 +161,55 @@
   // Missing-task history can be corrected without reconstructing a task.
   // Do not infer a missing task's identity from its name, or treat a hidden
   // household task as deleted. Stateful workflows retain their own Undo rules.
+  // Raw household rows include hidden and archived tasks, which the visible
+  // board does not. Never infer absence merely from a local task list.
+  function sharedHistoricalReferences(raw,w){
+    if(!raw||!Array.isArray(raw.tasks)||!Array.isArray(raw.wins))return true;
+    const ids=new Set([w.taskId,w.rootTaskId].filter(Boolean)),id=w.id;
+    const targets=new Set([...ids,id]);
+    function references(value){
+      if(typeof value==='string')return targets.has(value);
+      if(!value||typeof value!=='object')return false;
+      return Object.values(value).some(references);
+    }
+    for(const key of ['tasks','side','homeless']){
+      if(raw[key]!=null&&!Array.isArray(raw[key]))return true;
+      for(const r of raw[key]||[]){
+        if(!r||typeof r.id!=='string'||ids.has(r.id)||ids.has(r.parentId)||
+           references(r.completionUndo)||references(r.htmlCompletionIds)||references(r.htmlUndoChildren)||
+           references(r.androidTask))return true;
+      }
+    }
+    if(raw.settings!=null&&!Array.isArray(raw.settings))return true;
+    return (raw.settings||[]).filter(r=>r?.id==='tidy-seasonal-plans-v1').some(references);
+  }
+  function sharedHistoricalAward(raw,id){
+    if(!raw||!Array.isArray(raw.wins))return null;
+    const rows=raw.wins.filter(w=>w.id===id);
+    if(rows.length!==1)return null;
+    const w=rows[0];
+    if(!['task','side'].includes(w.kind||'task')||w.aggregate||w.laundry||!w.taskId||!w.rootTaskId||
+       !String(w.text||'').trim()||!Number.isFinite(Number(w.points??1))||Number(w.points??1)<=0||
+       !eventDay(w.at)||[w.taskId,w.rootTaskId].some(k=>/^(?:occ-|seasonal[:_-]|tidy-care:|laundry[-:]|uniform[-:]|clear-way[-:]|sorting-followup:)/i.test(k)))return null;
+    return sharedHistoricalReferences(raw,w)?null:w;
+  }
   function historicalAwardContext(board,w){
     const f=board.features||{},tasks=board.tasks||[],id=w.id,taskId=String(w.taskId||''),rootId=String(w.rootId||'');
     if(!taskId||!rootId||!completionDay(w)||!String(w.title||'').trim()||
       !Number.isFinite(Number(w.points))||Number(w.points)<=0||w.clearTheWay||w._laundry||w._load||
       [taskId,rootId].some(k=>/^(?:occ-|seasonal[:_-]|tidy-care:|laundry[-:]|uniform[-:]|clear-way[-:]|sorting-followup:)/i.test(k)))return null;
-    // Connected boards may contain member-hidden rows and stale bases. Keep
-    // those records protected until real two-device sync is verified.
-    if(f.browserSync?.house||f.connectedHouse)return null;
+    let shared=false;
+    if(f.browserSync?.house||f.connectedHouse){
+      const state=f.browserSync,base=state?.base,native=state?.native;
+      // A local-only disappearance, unacknowledged edit or legacy connection
+      // without an exact baseline cannot authorize shared history removal.
+      if(!state?.account||!state.house||!native||state.initial)return null;
+      const raw=sharedHistoricalAward(base,id),prior=(native.features?.wins||[]).filter(row=>row.id===id);
+      if(!raw||prior.length!==1||JSON.stringify(prior[0])!==JSON.stringify(w)||
+         raw.taskId!==taskId||raw.rootTaskId!==rootId||raw.text!==w.title||raw.at!==w.at||Number(raw.points??1)!==Number(w.points)||(raw.kind||'task')!==(w._kind||'task')||
+         (native.tasks||[]).some(t=>[t,...(t.children||[])].some(r=>[taskId,rootId].includes(r.id)||[taskId,rootId].includes(r._sharedId))))return null;
+      shared=true;
+    }
     const identities=new Set([taskId,rootId]);
     if(tasks.some(t=>[t,...(t.children||[])].some(r=>identities.has(r.id)||identities.has(r._sharedId)||r._winId===id||r._completionUndo?.winId===id||(r._completionIds||[]).includes(id)||(r._finishState?.added||[]).includes(id)||(r._finishState?.before||[]).some(c=>c.winId===id||identities.has(c.id)))))return null;
     if(tasks.some(t=>t.generatedFromWinId===id))return null;
@@ -176,7 +217,7 @@
     const linked=(f.occasionOccurrences||[]).some(o=>(o.taskLinks||[]).some(r=>identities.has(r.taskId)))||
       (f.occasionPlans?.occurrences||[]).some(({plan})=>['items','activated','history','final'].some(k=>Array.isArray(plan?.[k])&&plan[k].some(r=>identities.has(r.taskId)||(r.winIds||[]).includes(id)||(r.priorWinIds||[]).includes(id))));
     if(linked)return null;
-    return {taskId,rootId};
+    return {taskId,rootId,shared, ...(shared?{house:f.browserSync.house,account:f.browserSync.account,restoreEpoch:f.browserSync.restoreEpoch??0}:{} )};
   }
   // Every Undo path must name the exact recorded win. Stateful workflows
   // can only reverse the latest step for which their own undo snapshot exists.
@@ -218,7 +259,7 @@
     }
     if(roots.length===0){
       const history=historicalAwardContext(board,w);
-      if(history)return offer('historical-award',taskId,history);
+      if(history)return offer(history.shared?'shared-historical-award':'historical-award',taskId,history);
     }
     if(roots.length!==1)return blocked('The original task or workflow cannot be identified safely.');
     const root=roots[0],child=(root.children||[]).find(c=>c.id===taskId);
@@ -241,6 +282,13 @@
       case 'custom-laundry':M.undoCustomStep(board,p.key,id);break;
       case 'laundry':M.undoLaundry(board,p.key);break;
       case 'uniform':M.undoUniform(board);break;
+      case 'shared-historical-award':{
+        // The acknowledged shared award is removed by ID. Saved timing
+        // attempts, including their original provenance, remain untouched.
+        // Merge rechecks the full latest household before accepting deletion.
+        board.features.wins=board.features.wins.filter(row=>row.id!==id);
+        break;
+      }
       case 'historical-award':{
         // Deliberate record-only correction. Preserve every task, all saved
         // attempts, and the other member's private timing links.
@@ -580,5 +628,5 @@
     return {...latest,days,elapsedMs,progress:Math.min(100,Math.max(0,(elapsedMs===null?days:elapsedMs/86400000)*100/7))};
   }
 
-  return Object.freeze({roomLastCleaning,dailyTime,dailySessionView,editDailyTime,summarize,summarizeDay,validDay,completionDay,eventDay,todayDay,plusDay,plusMonths,selectCompletionRows,completionArchiveView,selectTimeCredits,creditedPerson,ownerAccount,sameOwner,taskDataCategory,sortTaskDataEntries,editCompletion,completionUndoPlan,applyCompletionUndo,completionTitleSnapshot,editCompletionTitle,completionDateSelection,bulkCompletionDate,perQuest,attemptTitle,planArchive,applyArchive});
+  return Object.freeze({roomLastCleaning,dailyTime,dailySessionView,editDailyTime,summarize,summarizeDay,validDay,completionDay,eventDay,todayDay,plusDay,plusMonths,selectCompletionRows,completionArchiveView,selectTimeCredits,creditedPerson,ownerAccount,sameOwner,taskDataCategory,sortTaskDataEntries,editCompletion,completionUndoPlan,applyCompletionUndo,sharedHistoricalAward,sharedHistoricalReferences,completionTitleSnapshot,editCompletionTitle,completionDateSelection,bulkCompletionDate,perQuest,attemptTitle,planArchive,applyArchive});
 });
