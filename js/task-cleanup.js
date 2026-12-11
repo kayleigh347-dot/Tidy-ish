@@ -34,16 +34,21 @@ const protectedTask=t=>t.id.startsWith('tidy-care:')||t.dailyGrind||t.littleOfte
 const progress=t=>!t.done&&(t.startedAt||t.elapsed||t.paused||(t.children||[]).some(c=>c.done||c.startedAt||c.elapsed));
 const shape=t=>JSON.stringify([t.occasionKind||'',t.repeatDays||0,t.repeatMonths||0,t.repeatWeekdays||[],t.calendarSchedule||null,t.nextDue||'',t.dueDate||'',t.warningEnabled||false,t.openingReminder||false,t.assignedUserId||'',t.assigned||'',t.followupTitle||'',t.sideKind||'',t.taskType||'']);
 const ref=(value,targets)=>typeof value==='string'?targets.has(value):!!value&&typeof value==='object'&&Object.values(value).some(v=>ref(v,targets));
-function buildGroup(b,rows,suggested=false){
+function buildGroup(b,rows,suggested=false,keepId){
 
   // Keep an actual active task first, otherwise preserve the richest existing
   // subtask tree. Old unchosen defaults never outrank an owner-created task.
   const ordered=rows.slice().sort((a,z)=>Number(O.suppressedDefault(a))-Number(O.suppressedDefault(z))||Number(a.done)-Number(z.done)||z.children.length-a.children.length||Number(!!z.templateId)-Number(!!a.templateId)||M.taskCompletionTime(b,z)-M.taskCompletionTime(b,a)||a.id.localeCompare(z.id));
-  const keep=ordered[0],others=ordered.slice(1),losers=new Set(others.flatMap(t=>[...ids(t),...t.children.map(c=>c.id)]));
+  const keep=keepId?ordered.find(t=>t.id===keepId):ordered[0];
+  if(!keep)throw Error('Selected task no longer belongs to this group.');
+  const others=ordered.filter(t=>t.id!==keep.id),losers=new Set(others.flatMap(t=>[...ids(t),...t.children.map(c=>c.id)]));
   let reason='';
   if(rows.some(t=>t._sharedId&&t._sharedId!==t.id))reason='Shared identity needs review';
   else if(rows.some(protectedTask))reason='Protected workflow';
   else if(others.some(t=>t.children.length))reason='Different subtask trees';
+  else if(keep.done&&others.some(t=>!t.done&&!O.suppressedDefault(t)))reason='Keep the active task';
+  else if(O.suppressedDefault(keep)&&others.some(t=>!O.suppressedDefault(t)))reason='Keep the existing user task';
+  else if(!keep.image&&others.some(t=>t.image))reason='Keep the task with its image';
   else if(others.some(progress)||(!keep.done&&others.some(t=>!t.done&&t.children.length)))reason='Unfinished timer or progress';
   else if(others.some(t=>!t.done&&!O.suppressedDefault(t)&&shape(t)!==shape(keep)))reason='Different active settings';
   else if(others.some(t=>t.occasionKind&&!O.suppressedDefault(t)&&shape(t)!==shape(keep)))reason='Different maintenance dates';
@@ -82,11 +87,24 @@ function groups(b){
  }
  return out.sort((a,z)=>Number(a.suggested)-Number(z.suggested)||a.keep.room.localeCompare(z.keep.room)||a.keep.title.localeCompare(z.keep.title));
 }
+// A different retained identity is offered only if it passes the same
+// safety checks as the recommended task. No arbitrary cross-room merges.
+function keepChoices(b,g){
+ if(!g||g.reason)return [];
+ const rows=[g.keep,...g.others];
+ return rows.filter(t=>!buildGroup(b,rows,g.suggested,t.id).reason);
+}
 function apply(b,selected){
  if(new Set(selected.map(g=>g.key)).size!==selected.length)throw Error('Duplicate cleanup selection.');
  const next=M.clone(b),current=new Map(groups(next).map(g=>[g.key,g]));
- for(const row of selected){const g=current.get(row.key);if(!g||g.reason||g.signature!==row.signature||g.suggested&&row.approved!==true)throw Error('Task group changed or needs explicit approval. Nothing merged.');}
- for(const row of selected){const {keep,others}=current.get(row.key);
+ const plans=[];
+ for(const row of selected){
+  const g=current.get(row.key);if(!g||g.reason||g.signature!==row.signature||g.suggested&&row.approved!==true)throw Error('Task group changed or needs explicit approval. Nothing merged.');
+  const chosen=row.keepId?buildGroup(next,[g.keep,...g.others],g.suggested,row.keepId):g;
+  if(chosen.reason)throw Error(chosen.reason+'. Nothing merged.');
+  plans.push(chosen);
+ }
+ for(const {keep,others} of plans){
   keep.mergedTaskIds=[...new Set([...ids(keep).filter(id=>id!==keep.id),...others.flatMap(ids)])];
   keep.doing=keep.doing||others.some(t=>!O.suppressedDefault(t)&&t.doing);
   keep.needsDone=keep.needsDone||others.some(t=>!O.suppressedDefault(t)&&t.needsDone);
@@ -98,5 +116,5 @@ function apply(b,selected){
  }
  Object.assign(b,next);return selected.length;
 }
-return Object.freeze({groups,apply,ids});
+return Object.freeze({groups,keepChoices,apply,ids});
 });
