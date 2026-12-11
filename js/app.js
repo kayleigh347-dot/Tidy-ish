@@ -1239,10 +1239,14 @@ function dailyTimeDetail(id,menu=false){
  dialog(r.title,`<div class="data-daily-detail"><strong>${esc(dailyTimeLabel(r.durationMs))}</strong><span>${esc(r.kind)}</span><p>${esc(r.person)} · ${esc(taskDataDayLabel(dataDay))}</p></div>${buttons}`);
 }
 function editDailyTime(id){
- const r=dailyTimeRecord(id),raw=r.durationMs===null?'':String(Math.round(r.durationMs/600)/100);
+ const TD=window.TidyTaskData,core=window.TidyDailyLogCore,r=dailyTimeRecord(id),raw=r.durationMs===null?'':String(Math.round(r.durationMs/600)/100);
+ if(r.kind==='Time saved separately or no time recorded')throw Error('Edit the separately saved timer instead.');
+ const {signature}=TD.dailyTimeEditSnapshot(board,id,core),openedDay=dataDay,openedSession=dataClockSession,shown=JSON.stringify([r.durationMs,r.kind,r.sessionId||'']);
  dialog('Edit task time',`<p><strong>${esc(r.title)}</strong></p><p class="small">Changes the chart time only, not the original timer, completion or learned estimate. Clear both fields to use recorded or estimated time again.</p>`+field('Task time','minutes',raw,'number','min="0" max="1440" step="0.01"'),fd=>{
   const value=TIME.durationMinutes(fd.get('minutesHours'),fd.get('minutes'),1440),ms=value===null?null:Math.round(value*60000);
-  if(change(b=>window.TidyTaskData.editDailyTime(b,id,ms))){closeDialog(true);notice('Daily time updated. Original records kept.');}
+  if(pendingExternal||dataDay!==openedDay||dataClockSession!==openedSession)throw Error('The selected daily time changed. Reopen the editor.');
+  const latest=dailyTimeRecord(id);if(JSON.stringify([latest.durationMs,latest.kind,latest.sessionId||''])!==shown)throw Error('The displayed time changed. Reopen the editor.');
+  if(change(b=>TD.editDailyTime(b,id,ms,signature,core))){closeDialog(true);notice('Daily time updated. Original records kept.');}
  },{saveLabel:'Save time'});
 }
 

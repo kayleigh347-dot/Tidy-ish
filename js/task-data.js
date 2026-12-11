@@ -628,11 +628,26 @@
     const rows=data.rows.filter(r=>r.sessionId===session.id);
     return {...data,session,rows,totalMs:rows.reduce((n,r)=>n+(r.durationMs||0),0),unknown:rows.filter(r=>r.durationMs===null).length};
   }
-  function editDailyTime(board,recordId,ms){
+  function dailyTimeEditSnapshot(board,recordId,core){
+    const parts=String(recordId).split(':'),type=parts.shift(),id=parts.join(':');
+    const f=board.features||{},wins=f.wins||[],attempts=f.questTimings||[];
+    const records=type==='win'?wins:type==='attempt'?attempts:[];
+    const matches=records.filter(r=>r?.id===id);
+    if(!id||matches.length!==1)throw Error('This time record is unavailable or ambiguous. Nothing changed.');
+    const row=matches[0],linked=type==='win'?attempts.filter(a=>(a.completionWinIds||[]).includes(id)):[row];
+    const winIds=type==='win'?[id]:[...new Set(row.completionWinIds||[])].filter(wid=>wins.some(w=>w.id===wid));
+    const dates=winIds.length?completionDateSelection(board,winIds,core).signature:'';
+    const state=f.browserSync||{};
+    const scope=[state.account||'',state.house||'',state.project||'',state.restoreEpoch??0,f.connectedHouse||'',timing()?.ownerOf(board)||''];
+    return {row,signature:JSON.stringify([scope,type,row,linked.slice().sort((a,b)=>String(a.id).localeCompare(String(b.id))),dates])};
+  }
+  function editDailyTime(board,recordId,ms,signature,core){
     const parts=String(recordId).split(':'),type=parts.shift(),id=parts.join(':');
     const records=type==='win'?board.features.wins:type==='attempt'?board.features.questTimings:null;
-    const row=records?.find(r=>r.id===id);
-    if(!row)throw Error('This record no longer exists. Nothing changed.');
+    const matches=(records||[]).filter(r=>r?.id===id);
+    if(matches.length!==1)throw Error('This time record is unavailable or ambiguous. Nothing changed.');
+    const row=matches[0];
+    if(signature!==undefined&&dailyTimeEditSnapshot(board,recordId,core).signature!==signature)throw Error('This time record changed. Reopen the editor. Nothing changed.');
     if(ms===null){delete row.dailyChartMs;return;}
     if(typeof ms!=='number'||!Number.isSafeInteger(ms)||ms<0||ms>86400000)throw Error('Enter a duration from 0 to 1440 minutes.');
     row.dailyChartMs=ms;
@@ -677,5 +692,5 @@
     return {...latest,days,elapsedMs,progress:Math.min(100,Math.max(0,(elapsedMs===null?days:elapsedMs/86400000)*100/7))};
   }
 
-  return Object.freeze({roomLastCleaning,dailyTime,dailySessionView,editDailyTime,summarize,summarizeDay,validDay,completionDay,eventDay,todayDay,plusDay,plusMonths,selectCompletionRows,completionArchiveView,selectTimeCredits,creditedPerson,ownerAccount,sameOwner,taskDataCategory,isOlderOneOff,olderOneOffStats,sortTaskDataEntries,editCompletion,addCalendarCompletions,completionUndoPlan,applyCompletionUndo,sharedHistoricalAward,sharedHistoricalReferences,completionTitleSnapshot,editCompletionTitle,completionDateSelection,bulkCompletionDate,perQuest,attemptTitle,planArchive,applyArchive});
+  return Object.freeze({roomLastCleaning,dailyTime,dailySessionView,dailyTimeEditSnapshot,editDailyTime,summarize,summarizeDay,validDay,completionDay,eventDay,todayDay,plusDay,plusMonths,selectCompletionRows,completionArchiveView,selectTimeCredits,creditedPerson,ownerAccount,sameOwner,taskDataCategory,isOlderOneOff,olderOneOffStats,sortTaskDataEntries,editCompletion,addCalendarCompletions,completionUndoPlan,applyCompletionUndo,sharedHistoricalAward,sharedHistoricalReferences,completionTitleSnapshot,editCompletionTitle,completionDateSelection,bulkCompletionDate,perQuest,attemptTitle,planArchive,applyArchive});
 });
