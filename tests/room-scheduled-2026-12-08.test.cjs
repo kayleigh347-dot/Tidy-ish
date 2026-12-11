@@ -17,7 +17,8 @@ function fixture(){
  add('care',{littleOften:true,dueDate:'2026-12-09'});add('invalid',{dueDate:'2026-02-30'});
  const visible=M.orderTaskList(b,b.tasks.filter(t=>t.room==='bathroom'&&!t.side&&!t.archived&&!t.paused&&!['inactive','occasional'].includes(t.id)),now);
  const ctx={M,OCC,board:b,search:'',visibleTasks:()=>visible,esc:String,D:{palette:i=>i},button:(label,action,id)=>'<button data-action="'+action+'" data-id="'+id+'">'+label+'</button>',taskCard:(t,i,scheduled)=>'<card id="'+t.id+'" scheduled="'+scheduled+'">',taskList:rows=>rows.map(t=>'<ordinary>'+t.id+'</ordinary>').join(''),pausedTaskSection:()=>'<paused/>'};
- vm.runInNewContext(src.slice(a,z),ctx);
+ ctx.Date=class extends Date{static now(){return now;}};
+ vm.runInNewContext(src.slice(a,z)+'\n'+src.slice(src.indexOf('function completedDoingList('),src.indexOf('function doingPage(')),ctx);
  return {b,ctx,visible,groups:(query='')=>ctx.roomScheduledGroups(b,'bathroom',visible,query,today,now)};
 }
 test('only ready occasional reminders appear; ordinary repeats and dates remain ordinary; no data writes',()=>{
@@ -46,6 +47,9 @@ test('chronological section follows ordinary and paused lists; scheduled rows do
  const f=fixture();f.ctx.M={...M,date:()=>today};const h=f.ctx.roomScheduledTasks({id:'bathroom'});
  assert.ok(h.indexOf('<ordinary>ordinary')<h.indexOf('Occasional tasks'));
  assert.ok(h.indexOf('<paused/>')<h.indexOf('Occasional tasks'));
+ assert.ok(h.indexOf('Occasional tasks')<h.indexOf('doing-finished'));
+ assert.doesNotMatch(h,/<ordinary>recent-completed/);
+ assert.match(h,/data-action="complete" data-id="recent-completed"/);
  assert.match(h,/data-action="occasional-activate" data-id="maintenance-due"/);
  assert.doesNotMatch(h,/data-action="occasional-activate" data-id="occasional"/);
  assert.match(src,/!t\.done&&!scheduled\?button\('First'/);
