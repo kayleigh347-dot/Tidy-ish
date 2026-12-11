@@ -1,0 +1,37 @@
+import {PGlite} from '@electric-sql/pglite';
+import {readFile} from 'node:fs/promises';
+import assert from 'node:assert/strict';
+const db=new PGlite();
+const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
+const [owner,recipient,other,outside,house,house2,gift,second]=[1,2,3,4,10,11,20,21].map(id);
+await db.exec(`
+create role authenticated noinherit;
+create role anon noinherit;
+create schema auth;
+create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
+grant usage on schema auth to authenticated,anon;
+create schema tidyish_sync;
+grant usage on schema tidyish_sync to authenticated;
+create table tidyish_sync.households(id uuid primary key,owner_id uuid not null,payload jsonb not null default '{"tasks":[],"settings":[]}'::jsonb);
+create table tidyish_sync.members(household_id uuid references tidyish_sync.households(id),account_id uuid,primary key(household_id,account_id));
+create function tidyish_sync.is_member(house uuid) returns boolean language sql stable security definer set search_path='' as $$select exists (select 1 from tidyish_sync.members m where m.household_id=house and m.account_id=auth.uid())$$;
+insert into tidyish_sync.households(id,owner_id) values ('${house}','${owner}'),('${house2}','${outside}');
+insert into tidyish_sync.members values ('${house}','${owner}'),('${house}','${recipient}'),('${house}','${other}'),('${house2}','${outside}');
+`);
+await db.exec(await readFile(new URL('../development/private-gifts/schema.sql',import.meta.url),'utf8'));
+const role=async (user,name='authenticated')=>{await db.exec('reset role');await db.query("select set_config('request.jwt.claim.sub',$1,false)",[user||'']);await db.exec('set role '+name)};
+const query=(sql,args=[])=>db.query(sql,args);
+const rows=async()=> (await query('select * from public.tidyish_private_gifts order by id')).rows;
+const create=(g,h,r,title)=>query("insert into public.tidyish_private_gifts(id,household_id,recipient_account_id,recipient_label,occasion,event_date,title,price_pence) values ($1,$2,$3,'Recipient','christmas','2026-12-25',$4,1599) returning *",[g,h,r,title]);
+let n=0;async function check(name,f){await f();console.log('PASS '+(++n)+': '+name)}
+await check('authenticated member can create and read; secret never enters ordinary shared payload',async()=>{await role(owner);const x=await create(gift,house,recipient,'SECRET bike');assert.equal(x.rows[0].created_by,owner);assert.equal((await rows()).length,1);await db.exec('reset role');assert.doesNotMatch(JSON.stringify((await query('select payload from tidyish_sync.households')).rows),/SECRET bike/)});
+await check('recipient cannot list, fetch by ID, count, sum, update or delete',async()=>{await role(recipient);assert.deepEqual(await rows(),[]);assert.equal((await query('select count(*)::int n,coalesce(sum(price_pence),0)::int total from public.tidyish_private_gifts where id=$1',[gift])).rows[0].total,0);assert.equal((await query("update public.tidyish_private_gifts set title='revealed' where id=$1 returning id",[gift])).rows.length,0);assert.equal((await query('delete from public.tidyish_private_gifts where id=$1 returning id',[gift])).rows.length,0)});
+await check('recipient exclusion applies equally to the household owner',async()=>{await role(other);await create(second,house,owner,'SECRET for owner');assert.equal((await rows()).length,2);await role(owner);assert.deepEqual((await rows()).map(r=>r.id),[gift])});
+await check('unrelated household member and unauthenticated client cannot read',async()=>{await role(outside);assert.deepEqual(await rows(),[]);await role('', 'anon');await assert.rejects(rows(),/permission denied/);await role('');assert.deepEqual(await rows(),[])});
+await check('creation cannot target self, outside account, or another household',async()=>{await role(owner);for(const [h,r] of [[house,owner],[house,outside],[house2,outside]])await assert.rejects(create(id(90),h,r,'not permitted'),/row-level security|check constraint/);await assert.rejects(query("insert into public.tidyish_private_gifts(id,household_id,recipient_account_id,created_by,recipient_label,occasion,event_date,title) values ($1,$2,$3,$4,'A','christmas','2026-12-25','spoof')",[id(91),house,recipient,other]),/permission denied/)});
+await check('authorized member can edit using exact revision; stale write is ignored',async()=>{await role(other);let r=await query("update public.tidyish_private_gifts set status='wrapped' where id=$1 and revision=1 returning revision",[gift]);assert.equal(Number(r.rows[0].revision),2);r=await query("update public.tidyish_private_gifts set notes='stale' where id=$1 and revision=1 returning id",[gift]);assert.equal(r.rows.length,0);assert.equal((await rows()).find(x=>x.id===gift).status,'wrapped')});
+await check('cannot change recipient, household, creator, revision or original ID',async()=>{await role(other);for(const [column,value] of [['recipient_account_id',other],['household_id',house2],['created_by',other],['id',id(99)],['revision',99]])await assert.rejects(query('update public.tidyish_private_gifts set '+column+'=$1 where id=$2',[value,gift]),/permission denied/)});
+await check('removing membership revokes read and write access without losing gift',async()=>{await db.exec('reset role');await query('delete from tidyish_sync.members where household_id=$1 and account_id=$2',[house,other]);await role(other);assert.deepEqual(await rows(),[]);assert.equal((await query('delete from public.tidyish_private_gifts where id=$1 returning id',[gift])).rows.length,0);await role(owner);assert.equal((await rows()).find(x=>x.id===gift).status,'wrapped')});
+await check('ordinary board replacement cannot overwrite private rows',async()=>{await db.exec('reset role');await query("update tidyish_sync.households set payload='{\"tasks\":[],\"settings\":[]}'::jsonb where id=$1",[house]);await role(owner);assert.equal((await rows()).length,1);assert.equal((await rows())[0].title,'SECRET bike')});
+await check('authorized deletion is exact-ID/revision; recipient still sees no secret',async()=>{await role(owner);assert.equal((await query('delete from public.tidyish_private_gifts where id=$1 and revision=1 returning id',[gift])).rows.length,0);assert.equal((await query('delete from public.tidyish_private_gifts where id=$1 and revision=2 returning id',[gift])).rows.length,1);await role(recipient);assert.deepEqual((await rows()).map(r=>r.id),[second]);assert.equal((await rows())[0].recipient_account_id,owner)});
+await db.close();console.log('10/10 isolated PostgreSQL authorization checks passed');

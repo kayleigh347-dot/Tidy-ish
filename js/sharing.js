@@ -13,6 +13,93 @@ let liveChannel=null,liveHouseKey="",liveSubscribed=false,pendingNotice=false,re
 let remoteReadPending=false;
 let client=null,loading=null,session=null,houses=[],members=[],newMembers=[],people=[],busy=false,status='Not connected. Changes are saved in this browser.',statusError=false,timer=null,retryTimer=null,retryAttempt=0,retryTarget='',retryDeferred=false,invite='',conflicts=[],generation=0;
 const syncRetryDelays=[2000,5000,15000,30000,60000];
+const PG=window.TidyPrivateGifts;
+let privateGiftView=null,privateGiftRequest=0;
+function privateGiftClear(){privateGiftView=null;privateGiftRequest++;}
+function closePrivateGiftDialog(){
+ privateGiftClear();const editor=document.getElementById('editor');
+ if(editor?.querySelector('[data-private-gift-dialog]')){if(editor.open)U.closeDialog(true);editor.innerHTML='';}
+}
+function privateGiftScope(){
+ const state=U.getBoard().features.browserSync;
+ if(!project||!connectedToAccount(state,session?.user)||state.simpleSyncVersion!==1)return null;
+ return {house:state.house,account:state.account,generation};
+}
+function privateGiftGuard(c){
+ const current=privateGiftScope();
+ if(!current||PG.scope(current)!==PG.scope(c)||document.hidden)throw Error('Account or household changed. Reopen Surprise gifts.');
+}
+async function privateGiftContext(){
+ if(!PG||!navigator.onLine)throw Error('Surprise gifts require an online household connection.');
+ U.assertReadableBoard?.();
+ const current=privateGiftScope();if(!current)throw Error('Sign in and open your shared household to use Surprise gifts.');
+ const user=await verified();privateGiftGuard(current);
+ await refreshHouses();privateGiftGuard(current);
+ if(!houses.some(h=>h.id===current.house))throw Error('Household access is no longer available.');
+ const members=newMembers.filter(m=>m.houseId===current.house&&m.id!==user.id).map(m=>({id:m.id,name:m.email||'Household member'}));
+ return {...current,db:client,members};
+}
+const privateGiftStore=PG?.create({context:privateGiftContext,guard:privateGiftGuard});
+function privateGiftChoice(){
+ const c=privateGiftScope();if(!c)return '';
+ const members=newMembers.filter(m=>m.houseId===c.house&&m.id!==c.account);
+ if(!members.length)return '<p class="small">Refresh your household connection to enable hiding gifts from a member.</p>';
+ return '<div data-private-gift-dialog><p class="small">Optional: save as a surprise gift, kept outside the shared board.</p>'+U.select('Hide from this recipient’s household account','hideGiftFrom',[['','No — ordinary shared gift'],...members.map(m=>[m.id,m.email||'Household member'])],'')+'<p class="small">Surprise gifts require an online connection. Choose the actual recipient account, not just their name.</p></div>';
+}
+function privateGiftIdentity(){const c=privateGiftScope();return c?PG.scope(c):null;}
+function privateGiftDraft(row){
+ return {recipient_label:row.recipient_label,occasion:row.occasion,event_date:row.event_date,occasion_id:row.occasion_id,title:row.title,price:(Number(row.price_pence)/100).toFixed(2),status:row.status,no_wrapping:row.no_wrapping,link:row.link,notes:row.notes,stage:row.stage};
+}
+function privateGiftMoney(cents){return '£'+(Number(cents)/100).toFixed(2);}
+function privateGiftRow(row){
+ const status=({idea:'Idea',ordered:'Awaiting receipt',received:row.no_wrapping?'Received · no wrapping needed':'Needs wrapping',wrapped:'Wrapped'})[row.status]||'';
+ const actions=row.status==='ordered'?btn('Mark received','private-gift-receive',row.id,'ghost'):row.status==='received'&&!row.no_wrapping?btn('Mark wrapped','private-gift-wrap',row.id,'ghost'):row.status==='wrapped'?btn('Needs wrapping','private-gift-wrap',row.id,'ghost'):'';
+ return '<article class="data-completion gift-row"><strong>'+esc(row.title)+'</strong><span>'+esc(privateGiftMoney(row.price_pence))+'</span><span class="small">'+esc(status+(row.stage?' · '+row.stage:''))+'</span><div class="row">'+actions+btn('Edit','private-gift-edit',row.id,'ghost')+btn('Delete','private-gift-delete',row.id,'ghost')+'</div></article>';
+}
+async function openPrivateGifts(){
+ const token=++privateGiftRequest,result=await privateGiftStore.list();
+ if(token!==privateGiftRequest||privateGiftIdentity()!==result.scope||document.hidden)return;
+ const groups=new Map();
+ for(const row of result.rows){const key=JSON.stringify([row.recipient_account_id,row.recipient_label,row.occasion,row.event_date]);if(!groups.has(key))groups.set(key,[]);groups.get(key).push(row);}
+ const html=[...groups.values()].map(rows=>{
+  const first=rows[0],total=rows.filter(r=>r.status!=='idea').reduce((n,r)=>n+Number(r.price_pence),0);
+  return '<section>'+card('<h3>'+esc(first.recipient_label)+' · '+esc(first.occasion==='christmas'?'Christmas':'Birthday')+(first.event_date?' · '+esc(first.event_date):'')+'</h3><p class="small">Private purchased total: '+esc(Number.isSafeInteger(total)?privateGiftMoney(total):'Unavailable')+'</p>'+rows.map(privateGiftRow).join(''))+'</section>';
+ }).join('');
+ U.dialog('Surprise gifts','<div data-private-gift-dialog><p class="small">Only gifts you are authorised to see appear here. These gifts are kept outside ordinary household lists, backups and shared wrapping reminders. Past gifts stay here.</p>'+btn('＋ Add surprise gift','private-gift-add','','wide')+(html||'<p>No visible surprise gifts.</p>')+'</div>');
+ privateGiftView=result;
+}
+function privateGiftSelected(id){
+ if(!privateGiftView||privateGiftIdentity()!==privateGiftView.scope||document.hidden)throw Error('Reopen Surprise gifts.');
+ const row=privateGiftView.rows.find(r=>r.id===id);if(!row)throw Error('Gift no longer available.');return {row,scope:privateGiftView.scope};
+}
+function privateGiftEditor(existing=null){
+ const view=privateGiftView,c=privateGiftScope();if(!view||!c||PG.scope(c)!==view.scope)throw Error('Reopen Surprise gifts.');
+ const expected=view.scope,old=existing?privateGiftSelected(existing).row:null,id=old?.id||crypto.randomUUID();
+ const draft=old?privateGiftDraft(old):{recipient_label:'',occasion:'christmas',event_date:M.date().slice(0,4)+'-12-25',title:'',price:'0.00',status:'received'};
+ const recipient=old?'':U.select('Hide from household account','privateRecipient',[['','Choose actual recipient'],...view.members.map(m=>[m.id,m.name])],'');
+ const body='<div data-private-gift-dialog>'+recipient+field('Recipient name','recipient_label',draft.recipient_label,'text','required maxlength="100"')+U.select('Occasion','occasion',[['christmas','Christmas'],['birthday','Birthday']],draft.occasion)+field('Occasion date (optional for birthday)','event_date',draft.event_date||'','date')+field('Gift name','title',draft.title,'text','required maxlength="160"')+field('Price (£)','price',draft.price,'number','required min="0" step="0.01"')+U.select('Status','status',[['idea','Idea'],['ordered','Ordered'],['received','Received'],['wrapped','Wrapped']],draft.status)+U.check('No wrapping needed','no_wrapping',draft.no_wrapping===true)+field('Link','link',draft.link||'','url','maxlength="2000"')+U.area('Notes','notes',draft.notes||'')+field('Stage','stage',draft.stage||'','text','maxlength="100"')+'</div>';
+ U.dialog(old?'Edit surprise gift':'Add surprise gift',body,async fd=>{
+  const form=document.getElementById('modal-form');
+  const input={...Object.fromEntries(fd),occasion_id:old?.occasion_id||null,no_wrapping:fd.has('no_wrapping')};
+  if(old)await privateGiftStore.edit(old,input,expected);else await privateGiftStore.add(id,String(fd.get('privateRecipient')||''),input,expected);
+  if(privateGiftIdentity()!==expected||document.hidden||form!==document.getElementById('modal-form'))return;
+  U.closeDialog(true);await openPrivateGifts();
+ },{saveLabel:'Save privately'});
+}
+async function privateGiftStatus(id,status){
+ const {row,scope:expected}=privateGiftSelected(id);
+ const next=status==='wrap'?(row.status==='wrapped'?'received':'wrapped'):'received';
+ if(status==='wrap'&&(row.no_wrapping||!['received','wrapped'].includes(row.status))||status==='receive'&&row.status!=='ordered')throw Error('Gift status changed. Reopen Surprise gifts.');
+ await privateGiftStore.edit(row,{...privateGiftDraft(row),status:next},expected);
+ if(privateGiftIdentity()===expected&&!document.hidden)await openPrivateGifts();
+}
+function privateGiftDelete(id){
+ const {row,scope:expected}=privateGiftSelected(id);
+ U.dialog('Delete surprise gift?','<div data-private-gift-dialog><p>Remove this private gift? Other gift records are unchanged.</p></div>',async()=>{
+  await privateGiftStore.remove(row,expected);if(privateGiftIdentity()===expected&&!document.hidden){U.closeDialog(true);await openPrivateGifts();}
+ },{saveLabel:'Delete'});
+}
+
 // Invitation codes are issued by Supabase. A link only transports an existing code;
 // visiting it never grants access or imports a household automatically.
 const PENDING_INVITE_KEY='tidyish-v023-pending-invite'+(new URLSearchParams(location.search).get('qa')==='1'?'-qa':'');
@@ -66,6 +153,7 @@ function authSessionChanged(_event,next){
  const previous=session?.user?.id||'',current=next?.user?.id||'';
  session=next;
  if(previous===current)return;
+ closePrivateGiftDialog();
  const changedGeneration=++generation;
  // Lists and invitations belong to the previous authenticated identity.
  houses=[];members=[];newMembers=[];people=[];invite='';
@@ -645,7 +733,13 @@ const actions={
  'house-rename':()=>renameHousehold(),
  'house-refresh':()=>run(async()=>{await refreshHouses();statusChanged('Households refreshed. Choose one to preview.')}),
  'house-sync':()=>{U.assertReadableBoard?.();approve(U.getBoard().features.browserSync);listenForHouseholdChanges();return sync()},
- 'house-signout':()=>run(async()=>{generation++;clearTimeout(timer);stopListening();const db=await init(),{error}=await db.auth.signOut({scope:'local'});if(error)throw error;session=null;houses=[];people=[];members=[];newMembers=[];invite='';statusChanged('Signed out. All local work is kept.')}),
+ 'house-signout':()=>run(async()=>{closePrivateGiftDialog();generation++;clearTimeout(timer);stopListening();const db=await init(),{error}=await db.auth.signOut({scope:'local'});if(error)throw error;session=null;houses=[];people=[];members=[];newMembers=[];invite='';statusChanged('Signed out. All local work is kept.')}),
+ 'private-gifts-open':()=>openPrivateGifts(),
+ 'private-gift-add':()=>privateGiftEditor(),
+ 'private-gift-edit':el=>privateGiftEditor(el.dataset.id),
+ 'private-gift-receive':el=>privateGiftStatus(el.dataset.id,'receive'),
+ 'private-gift-wrap':el=>privateGiftStatus(el.dataset.id,'wrap'),
+ 'private-gift-delete':el=>privateGiftDelete(el.dataset.id),
  'house-invite':()=>run(async()=>{
   invite=''; // A failed reissue must not leave a possibly revoked link on screen.
   const house=U.getBoard().features.browserSync;
@@ -680,9 +774,10 @@ async function submit(form,fd){if(form.id==='house-signin')return run(async()=>{
  }
  const redirect=new URL('index.html',location.href).href,{error}=await db.auth.signInWithOtp({email,options:{emailRedirectTo:redirect,shouldCreateUser:false}});if(error)throw error;statusChanged('Check your email and open the newest sign-in link in this browser.');});if(form.id==='house-select')return run(()=>preview(String(fd.get('house'))));if(form.id==='house-join')return run(async()=>{const code=String(fd.get('code')).trim();if(!code)throw Error('Paste an invitation code.');let data;try{data=await callNew('join',{invite_code:code});}catch(e){if(project||!/Invite expired or invalid/i.test(e.message))throw e;data=await call('join',{invite_code:code});}await refreshHouses();clearPendingInvite();statusChanged('Invitation accepted. Preview the shared house before opening it.');if(data.houseId)await preview(data.houseId);});}
 function localBoardRestored(){
+ closePrivateGiftDialog();
  generation++;clearTimeout(timer);timer=null;clearTimeout(retryTimer);retryTimer=null;
  retryTarget='';retryAttempt=0;retryDeferred=false;pendingNotice=false;invite='';conflicts=[];people=[];
  stopListening();statusChanged('Backup saved locally. Sign in to restore into an owned household or create a new one from saved data.');
 }
-const api={init,panel,actions,submit,queue,sync,localBoardRestored,people:()=>people,transition:S.transition,_reconcile:reconcile,_protectRemoteRows:protectRemoteRows};window.TidySharing=api;conflicts=U.getBoard().features.browserSync?.conflicts||[];window.dispatchEvent(new Event('tidy-sharing-ready'));/* No 20-second polling. Refresh after local edits, remote changes, and reconnection. */window.addEventListener('online',()=>{if(retryTimer){clearTimeout(retryTimer);retryTimer=null;retryDeferred=true;}listenForHouseholdChanges();queue({immediate:true,remote:true});});window.addEventListener('offline',()=>{if(hasPendingChanges()&&approved(U.getBoard().features.browserSync))statusChanged(displayStatus());});document.getElementById('editor')?.addEventListener('close',()=>queue({immediate:true}));document.addEventListener('visibilitychange',()=>{if(!document.hidden){listenForHouseholdChanges();queue({remote:true});}});if(localStorage.getItem(AUTH_KEY))init().catch(e=>statusChanged(e.message,true));if(pendingInvite)U.navigate('settings',undefined,'household');U.onSyncStatus();
+const api={init,panel,actions,submit,queue,sync,localBoardRestored,privateGifts:{choice:privateGiftChoice,identity:privateGiftIdentity,add:(id,recipient,input,expected)=>privateGiftStore.add(id,recipient,input,expected),clear:privateGiftClear},people:()=>people,transition:S.transition,_reconcile:reconcile,_protectRemoteRows:protectRemoteRows};window.TidySharing=api;document.addEventListener('visibilitychange',()=>{if(document.hidden)closePrivateGiftDialog();});window.addEventListener('storage',e=>{if(e.key===U.storageKey||e.key===AUTH_KEY)closePrivateGiftDialog();});conflicts=U.getBoard().features.browserSync?.conflicts||[];window.dispatchEvent(new Event('tidy-sharing-ready'));/* No 20-second polling. Refresh after local edits, remote changes, and reconnection. */window.addEventListener('online',()=>{if(retryTimer){clearTimeout(retryTimer);retryTimer=null;retryDeferred=true;}listenForHouseholdChanges();queue({immediate:true,remote:true});});window.addEventListener('offline',()=>{if(hasPendingChanges()&&approved(U.getBoard().features.browserSync))statusChanged(displayStatus());});document.getElementById('editor')?.addEventListener('close',()=>queue({immediate:true}));document.addEventListener('visibilitychange',()=>{if(!document.hidden){listenForHouseholdChanges();queue({remote:true});}});if(localStorage.getItem(AUTH_KEY))init().catch(e=>statusChanged(e.message,true));if(pendingInvite)U.navigate('settings',undefined,'household');U.onSyncStatus();
 })();
