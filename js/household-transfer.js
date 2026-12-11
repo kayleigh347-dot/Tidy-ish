@@ -48,5 +48,21 @@
   if(typeof result?.[kind==='restore'?'restored':'saved']!=='boolean')throw Error('Household transfer response could not be confirmed.');
   return result;
  }
- const api={split,read,write};root.TidyHouseholdTransfer=api;if(typeof module!=='undefined')module.exports=api;
+ // An interrupted reply is not proof of a failed restore. Read the exact
+ // operation receipt, never initiate a second upload to check its outcome.
+ async function verifyRestore({remote,payload,operation,upload,readLatest,guard,equal}){
+  guard();
+  let result,writeError;
+  try{result=await upload();}catch(e){writeError=e;}
+  guard();
+  if(!writeError&&result?.restored===false)throw Error('Cloud data changed. Nothing replaced; reopen the review.');
+  let saved;
+  try{saved=await readLatest();}catch(e){guard();throw Error('Upload could not be verified. Your device data and recovery copy remain safe. Refresh the household before trying again. '+(e?.message||'Connection unavailable.'));}
+  guard();
+  if(saved?.house!==remote.house||saved?.account!==remote.account||saved.restoreOperation!==operation||saved.restoreEpoch!==remote.restoreEpoch+1||!Number.isSafeInteger(saved.revision)||saved.revision!==remote.revision+1||!equal(saved.payload,payload)){
+   throw Error('Upload could not be verified. Your device data and recovery copy remain safe. Refresh the household before trying again.'+(writeError?' '+(writeError.message||'Connection interrupted.'):''));
+  }
+  return saved;
+ }
+ const api={split,read,write,verifyRestore};root.TidyHouseholdTransfer=api;if(typeof module!=='undefined')module.exports=api;
 })(typeof window==='undefined'?globalThis:window);

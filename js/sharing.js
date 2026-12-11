@@ -695,10 +695,9 @@ async function simpleUpload(useFile=false){
     const anticipated={...remote,payload:plan.payload,restoreEpoch:remote.restoreEpoch+1,restoreOperation:operation};
     const next=Restore.installOwner(plan.source,anticipated,project);
     await preserveRestoreDevice(snapshot,next,operation);sameRestoreSource(snapshot,user.id,house);
-    const result=await boundedWrite(remote,plan.payload,'restore',operation,()=>sameRestoreSource(snapshot,user.id,house));
-    if(!result.restored)throw Error('Cloud data changed. Nothing replaced.');
-    const saved=await load(house);
-    if(saved.restoreOperation!==operation||saved.restoreEpoch!==anticipated.restoreEpoch||!S.equal(saved.payload,plan.payload))throw Error('Upload not yet verified. Your device data and recovery copy remain safe.');
+    const saved=await window.TidyHouseholdTransfer.verifyRestore({remote,payload:plan.payload,operation,
+     upload:()=>boundedWrite(remote,plan.payload,'restore',operation,()=>sameRestoreSource(snapshot,user.id,house)),
+     readLatest:()=>load(house),guard:()=>sameRestoreSource(snapshot,user.id,house),equal:S.equal});
     sameRestoreSource(snapshot,user.id,house);
     await installRestoredBoard(Restore.installOwner(plan.source,saved,project),saved);
     U.closeDialog(true);statusChanged('Your saved data is synced. Share this household with Andy.');

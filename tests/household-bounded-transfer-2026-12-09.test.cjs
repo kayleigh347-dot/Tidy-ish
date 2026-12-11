@@ -52,6 +52,6 @@ test('newer subtask edit wins independent of device while distinct task edit sur
 });
 test('new setup UI has one owner import and shared open flow and still checks membership and exact readback',()=>{
  const s=fs.readFileSync(require.resolve('../js/sharing.js'),'utf8');
- a.match(s,/house-simple-upload/);a.match(s,/house-simple-open/);a.match(s,/S\.equal\(saved\.payload,plan\.payload\)/);
+ a.match(s,/house-simple-upload/);a.match(s,/house-simple-open/);a.match(s,/TidyHouseholdTransfer\.verifyRestore\(\{remote,payload:plan\.payload,operation/);a.match(s,/readLatest:\(\)=>load\(house\),guard:.*equal:S\.equal/);
  a.match(s,/if\(!remoteReadPending&&!hasPendingChanges/);a.match(s,/state.simpleSyncVersion!==1/);a.match(s,/next.features.browserSync.simpleSyncVersion=1/);a.match(s,/Use your one shared household instead/);
 });
