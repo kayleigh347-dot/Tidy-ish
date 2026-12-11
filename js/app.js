@@ -5,24 +5,24 @@ const SW=window.TidySeasonalWorkflow, TIMER_ALARM_AUDIO=window.TidyTimerAlarmAud
 const M=window.TidyModel, S=window.TidySchedule, OCAL=window.TidyOwnerCalendar, B=window.TidyBackup, D=window.TidyDrag, Q=window.TidyQuestUI, CQ=window.TidyQuestFocus, TIME=window.TidyQuestTime, FTOOLS=window.TidyFocusTools, L=window.TidyQuestLibrary, MEM=window.TidyQuestMemory, REC=window.TidyQuestRecommendations, CARE=window.TidyCare, CW=window.TidyCustomWarnings, OCC=window.TidyOccasional, LOC=window.TidyLocationBook, TSC=window.TidyStorageCodec, KEY='tidyish-html-v023-board-v1'+(new URLSearchParams(location.search).get('qa')==='1'?'-qa':''), $=s=>document.querySelector(s), esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // Green feedback is a transient presentation state, never the undo record itself.
 const quickFeedback=new Map();let lastCustomLaundryAttention='';
-let grindSection='cat',calendarOffset=0,dataPeriod='30',dataRoom='all',dataVisible=12,dataView='overview',dataDay=window.TidyTaskData?.todayDay()||M.date(),dataTaskId='',calendarView='plan',giftView='christmas',giftPersonTab='all',giftStatusTab='needs-wrap';
+let grindSection='cat',calendarOffset=0,dataPeriod='30',dataRoom='all',dataVisible=12,dataView='overview',dataDay=window.TidyTaskData?.todayDay()||M.date(),dataTaskId='',giftView='christmas',giftPersonTab='all',giftStatusTab='needs-wrap';
 let dataRange='month',dataRangeStart='',dataRangeEnd='',dataMember='all',dataTaskFilter='all',dataChartMode='activity',dataChartSelection=null,dataTaskSearch='',dataReturnScroll=0,dataSearchFrame=0,dataHistoryReturnContext=null,dataFiltersOpen=typeof window.matchMedia==='function'?window.matchMedia('(min-width: 601px)').matches:true,dataOrphanVisible=12,dataOrphanDetailsOpen=false,dataOneoffDetailsOpen=false,dataTaskSort='recent';
 let christmasGiftId='',christmasPerson='all';
-let activityLoadPromise=null,activityLoadAttempted=false,activityLoadError='',pendingActivityDate='';
+let activityLoadPromise=null,activityLoadAttempted=false,activityLoadError='';
 let libraryQuery='',libraryRoom='all',libraryKind='all',libraryPriority='all',libraryTag='',libraryTab='saved',roomSavedSort='attention';
 let roomSavedSelection=new Set(),roomSavedSelectionRoom='';
 let dataMeterView='clean',daybookDate='',dailyLogViewState=null,dailyLogPageInstance=null,dailyLogLaundryInstances=[];
 const dailyLogSnapshotListeners=new WeakMap();
-function activityReady(){return !!(window.TidyActivityData&&window.TidyActivityCalendar&&window.TidyActivityHost);}
+function activityReady(){return !!(window.TidyActivityData&&window.TidyActivityHost);}
 function ensureActivity(){
  if(activityReady()||activityLoadPromise||activityLoadAttempted)return;
  activityLoadAttempted=true;
  activityLoadPromise=(async()=>{
-  for(const [globalName,path] of [['TidyActivityData','activity-calendar-data.js'],['TidyActivityCalendar','activity-calendar.js'],['TidyActivityHost','activity-calendar-host.js']]){
+  for(const [globalName,path] of [['TidyActivityData','activity-calendar-data.js'],['TidyActivityHost','activity-calendar-host.js']]){
    if(window[globalName])continue;
    await new Promise((resolve,reject)=>{
     const script=document.createElement('script');script.async=false;
-    script.src='js/'+path+'?v=20261101-calendar-data-gifts3-contexthelp1';
+    script.src='js/'+path+'?v=20261211-unifiedcalendar1';
     script.onload=()=>window[globalName]?resolve():reject(Error(path+' did not initialise'));
     script.onerror=()=>reject(Error('Could not load '+path+' from your local site'));
     document.head.appendChild(script);
@@ -30,16 +30,9 @@ function ensureActivity(){
   }
   if(!activityReady())throw Error('The diary scripts did not initialise.');
   activityLoadError='';
-  if(pendingActivityDate){window.TidyActivityHost.jumpTo(pendingActivityDate);pendingActivityDate='';}
+
   render();
  })().catch(error=>{activityLoadError=String(error.message||error);render();}).finally(()=>{activityLoadPromise=null;});
-}
-function openActivityDate(date){
- if(!/^\d{4}-\d{2}-\d{2}$/.test(date))return;
- calendarView='activity';route='calendar';
- if(activityReady())window.TidyActivityHost.jumpTo(date);
- else pendingActivityDate=date;
- render();window.scrollTo(0,0);
 }
 
 // Stage 10A: preview settings live only in memory. No board writes or storage changes.
@@ -862,7 +855,7 @@ function helpPage(){
 function openContextHelp(){
  if(editor.open)return;
  if(route==='help'){const index=app.querySelector('.help-index');if(index){index.open=true;index.scrollIntoView?.({block:'nearest'});}return;}
- const topic=window.TidyHelp.topicFor({route,tab,doingTab,libraryTab,settingsTab,dataView,calendarView,organiserTab,grindSection,dataTaskId});
+ const topic=window.TidyHelp.topicFor({route,tab,doingTab,libraryTab,settingsTab,dataView,organiserTab,grindSection,dataTaskId});
  const depth=rememberBackState();helpTopic=topic;route='help';
  try{window.history.pushState({tidyishBack:backState(depth+1)},'',window.location.href);}catch{}
  render();window.scrollTo(0,0);
@@ -911,23 +904,21 @@ function calendarToday(){return window.TidyActivityData?.today()||new Date().toL
 function calendarPage(){
   if(!S)return card('Scheduling module unavailable. Current saved tasks are unchanged.');
   if(!activityReady())ensureActivity();
-  const views=tabs([['plan','Plan'],['activity','Activity']],calendarView,'calendar-view','nested');
-  if(calendarView==='activity')return `<section class="calendar-view">${views}${activityReady()?'<div id="tidyish-activity-calendar" aria-label="Your task activity diary"></div>':`<p class="error">${activityLoadError?esc(activityLoadError):'Loading Activity Calendar…'} ${activityLoadError?button('Retry','activity-retry','','ghost'):''}</p>`}</section>`;
   const {month,from,days,plan}=plannedMonth(),lookup=new Map(plan.days.map(d=>[d.date,d])),birthdayGifts=(board.features.gifts||[]).filter(g=>g.occasion==='birthday'&&/^\d{4}-\d{2}-\d{2}$/.test(g.eventDate||''));
   const today=calendarToday(),history=activityReady()?window.TidyActivityHost.monthSummary(dailyLogHistoryBoard(),from.slice(0,7)):{};
   const leading=(new Date(from+'T12:00:00').getDay()+6)%7;
   const cells=Array.from({length:leading},()=>'<span class="calendar-spacer" aria-hidden="true"></span>').join('')+
   Array.from({length:days},(_,i)=>{
-   const day=S.addDays(from,i),past=day<today,activity=day<=today?history[day]:null;
+   const day=S.addDays(from,i),past=day<today,activity=history[day]||null;
    const entry=lookup.get(day),total=past?0:(entry?.items.length||0),kinds=new Set((entry?.items||[]).map(row=>{const task=board.tasks.find(t=>t.id===row.taskId);return !task?'':row.seasonalPlan||OCC?.isSeasonal(task)?'seasonal':OCC?.isOccasional(task)?'occasional':'';}));
    const birthdays=[...birthdayGifts.filter(g=>g.eventDate.slice(5)===day.slice(5)),...(SW?.birthdayMarks(board)||[]).filter(g=>g.date===day).map(g=>({recipient:g.name}))],birthdaySymbol=birthdays.length?`<span class="calendar-kind-symbol birthday" aria-label="Birthday: ${esc(birthdays.map(g=>g.recipient).join(', '))}" title="Birthday: ${esc(birthdays.map(g=>g.recipient).join(', '))}">🎂</span>`:'';
    const appointments=M.organiserRows(board,'appointments').filter(r=>r.date===day);
-   const taskSymbols=`${kinds.has('occasional')?'<span class="calendar-kind-symbol" aria-label="Occasional task" title="Occasional task">✦</span>':''}${kinds.has('seasonal')?'<span class="calendar-kind-symbol seasonal" aria-label="Seasonal task" title="Seasonal task">🍂</span>':''}${birthdaySymbol}${appointments.length?'<span class="calendar-kind-symbol organiser-appointment-symbol" aria-label="'+appointments.length+' appointments" title="Appointments">▣</span>':''}`;
-   const symbol=activity?.symbol?`<span class="calendar-activity-symbol" aria-hidden="true">${esc(activity.symbol)}</span>`:'';
-   const art=activity?.count&&!symbol?`<span class="calendar-activity-portrait ring-${esc(activity.ring)}"><img src="${asset('activity-calendar/'+activity.art)}" alt="" loading="lazy"></span>`:'';
+   const taskSymbols=`${kinds.has('occasional')?'<span class="calendar-kind-symbol" aria-label="Occasional task" title="Occasional task">✦</span>':''}${kinds.has('seasonal')?'<span class="calendar-kind-symbol seasonal" aria-label="Seasonal task" title="Seasonal task">🍂</span>':''}${birthdaySymbol}${appointments.length&&activity?.symbol!=='▣'?'<span class="calendar-kind-symbol organiser-appointment-symbol" aria-label="'+appointments.length+' appointments" title="Appointments">▣</span>':''}`;
+   const symbol=activity?.symbol&&!(day>today&&!F().activityDiary?.annotations?.[day])?`<span class="calendar-activity-symbol" aria-hidden="true">${esc(activity.symbol)}</span>`:'';
+   const art=activity?.count?`<span class="calendar-activity-portrait ring-${esc(activity.ring)}"><img src="${asset('activity-calendar/'+activity.art)}" alt="" loading="lazy"></span>`:'';
    const mark=past&&!activity?.marked?'<span class="calendar-empty-mark" aria-hidden="true">＋</span>':'';
-   const description=(day===today?'Today':past?(activity?.count?`${activity.count} completed tasks`:(activity?.occasion||'Blank day; choose a personal symbol')):`${total} selected calendar tasks`)+(birthdays.length?`; birthday: ${birthdays.map(g=>g.recipient).join(', ')}`:'')+(appointments.length?'; '+appointments.length+' appointments':'');
-   return button(`<strong>${i+1}</strong>${symbol||art||mark}${taskSymbols}${activity?.count?`<span class="activity-count">${activity.count} done</span>`:''}${total?`<span class="count">${total} planned</span>`:''}`,'calendar-day',day,'calendar-day'+(day===today?' today':'')+(past?' calendar-past':''),`aria-label="${esc(dayHeading(day))}: ${esc(description)}"`);
+   const description=(day===today?'Today':past?(activity?.count?`${activity.count} completed tasks`:(activity?.occasion||'Blank day; choose a personal symbol')):`${total} selected calendar tasks`)+(activity?.occasion?'; '+activity.occasion:'')+(birthdays.length?`; birthday: ${birthdays.map(g=>g.recipient).join(', ')}`:'')+(appointments.length?'; '+appointments.length+' appointments':'');
+   return button(`<strong>${i+1}</strong>${symbol}${art||(!symbol?mark:'')}${taskSymbols}${activity?.count?`<span class="activity-count">${activity.count} done</span>`:''}${total?`<span class="count">${total} planned</span>`:''}`,'calendar-day',day,'calendar-day'+(day===today?' today':'')+(past?' calendar-past':''),`aria-label="${esc(dayHeading(day))}: ${esc(description)}"`);
   }).join('');
   const message=activityLoadError?`<p class="error">Activity portraits couldn't load: ${esc(activityLoadError)} ${button('Try again','activity-retry','','ghost')}</p>`:!activityReady()?'<p class="calendar-footnote">Loading past activity symbols…</p>':'';
   // Show the next year of due dates, grouped into compact month accordions.
@@ -940,19 +931,40 @@ function calendarPage(){
   const orderedMonths=[...monthGroups.entries()].sort(([a],[b])=>a.localeCompare(b));
   const monthList=orderedMonths.map(([key,rows],index)=>`<details class="calendar-occasion-month" ${index===0?'open':''}><summary>${esc(new Date(`${key}-15T12:00:00`).toLocaleDateString('en-GB',{month:'long',year:'numeric'}))}<span class="small">${rows.length}</span></summary>${rows.sort((a,b)=>a.due.localeCompare(b.due)||a.task.title.localeCompare(b.task.title)).map(({task:t,due})=>`<div class="calendar-occasion-row"><time datetime="${esc(due)}">${esc(new Date(`${due}T12:00:00`).toLocaleDateString('en-GB',{day:'numeric',weekday:'short'}))}</time><strong>${esc(t.title)}</strong><span class="small">${esc(room(t.room)?.name||'Whole house')}${OCC?.isSeasonal(t)?' · Seasonal':t.seasonMonth?' · Seasonal maintenance':''}${t.paused?' · Paused':''}</span></div>`).join('')}</details>`).join('');
   const upcoming=card(`<div class="row spread"><h3>Occasional &amp; seasonal (${upcomingPlan.sourceTaskCount})</h3><div class="row">${button('View / edit all','navigate','schedule','ghost')}</div></div>${monthList||'<p class="small">No dated occasional or seasonal tasks in the next year.</p>'}${undated.length?'<h4>Date not set</h4>'+undated.map(t=>'<p>'+esc(t.title)+' '+button('Set date','occasional-edit',t.id,'ghost')+'</p>').join(''):''}`);
-  return `<section class="calendar-view">${views}<div class="calendar-month-head">${button('‹','calendar-month-prev','','ghost','aria-label="Previous month"')}<h2>${esc(month.toLocaleDateString('en-GB',{month:'long',year:'numeric'}))}</h2>${button('›','calendar-month-next','','ghost','aria-label="Next month"')}</div><div class="calendar-grid">${['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(s=>`<strong class="calendar-heading">${s}</strong>`).join('')}${cells}</div><p class="calendar-footnote"><span>✦ Occasional</span> · <span>🍂 Seasonal</span> · <span>🎂 Birthday</span> · <span>▣ Appointment</span></p>${message}${upcoming}${button('🎁 Gift tracker','navigate','gifts','ghost wide')}</section>`;
+  const a=activityReady()?window.TidyActivityHost.analysis(dailyLogHistoryBoard()):null;
+  const coverage=a?window.TidyActivityData.monthInfo(a,from.slice(0,7)):null,momentum=a?window.TidyActivityData.streak(a):null,legacy=activityReady()?window.TidyActivityHost.legacyNotes(board):null;
+  const diagnostics=a&&(a.undated||a.missingIds||a.future)?detail('Calendar record warnings','<p>'+a.undated+' invalid or undated · '+a.missingIds+' missing IDs · '+a.future+' future records. Original history is kept.</p>'):'';
+  const summary=coverage?`<div class="row spread calendar-summary"><span>${coverage.covered} / ${coverage.total} days marked${coverage.star?' ✦':''}</span><span>${momentum.count} day momentum</span></div>`:'';
+  return `<section class="calendar-view"><div class="calendar-month-head">${button('‹','calendar-month-prev','','ghost','aria-label="Previous month"')}<h2>${esc(month.toLocaleDateString('en-GB',{month:'long',year:'numeric'}))}</h2>${button('›','calendar-month-next','','ghost','aria-label="Next month"')}</div>${summary}<div class="calendar-grid">${['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(s=>`<strong class="calendar-heading">${s}</strong>`).join('')}${cells}</div><p class="calendar-footnote"><span>✦ Occasional</span> · <span>🍂 Seasonal</span> · <span>🎂 Birthday</span> · <span>▣ Appointment</span></p>${message}${diagnostics}${legacy?.issue?'<p class="error">'+esc(legacy.issue)+'</p>':''}${legacy?.count?button('Review local diary import ('+legacy.count+')','calendar-import-diary','','ghost wide'):''}${upcoming}${button('🎁 Gift tracker','navigate','gifts','ghost wide')}</section>`;
 }
 function calendarChoose(){occasionalEditor();}
 function calendarDay(iso){
-  if(iso<calendarToday()){
-   dialog(dayHeading(iso),organiserAppointments(iso)+(OCC?.dueTasks(board)||[]).filter(t=>OCC.reminderDate(t)===iso).map(occasionalReminderRow).join('')+`<div class="calendar-daybook" data-daily-log-calendar-snapshot data-date="${esc(iso)}"></div><div class="row">${button('Activity symbols and notes','calendar-view-activity',iso,'ghost')}${button('Open Daily Log','daily-log-open',iso,'ghost')}</div>`);
-   renderCalendarDailyLogSnapshot(editor.querySelector('[data-daily-log-calendar-snapshot]'),iso);return;
-  }
-  const entry=plannedMonth().plan.days.find(d=>d.date===iso);
-  const rows=entry?.items.map(t=>`<div class="calendar-detail-row"><div class="grow"><strong>${esc(t.title)}</strong><div class="small">${esc(room(t.room)?.name||'General')}${t.minutes!=null?' · '+esc(TIME.formatMinutes(t.minutes)):''}${t.paused?' · Paused':''}</div></div>${t.seasonalPlan||OCC.isSeasonal(task(t.taskId))?button('View Seasonal','navigate','seasonal','ghost'):OCC.ready(board,task(t.taskId))?button('Add to task list','occasional-activate',t.taskId,'primary'):button('Edit reminder','occasional-edit',t.taskId,'ghost')}</div>`).join('')||'<p>No suggested tasks on this date.</p>';
-  const todayButton=iso===calendarToday()?`<div class="row">${button('View today’s completed activity','calendar-view-activity',iso,'ghost')}</div>`:'';
-  dialog(dayHeading(iso),organiserAppointments(iso)+rows+todayButton+`<div class="calendar-daybook" data-daily-log-calendar-snapshot data-date="${esc(iso)}"></div><div class="row">${button('Open Daily Log','daily-log-open',iso,'ghost')}</div>`);
-  renderCalendarDailyLogSnapshot(editor.querySelector('[data-daily-log-calendar-snapshot]'),iso);
+ const A=window.TidyActivityData,H=window.TidyActivityHost;
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(iso)||A&&!A.validDay(iso))return;
+ const today=calendarToday(),past=iso<today,entry=plannedMonth().plan.days.find(d=>d.date===iso);
+ const d=activityReady()?A.dayInfo(H.analysis(dailyLogHistoryBoard()),iso):null;
+ const rows=past?(OCC?.dueTasks(board)||[]).filter(t=>OCAL.eligible(t)&&OCC.reminderDate(t)===iso).map(occasionalReminderRow).join(''):(entry?.items||[]).map(t=>`<div class="calendar-detail-row"><div class="grow"><strong>${esc(t.title)}</strong><div class="small">${esc(room(t.room)?.name||'General')}${t.minutes!=null?' · '+esc(TIME.formatMinutes(t.minutes)):''}${t.paused?' · Paused':''}</div></div>${t.seasonalPlan||OCC.isSeasonal(task(t.taskId))?button('View Seasonal','navigate','seasonal','ghost'):OCC.ready(board,task(t.taskId))?button('Add to task list','occasional-activate',t.taskId,'primary'):button('Edit reminder','occasional-edit',t.taskId,'ghost')}</div>`).join('');
+ const history=d&&iso<=today?`<section class="calendar-day-history"><h3>Completed tasks (${d.count}) · ${d.points} points</h3>${d.wins.map(w=>`<div class="row spread"><span>${esc(w.title)}<small> · ${esc(room(w.room)?.name||A.roomName(w.room))}</small></span>${button('Edit','data-edit-completion',w.id,'ghost')}</div>`).join('')}${button('＋ Add completed tasks','calendar-add-completions',iso,'wide ghost')}</section>`:'';
+ const symbol=d?.occasion?`<p>${esc(d.occasion.symbol)} ${esc(d.occasion.description)}</p>`:'';
+ dialog(dayHeading(iso),organiserAppointments(iso)+(rows?`<section><h3>Planned tasks</h3>${rows}</section>`:'')+symbol+(activityReady()?button(F().activityDiary?.annotations?.[iso]?'Edit day symbol':'＋ Day symbol','calendar-day-symbol',iso,'wide ghost'):'')+history+`<div class="calendar-daybook" data-daily-log-calendar-snapshot data-date="${esc(iso)}"></div><div class="row">${button('Open Daily Log','daily-log-open',iso,'ghost')}</div>`);
+ renderCalendarDailyLogSnapshot(editor.querySelector('[data-daily-log-calendar-snapshot]'),iso);
+}
+function calendarSymbolEditor(iso){
+ const A=window.TidyActivityData,H=window.TidyActivityHost;if(!activityReady()||!A.validDay(iso))return;
+ const old=F().activityDiary?.annotations?.[iso],d=A.dayInfo(H.analysis(dailyLogHistoryBoard()),iso);
+ const options=Object.entries(A.OCCASIONS).filter(([key])=>iso>calendarToday()?key==='appointment'||key===old?.type:!d.count||!['rest','outing','holiday'].includes(key)||key===old?.type);
+ dialog('Day symbol · '+dayHeading(iso),select('Symbol','type',[['','None'],...options.map(([key,a])=>[key,a.symbol+' '+a.description])],old?.type||'')+field('Custom symbol (if selected)','symbol',old?.type==='custom'?old.symbol:'✦','text','maxlength="24"')+field('Note (optional)','description',old?.description||'','text','maxlength="80"'),fd=>{
+  if(pendingExternal)throw Error('Calendar changed. Reopen this day.');
+  const type=String(fd.get('type')||'');
+  if(change(b=>{const history=window.TidyDailyLogCore?.projectCompletionDates(b,{schemaVersion:1,records:b.features.dailyLogRecords,rewashes:b.features.dailyLogRewashes})||b;b.features.activityDiary=H.saveDay(history,iso,type?{type,symbol:fd.get('symbol'),description:fd.get('description')}:null);})){closeDialog(true);calendarDay(iso);}
+ },{saveLabel:'Save symbol'});
+}
+function calendarAddCompletions(iso){
+ if(iso>calendarToday())return;
+ dialog('Add completed tasks · '+dayHeading(iso),select('Room','room',rooms().filter(r=>!r.archived).map(r=>[r.id,r.name]),roomId)+'<label class="field">Tasks (one per line)<textarea name="titles" rows="6" required maxlength="7500"></textarea></label>',fd=>{
+  if(pendingExternal)throw Error('Tasks changed. Reopen this day.');
+  if(change(b=>{window.TidyTaskData.addCalendarCompletions(b,{day:iso,roomId:String(fd.get('room')),titles:fd.get('titles')},M,window.TidyDailyLogCore);if(activityReady()){const A=window.TidyActivityData,history=window.TidyDailyLogCore.projectCompletionDates(b,{schemaVersion:1,records:b.features.dailyLogRecords,rewashes:b.features.dailyLogRewashes}),d=window.TidyActivityHost.analysis(history);b.features.activityDiary.earned=A.earnedMonths(d);}})){closeDialog(true);calendarDay(iso);}
+ },{saveLabel:'Record completed tasks'});
 }
 // Stage 10C · Draft-only guided Schedule Maker, recovered from the earlier calendar reference.
 function managementRoomGroups(items,renderItem,roomIdOf=t=>t.room,renderRows=rows=>rows.map(renderItem).join('')){
@@ -1769,10 +1781,10 @@ function pageHeading(title){
  const library=route==='library'&&!!L,custom=libraryTab==='custom',showAdd=library&&!['occasional','seasonal'].includes(libraryTab);
  return `<div class="top-page-line${library?' library-page-line':''}">${button('‹ Back','nav-back','','page-back', 'aria-label="Go back"')}${title?`<h1>${title}</h1>`:''}${showAdd?button(custom?'＋ Make new task':'＋ Add reusable task',custom?'add-task':'new-template','','primary library-header-add'):''}</div>`;
 }
-function render(){if(Q&&['focus','clearway','doing-focus'].includes(route))Q.ensureView(board,roomId,route==='clearway'?'clear':'focus',route==='doing-focus'?'doing':'room');seasonalMaintain();applySeasonalTheme();const y=window.scrollY;unmountDailyLogViews();window.TidyActivityHost?.unmount();document.body.classList.toggle('reduce-motion',F().reduceMotion);document.body.classList.toggle('kayleigh-writing-active',route!=='settings');const title={gifts:'Gift tracker','christmas-gifts':'Gift tracker','christmas-wrap':'Wrapping',seasonal:'Seasonal',doing:'Doing Now',side:'Side tasks',laundry:'Laundry','laundry-settings':'Laundry setup & editing',manage:'Settings',schedule:'Manage occasional jobs','focus-hub':'Focus',focus:'Room Focus',clearway:'Clear the Way','doing-focus':'Doing Now Focus',library:'Task Library',locations:'Where Does This Live?',data:'Data',calendar:'Calendar',organiser:'Household organiser',settings:'Settings',help:'Help',backup:'Backup & custom tasks',more:'More'}[route]||'';const r=['room','focus','clearway'].includes(route)?room(roomId):null;const header=r?.header?`headers/${r.header}`:'headers/Tidy-ish.png';let content=route==='gifts'?giftTrackerPage():['christmas-gifts','christmas-wrap'].includes(route)?christmasGiftPage():route==='seasonal'?seasonalHubPage():route==='home'?home():route==='room'?roomPage():route==='doing'?doingPage():route==='side'?sidePage():route==='calendar'?calendarPage():route==='organiser'?organiserPage():route==='data'?dataPage():route==='schedule'?schedulePage():route==='grind'?dailyGrindPage():route==='focus-hub'?focusHubPage():route==='focus'||route==='clearway'||route==='doing-focus'?(Q?Q.content(board):'<p>Task Focus unavailable</p>'):route==='laundry'?laundryPage():route==='laundry-settings'?laundryPage(true):route==='locations'?locationBookPage():route==='library'?questLibraryPage():route==='settings'?settingsPage():route==='help'?helpPage():route==='more'?morePage():morePage();const cleaningTop=cleaningClockTop();app.innerHTML=`${route==='home'?(cleaningTop?`<header class="top cleaning-home-top" data-cleaning-home-top>${globals(true)}${cleaningTop}</header>`:globals(true)):`<header class="top${r?.id==='master'?' master-bedroom-header':''}"><div class="brand">${compactHeader(header,r?'Tidy-ish · '+r.name:'Tidy-ish')}${globals()}</div>${pageHeading(title)}${cleaningTop}${roomSavedBulkToolbar()}</header>`}<main class="${route==='home'?'home-main':''}">${storageError?`<p class="error">Saved data could not be opened. Do not clear browser storage or replace your backups. ${esc(storageError)}</p>${button('Download original recovery file','export-raw-recovery','','wide ghost')}`:''}${content}</main>${footer()}`;// If the optional picture is unavailable, keep six visible, usable text tabs.
+function render(){if(Q&&['focus','clearway','doing-focus'].includes(route))Q.ensureView(board,roomId,route==='clearway'?'clear':'focus',route==='doing-focus'?'doing':'room');seasonalMaintain();applySeasonalTheme();const y=window.scrollY;unmountDailyLogViews();document.body.classList.toggle('reduce-motion',F().reduceMotion);document.body.classList.toggle('kayleigh-writing-active',route!=='settings');const title={gifts:'Gift tracker','christmas-gifts':'Gift tracker','christmas-wrap':'Wrapping',seasonal:'Seasonal',doing:'Doing Now',side:'Side tasks',laundry:'Laundry','laundry-settings':'Laundry setup & editing',manage:'Settings',schedule:'Manage occasional jobs','focus-hub':'Focus',focus:'Room Focus',clearway:'Clear the Way','doing-focus':'Doing Now Focus',library:'Task Library',locations:'Where Does This Live?',data:'Data',calendar:'Calendar',organiser:'Household organiser',settings:'Settings',help:'Help',backup:'Backup & custom tasks',more:'More'}[route]||'';const r=['room','focus','clearway'].includes(route)?room(roomId):null;const header=r?.header?`headers/${r.header}`:'headers/Tidy-ish.png';let content=route==='gifts'?giftTrackerPage():['christmas-gifts','christmas-wrap'].includes(route)?christmasGiftPage():route==='seasonal'?seasonalHubPage():route==='home'?home():route==='room'?roomPage():route==='doing'?doingPage():route==='side'?sidePage():route==='calendar'?calendarPage():route==='organiser'?organiserPage():route==='data'?dataPage():route==='schedule'?schedulePage():route==='grind'?dailyGrindPage():route==='focus-hub'?focusHubPage():route==='focus'||route==='clearway'||route==='doing-focus'?(Q?Q.content(board):'<p>Task Focus unavailable</p>'):route==='laundry'?laundryPage():route==='laundry-settings'?laundryPage(true):route==='locations'?locationBookPage():route==='library'?questLibraryPage():route==='settings'?settingsPage():route==='help'?helpPage():route==='more'?morePage():morePage();const cleaningTop=cleaningClockTop();app.innerHTML=`${route==='home'?(cleaningTop?`<header class="top cleaning-home-top" data-cleaning-home-top>${globals(true)}${cleaningTop}</header>`:globals(true)):`<header class="top${r?.id==='master'?' master-bedroom-header':''}"><div class="brand">${compactHeader(header,r?'Tidy-ish · '+r.name:'Tidy-ish')}${globals()}</div>${pageHeading(title)}${cleaningTop}${roomSavedBulkToolbar()}</header>`}<main class="${route==='home'?'home-main':''}">${storageError?`<p class="error">Saved data could not be opened. Do not clear browser storage or replace your backups. ${esc(storageError)}</p>${button('Download original recovery file','export-raw-recovery','','wide ghost')}`:''}${content}</main>${footer()}`;// If the optional picture is unavailable, keep six visible, usable text tabs.
 // Simplified SVG icons require no image-loading fallback.
 if(route==='focus'||route==='doing-focus'){const main=document.querySelector('main');if(main)main.insertAdjacentHTML('beforeend',focusBreakPanel());}
-if(route==='calendar'&&calendarView==='activity'&&!storageError)window.TidyActivityHost?.mount(document.getElementById('tidyish-activity-calendar'),dailyLogHistoryBoard(),activityDiary=>change(b=>{b.features.activityDiary=activityDiary;}));mountDailyLogViews();const dailyLogSnapshot=editor.querySelector('[data-daily-log-calendar-snapshot]');if(dailyLogSnapshot)renderCalendarDailyLogSnapshot(dailyLogSnapshot,dailyLogSnapshot.dataset.date);window.scrollTo(0,y);lastLaundryAttention=F().laundry.filter(l=>M.laundryNeedsAttention(l)).map(l=>`${l.slot}:${M.laundryReminderPaused(l)}`).sort().join(',');lastCustomLaundryAttention=customLaundryAttentionSignature();lastCareAttention=careAttentionSignature();lastCustomAttention=customAttentionSignature();updateClocks();}
+mountDailyLogViews();const dailyLogSnapshot=editor.querySelector('[data-daily-log-calendar-snapshot]');if(dailyLogSnapshot)renderCalendarDailyLogSnapshot(dailyLogSnapshot,dailyLogSnapshot.dataset.date);window.scrollTo(0,y);lastLaundryAttention=F().laundry.filter(l=>M.laundryNeedsAttention(l)).map(l=>`${l.slot}:${M.laundryReminderPaused(l)}`).sort().join(',');lastCustomLaundryAttention=customLaundryAttentionSignature();lastCareAttention=careAttentionSignature();lastCustomAttention=customAttentionSignature();updateClocks();}
 function showDialogSaveError(message){const box=editor.querySelector('[data-dialog-save-error]');if(!box)return;box.textContent=String(message||'Could not save.');box.hidden=false;}
 function dialog(title,body,onSave=null,{saveLabel='Save',dirty=false,afterSave=''}={}){if(editor.open)closeDialog(true);dialogSave=onSave;dialogDirty=dirty;editor.innerHTML=`<form id="modal-form"><header>${onSave?'<button type="submit" aria-label="Confirm changes">✓</button>':''}<h2 id="dialog-title">${esc(title)}</h2>${button('Close','close-dialog','','ghost')}</header><div class="dialog-body">${body}${afterSave}<p class="error" role="alert" data-dialog-save-error hidden></p>${onSave?`<div class="dialog-footer"><button type="submit">${esc(saveLabel)}</button>${button('Cancel','close-dialog','','ghost')}</div>`:''}</div></form>`;editor.showModal();editor.querySelector('input:not([type=checkbox]),textarea,select')?.focus({preventScroll:true});}
 function closeDialog(force=false){if(!force&&dialogDirty&&!confirm('Discard changes? Choose Cancel to keep editing.'))return false;if(dialogCleanup)dialogCleanup();dialogCleanup=null;editor.close();dialogDirty=false;dialogSave=null;taskTitleSuggestionState=null;clearTimeout(taskTitleSuggestionTimer);if(pendingExternal){if((localStorage.getItem(KEY)||'')===pendingExternalRaw){board=pendingExternal;lastSaved=pendingExternalRaw;}pendingExternal=null;pendingExternalRaw='';render();}return true;}
@@ -2296,7 +2308,7 @@ const actions={
  'nav-back':()=>back(),
  navigate:el=>navigate(el.dataset.id),room:el=>navigate('room',el.dataset.id),later:()=>notice('This feature will follow later.'),
  'calendar-month-prev':()=>{calendarOffset--;render()},'calendar-month-next':()=>{calendarOffset++;render()},
- 'calendar-day':el=>calendarDay(el.dataset.id),'daily-log-open':el=>{daybookDate=el.dataset.id;dailyLogViewState={...(dailyLogViewState||{}),selectedDate:daybookDate};route='data';dataView='daybook';dataTaskId='';closeDialog(true);render();window.scrollTo(0,0)},
+ 'calendar-day':el=>calendarDay(el.dataset.id),'calendar-day-symbol':el=>calendarSymbolEditor(el.dataset.id),'calendar-add-completions':el=>calendarAddCompletions(el.dataset.id),'calendar-import-diary':()=>confirmDialog('Import local diary?','These notes will become visible to your household. Existing shared notes take priority.',()=>change(b=>{b.features.activityDiary=window.TidyActivityHost.legacyNotes(b).merged;}),'Import notes'),'daily-log-open':el=>{daybookDate=el.dataset.id;dailyLogViewState={...(dailyLogViewState||{}),selectedDate:daybookDate};route='data';dataView='daybook';dataTaskId='';closeDialog(true);render();window.scrollTo(0,0)},
  'christmas-gift-open':el=>navigate('christmas-gifts',el.dataset.id),
  'christmas-wrap-open':el=>navigate('christmas-wrap',el.dataset.id),
  'christmas-person':el=>{christmasPerson=el.dataset.id;rememberBackState();render()},
@@ -2335,12 +2347,11 @@ const actions={
  'gift-checkoff-toggle':el=>{const [id,occasion]=el.dataset.id.split('|'),person=(board.features.giftPeople||[]).find(p=>p.id===id);if(!person||!['christmas','birthday'].includes(occasion))return;change(b=>{const target=b.features.giftPeople.find(p=>p.id===id);target.tracker=false;target.checkoffs={...(target.checkoffs||{}),[occasion]:!target.checkoffs?.[occasion]};})},
  'gift-delete':el=>{const gift=(board.features.gifts||[]).find(g=>g.id===el.dataset.id);if(gift&&!christmasLinked(gift.id))confirmDialog('Delete gift?',`Remove ${gift.title} for ${gift.recipient}?`,()=>change(b=>b.features.gifts=b.features.gifts.filter(x=>x.id!==gift.id)),'Delete')},
  'gift-person-delete':el=>{const person=(board.features.giftPeople||[]).find(p=>p.id===el.dataset.id);if(person)confirmDialog('Remove person?',`Remove ${person.name} from the household name list? Existing gift records remain.`,()=>change(b=>b.features.giftPeople=b.features.giftPeople.filter(p=>p.id!==person.id)),'Remove')},
-  'calendar-view-activity':el=>{closeDialog(true);openActivityDate(el.dataset.id)},
   'activity-retry':()=>{activityLoadAttempted=false;activityLoadError='';ensureActivity();render()},
  'skip-date':el=>{const date=el.dataset.date,id=el.dataset.id;if(!id||!date)return;const ok=change(b=>{const t=b.tasks.find(t=>t.id===id);if(t){t.skippedDates=[...new Set([...(t.skippedDates||[]),date])];}});if(ok){closeDialog(true);notice('Skipped only this date; the recurring task and history remain.');}},
  'room-meter-switch':el=>{const r=room(el.dataset.id);if(r&&roomMeterPreference(r)!=='off')changeRoomMeter(r,roomMeterPreference(r)==='elapsed'?'clean':'elapsed');},
  'room-meter-enable':el=>{const r=room(el.dataset.id);if(r)changeRoomMeter(r,roomMeterPreference(r)==='off'?'elapsed':'off');},
- 'data-view':el=>{if(!['day','overview','history','task-times','daybook'].includes(el.dataset.id))return;if(el.dataset.id==='history'){taskDataOpenHistory();return;}dataTaskId='';dataView=el.dataset.id;render()},'data-history-back':taskDataBackFromHistory,'calendar-view':el=>{if(!['plan','activity'].includes(el.dataset.id))return;calendarView=el.dataset.id;render()},'data-meter-view':el=>{if(!['clean','elapsed'].includes(el.dataset.id))return;dataMeterView=el.dataset.id;render()},
+ 'data-view':el=>{if(!['day','overview','history','task-times','daybook'].includes(el.dataset.id))return;if(el.dataset.id==='history'){taskDataOpenHistory();return;}dataTaskId='';dataView=el.dataset.id;render()},'data-history-back':taskDataBackFromHistory,'data-meter-view':el=>{if(!['clean','elapsed'].includes(el.dataset.id))return;dataMeterView=el.dataset.id;render()},
  'data-task-sort':el=>{if(!['recent','frequency'].includes(el.dataset.id))return;dataTaskSort=el.dataset.id;render();},
  'data-range':el=>{if(!['day','week','month','year','custom'].includes(el.dataset.id))return;const TD=window.TidyTaskData;if(!TD)return;if(el.dataset.id!=='custom'){const bounds=taskDataRangeFor(el.dataset.id,TD);dataRange=el.dataset.id;dataRangeStart=bounds.fromDay;dataRangeEnd=TD.plusDay(bounds.toDayExclusive,-1);}else dataRange='custom';dataChartSelection=null;dataVisible=12;dataOrphanVisible=12;render()},
  'data-chart-mode':el=>{if(!['activity','rooms','members'].includes(el.dataset.id))return;dataChartMode=el.dataset.id;render()},

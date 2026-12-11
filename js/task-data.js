@@ -335,6 +335,27 @@
   }
   // Capture exact record identity and correction heads. Never use a title
   // or a displayed day as the identity of a completion.
+  // Explicit retrospective logging creates normal one-off task identities.
+  // Record the entry time honestly; effective date uses the existing date
+  // correction mechanism. A batch is applied to a working copy, atomically.
+  function addCalendarCompletions(board,{day,roomId,titles},M,core){
+    if(!validDay(day)||day>todayDay())throw Error('Choose today or an earlier day.');
+    if(!board.rooms.some(r=>r.id===roomId&&!r.archived))throw Error('Choose an available room.');
+    const names=String(titles??'').split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
+    if(!names.length||names.length>50||names.some(s=>s.length>140))throw Error('Enter 1–50 task names, one per line, each up to 140 characters.');
+    if(!core?.correctCompletionDate)throw Error('Daily Log is still loading. Try again.');
+    const next=M.clone(board),ids=[];
+    for(const title of names){
+      const t=M.task({title,room:roomId,oneOff:true,estimate:0});
+      M.add(next,t);M.finish(next,t.id,true);
+      const w=next.features.wins.find(w=>w.id===t._completionIds?.[0]);
+      if(!w)throw Error('Completion could not be recorded.');
+      w.calendarAdded=true;
+      editCompletion(next,w.id,{title,person:w.person||'Unattributed',date:day},core);
+      ids.push(w.id);
+    }
+    Object.assign(board,next);return ids;
+  }
   function completionDateSelection(board,ids,core){
     if(!core?.normalizeState||!core?.completionDate||!core?.correctCompletionDate)throw Error('Daily Log is unavailable. No changes saved.');
     const state=core.normalizeState({schemaVersion:1,records:board.features.dailyLogRecords||[],rewashes:board.features.dailyLogRewashes||[]});
@@ -519,7 +540,7 @@
     // Corrected dates use a synthetic display timestamp. Never use it as a
     // check-off or timer anchor. Original check-offs still delimit the real
     // day's gaps, even if that completion is now displayed on another day.
-    const eligible=wins.filter(w=>w?.id&&ownWin(w)&&eventDay(actualAt(w))===day&&Number(w.points)!==0&&Number.isFinite(Date.parse(actualAt(w)))).map(w=>({id:w.id,at:actualAt(w),record:w,row:byWin.get(w.id)})).sort((a,b)=>Date.parse(a.at)-Date.parse(b.at)||a.id.localeCompare(b.id));
+    const eligible=wins.filter(w=>w?.id&&!w.calendarAdded&&ownWin(w)&&eventDay(actualAt(w))===day&&Number(w.points)!==0&&Number.isFinite(Date.parse(actualAt(w)))).map(w=>({id:w.id,at:actualAt(w),record:w,row:byWin.get(w.id)})).sort((a,b)=>Date.parse(a.at)-Date.parse(b.at)||a.id.localeCompare(b.id));
     // With no recorded clock session, a gap between real check-offs can
     // still be an estimate; the first group has no reliable start anchor.
     const hasClockSession=(f.cleaningSessions||[]).some(s=>{
@@ -558,7 +579,7 @@
       const candidates=sessions.filter(s=>s.id&&s.intervals.some(([a,b])=>at>=a&&at<=b));
       return candidates.length===1?candidates[0].id:'';
     };
-    const winSession=w=>w&&ownWin(w)&&!w._dailyLogCorrectedDate&&eventDay(actualAt(w))===day?uniqueSession(Date.parse(actualAt(w))):'';
+    const winSession=w=>w&&!w.calendarAdded&&ownWin(w)&&!w._dailyLogCorrectedDate&&eventDay(actualAt(w))===day?uniqueSession(Date.parse(actualAt(w))):'';
     const attemptSession=a=>{
       if(!sameOwner(a?.owner,owner)||eventDay(a.at)!==day)return '';
       const id=uniqueSession(Date.parse(a.at));
@@ -628,5 +649,5 @@
     return {...latest,days,elapsedMs,progress:Math.min(100,Math.max(0,(elapsedMs===null?days:elapsedMs/86400000)*100/7))};
   }
 
-  return Object.freeze({roomLastCleaning,dailyTime,dailySessionView,editDailyTime,summarize,summarizeDay,validDay,completionDay,eventDay,todayDay,plusDay,plusMonths,selectCompletionRows,completionArchiveView,selectTimeCredits,creditedPerson,ownerAccount,sameOwner,taskDataCategory,sortTaskDataEntries,editCompletion,completionUndoPlan,applyCompletionUndo,sharedHistoricalAward,sharedHistoricalReferences,completionTitleSnapshot,editCompletionTitle,completionDateSelection,bulkCompletionDate,perQuest,attemptTitle,planArchive,applyArchive});
+  return Object.freeze({roomLastCleaning,dailyTime,dailySessionView,editDailyTime,summarize,summarizeDay,validDay,completionDay,eventDay,todayDay,plusDay,plusMonths,selectCompletionRows,completionArchiveView,selectTimeCredits,creditedPerson,ownerAccount,sameOwner,taskDataCategory,sortTaskDataEntries,editCompletion,addCalendarCompletions,completionUndoPlan,applyCompletionUndo,sharedHistoricalAward,sharedHistoricalReferences,completionTitleSnapshot,editCompletionTitle,completionDateSelection,bulkCompletionDate,perQuest,attemptTitle,planArchive,applyArchive});
 });

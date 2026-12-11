@@ -70,12 +70,9 @@ const topics=Object.freeze({
     "Choose from selected Doing Now tasks across rooms. Change the selection without deleting tasks. Use ordinary task timers and completion controls."
   ],
   "calendar-plan": [
-    "Calendar: Plan",
-    "Shows dated Occasional Essentials, Seasonal work and appointments, not ordinary task recurrence. Select dates to see planned items.",
-    "Select a past day to add an activity symbol. The legend identifies Occasional, Seasonal, Birthday and Appointment items."
-  ],
-  "calendar-activity": [
-    "Activity calendar",
+    "Calendar",
+    "One calendar shows plans, completed tasks, appointments and day symbols. Tap a date to see its details. Add extra completed tasks in batches by room; no timer is invented. Choose a day symbol to mark appointments, rest days and other activities.",
+    "Select a past day to add an activity symbol. The legend identifies Occasional, Seasonal, Birthday and Appointment items.",
     "View daily completions and points, room portraits, rest days and personal symbols. Personal symbols add no cleaning points. Rest counts towards momentum. Activity notes sync with the household when connected.",
     "Activity notes sync with the household when sync is connected.",
     "Small wins, slow days, and life in between.",
@@ -235,13 +232,13 @@ const topics=Object.freeze({
 });
 const resolve=id=>Object.hasOwn(topics,id)?id:'home';
 function topicFor(s={}){
- const {route,tab,doingTab,libraryTab,settingsTab,dataView,calendarView,organiserTab,grindSection,dataTaskId}=s;
+ const {route,tab,doingTab,libraryTab,settingsTab,dataView,organiserTab,grindSection,dataTaskId}=s;
  if(route==='room')return resolve('room-'+(tab||'tasks'));
  if(route==='doing')return doingTab==='laundry'?'laundry':resolve('doing-'+(doingTab||'doing'));
  if(route==='library')return resolve('library-'+(libraryTab||'saved'));
  if(route==='settings')return resolve('settings-'+(settingsTab||'backup'));
  if(route==='data')return resolve('data-'+(dataTaskId?'task-times':dataView||'overview'));
- if(route==='calendar')return resolve('calendar-'+(calendarView||'plan'));
+ if(route==='calendar')return 'calendar-plan';
  if(route==='organiser')return resolve('organiser-'+(organiserTab||'shopping'));
  if(route==='grind')return resolve('grind-'+(grindSection||'cat'));
  if(route==='schedule')return 'library-occasional';

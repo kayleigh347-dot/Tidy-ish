@@ -3,10 +3,10 @@ const {test}=require('node:test'),a=require('node:assert/strict'),H=require('../
 const app=fs.readFileSync(require.resolve('../js/app'),'utf8');
 test('every app route and meaningful tab maps to its own valid Help topic',()=>{
  const cases={
- room:{tab:['tasks','side','homeless','saved']},doing:{doingTab:['doing','attention','seasonal','laundry']},calendar:{calendarView:['plan','activity']},library:{libraryTab:['saved','custom','occasional','seasonal']},settings:{settingsTab:['backup','household','preferences','rooms','schedule','about']},data:{dataView:['day','overview','history','task-times','daybook']},organiser:{organiserTab:['shopping','errands','appointments']},grind:{grindSection:['cat','aquatic','care','often']}
+ room:{tab:['tasks','side','homeless','saved']},doing:{doingTab:['doing','attention','seasonal','laundry']},library:{libraryTab:['saved','custom','occasional','seasonal']},settings:{settingsTab:['backup','household','preferences','rooms','schedule','about']},data:{dataView:['day','overview','history','task-times','daybook']},organiser:{organiserTab:['shopping','errands','appointments']},grind:{grindSection:['cat','aquatic','care','often']}
  };
  for(const [route,entry] of Object.entries(cases)){const [field,values]=Object.entries(entry)[0];const results=values.map(value=>H.topicFor({route,[field]:value}));a.equal(new Set(results).size,values.length);for(const id of results){a.notEqual(id,'home');a.ok(H.topics[id].length>=2);}}
- for(const route of ['side','focus','clearway','doing-focus','focus-hub','locations','seasonal','gifts','christmas-gifts','christmas-wrap','laundry','laundry-settings','more','backup','schedule','manage'])a.notEqual(H.topicFor({route}),'home');
+ for(const route of ['calendar','side','focus','clearway','doing-focus','focus-hub','locations','seasonal','gifts','christmas-gifts','christmas-wrap','laundry','laundry-settings','more','backup','schedule','manage'])a.notEqual(H.topicFor({route}),'home');
  a.equal(H.topicFor({route:'data',dataView:'overview',dataTaskId:'t'}),'data-task-times');a.equal(H.resolve('invalid'),'home');
 });
 test('context help opens the requested section and stores prior route without changing tasks',()=>{
