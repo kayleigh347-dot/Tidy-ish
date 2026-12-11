@@ -45,7 +45,7 @@
       const room=typeof w.room==='string'&&w.room?w.room:'general';
       day.count++;day.rooms[room]=(day.rooms[room]||0)+1;if(room==='laundry')day.laundry++;
       const points=Number(w.points);if(Number.isFinite(points)&&points>0)day.points+=points;
-      day.wins.push({id:w.id,title:String(w.title||'Completed task'),room,points:Number.isFinite(points)&&points>0?points:0});
+      day.wins.push({id:w.id,title:String(w.title||'Completed task'),room,points:Number.isFinite(points)&&points>0?points:0,taskId:w.taskId||'',rootId:w.rootId||''});
     }
     for(const d of Object.values(days))d.winner=Object.keys(d.rooms).sort((a,b)=>d.rooms[b]-d.rooms[a]||roomCompare(a,b))[0];
     for(const [key,v]of Object.entries(opts.annotations||{})){const a=annotation(v);if(validDay(key)&&a)annotations[key]=a;}
@@ -53,9 +53,39 @@
     return {days,roomNames,annotations,holidays,today:now,earned:[...new Set((opts.earned||[]).filter(validMonth))],duplicates,undated,missingIds,future};
   }
   function dayInfo(a,date){if(!validDay(date))throw Error('Invalid date');const d=a.days[date]||{count:0,points:0,laundry:0,rooms:{},wins:[],winner:null};const occasion=a.annotations[date]||a.holidays[date]||(date.endsWith('-12-25')?{type:'christmas',...OCCASIONS.christmas}:null);return {...d,date,occasion,marked:d.count>0||!!occasion};}
+  // Only recorded completion IDs form rows. A parent heading is not evidence
+  // that the entire parent completed, and a missing parent is never guessed.
+  function completionGroups(board,dayWins){
+    const roots=new Map(),owners=new Map();
+    for(const t of board?.tasks||[]){
+      roots.set(t.id,t);
+      for(const id of [t.id,...(t.mergedTaskIds||[]),...(t.children||[]).map(c=>c.id)])if(!t.mergedInto){if(!owners.has(id))owners.set(id,t);else if(owners.get(id)!==t)owners.set(id,null);}
+    }
+    const groups=new Map(),seen=new Set();
+    for(const summary of dayWins||[]){
+      if(!summary.id||seen.has(summary.id))continue;seen.add(summary.id);
+      const w=summary;
+      const originalRoot=w.rootId||w.taskId||'',root=owners.get(originalRoot)||roots.get(originalRoot)||owners.get(w.taskId)||null;
+      const identity=root?.id||originalRoot||summary.id,room=summary.room||w.room||'general',key=JSON.stringify([room,identity]);
+      const child=root?.children?.find(c=>c.id===w.taskId);
+      const isRoot=!!w.taskId&&!child&&(w.taskId===originalRoot||w.taskId===root?.id||root?.mergedTaskIds?.includes(w.taskId));
+      if(!groups.has(key))groups.set(key,{room,title:root?.title||'',rows:[],points:0});
+      const g=groups.get(key);if(!g.title&&(isRoot||!originalRoot))g.title=summary.title||w.title||'Completed task';
+      const path=[];
+      if(child){
+        const visited=new Set([child.id]);let parent=child.parentId;
+        while(parent&&parent!==root.id&&!visited.has(parent)){
+          visited.add(parent);const p=root.children.find(c=>c.id===parent);if(!p)break;path.unshift(p.title);parent=p.parentId;
+        }
+      }
+      g.rows.push({...summary,subtask:!!originalRoot&&!isRoot,path});
+      g.points+=Number(summary.points)||0;
+    }
+    return [...groups.values()].map(g=>({...g,title:g.title||'Original parent unavailable',rows:g.rows.sort((a,b)=>Number(a.subtask)-Number(b.subtask))}));
+  }
   function markedDates(a){const dates=new Set([...Object.keys(a.days),...Object.keys(a.annotations),...Object.keys(a.holidays)]);const first=Math.min(Number(a.today.slice(0,4)),...Array.from(dates,d=>Number(d.slice(0,4))));for(let y=first;y<=Number(a.today.slice(0,4));y++)dates.add(`${String(y).padStart(4,'0')}-12-25`);return [...dates].filter(d=>d<=a.today&&dayInfo(a,d).marked).sort();}
   function streak(a){const dates=markedDates(a);if(!dates.length)return {count:0,start:null,end:null,current:false};const set=new Set(dates),end=dates.at(-1);let start=end,count=1;while(set.has(plus(start,-1))){start=plus(start,-1);count++;}return {count,start,end,current:end===a.today||end===plus(a.today,-1)};}
   function monthInfo(a,month){const dates=monthDates(month),covered=dates.filter(d=>d<=a.today&&dayInfo(a,d).marked).length;const complete=covered===dates.length,past=month<a.today.slice(0,7);return {month,total:dates.length,covered,complete,star:a.earned.includes(month)||(complete&&past),retained:a.earned.includes(month)&&!complete,points:dates.reduce((n,d)=>n+(a.days[d]?.points||0),0),tasks:dates.reduce((n,d)=>n+(a.days[d]?.count||0),0)};}
   function earnedMonths(a,existing=a.earned){const months=new Set([...existing,...Object.keys(a.days).map(d=>d.slice(0,7)),...Object.keys(a.annotations).map(d=>d.slice(0,7)),...Object.keys(a.holidays).map(d=>d.slice(0,7))]);return [...months].filter(m=>validMonth(m)&&(existing.includes(m)||monthInfo(a,m).star)).sort();}
-  return Object.freeze({TIME_ZONE,RINGS,ROOMS,ROOM_ORDER,OCCASIONS,validDay,dateOf,today,plus,monthDates,monthOffset,shiftMonth,ringFor,artForRoom,roomName,annotation,analyze,dayInfo,streak,monthInfo,earnedMonths});
+  return Object.freeze({TIME_ZONE,RINGS,ROOMS,ROOM_ORDER,OCCASIONS,validDay,dateOf,today,plus,monthDates,monthOffset,shiftMonth,ringFor,artForRoom,roomName,annotation,analyze,dayInfo,completionGroups,streak,monthInfo,earnedMonths});
 });

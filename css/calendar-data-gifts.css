@@ -71,3 +71,20 @@
 .organiser-dragging{opacity:.65}.organiser-drop-before{box-shadow:inset 0 5px #d7aa44}.organiser-drop-after{box-shadow:inset 0 -5px #d7aa44}.organiser-appointment-symbol{color:#e6ccf0}.calendar-appointments{margin-bottom:10px}
 
 .calendar-summary{margin:6px 0;font-size:.85rem}.calendar-day{min-width:0;overflow-wrap:anywhere}.calendar-day-history{display:grid;gap:6px}.calendar-day-history>.row{align-items:center}.calendar-day-history>.row>span{min-width:0;overflow-wrap:anywhere}
+
+/* A single compact family per recorded root; no synthetic completion rows. */
+.calendar-completion-group{min-width:0;border:1px solid #514061;border-left:4px solid var(--cal-accent,#73558d);background:var(--cal-bg,#30223e);border-radius:8px;padding:4px 7px;overflow-wrap:anywhere}
+.cal-group-0{--cal-accent:#79549a;--cal-bg:#342342}
+.cal-group-1{--cal-accent:#42776c;--cal-bg:#213936}
+.cal-group-2{--cal-accent:#92556d;--cal-bg:#3c2637}
+.cal-group-3{--cal-accent:#597598;--cal-bg:#263348}
+.cal-group-4{--cal-accent:#8a7044;--cal-bg:#3a3028}
+.calendar-completion-head,.calendar-completion-item{display:flex;align-items:center;justify-content:space-between;gap:5px;min-width:0}
+.calendar-completion-head>div,.calendar-completion-item>span{flex:1;min-width:0}
+.calendar-completion-head strong,.calendar-completion-head small{display:block;line-height:1.25}
+.calendar-completion-head small{font-size:.72rem;color:#e0d3e6}
+.calendar-completion-item{border-top:1px solid var(--cal-accent);font-size:.87rem}
+.calendar-completion-child{padding-left:7px}
+.calendar-completion-edit{flex:none;min-height:40px;min-width:44px;padding:3px 7px;margin:0;font-size:.8rem}
+.calendar-daybook{margin:8px 0;min-width:0}
+.calendar-daybook>summary{padding:8px;cursor:pointer}

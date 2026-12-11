@@ -964,16 +964,48 @@ function calendarPage(){
   return `<section class="calendar-view"><div class="calendar-month-head">${button('‹','calendar-month-prev','','ghost','aria-label="Previous month"')}<h2>${esc(month.toLocaleDateString('en-GB',{month:'long',year:'numeric'}))}</h2>${button('›','calendar-month-next','','ghost','aria-label="Next month"')}</div>${summary}<div class="calendar-grid">${['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(s=>`<strong class="calendar-heading">${s}</strong>`).join('')}${cells}</div><p class="calendar-footnote"><span>✦ Occasional</span> · <span>🍂 Seasonal</span> · <span>🎂 Birthday</span> · <span>▣ Appointment</span></p>${message}${diagnostics}${legacy?.issue?'<p class="error">'+esc(legacy.issue)+'</p>':''}${legacy?.count?button('Review local diary import ('+legacy.count+')','calendar-import-diary','','ghost wide'):''}${upcoming}${button('🎁 Gift tracker','navigate','gifts','ghost wide')}</section>`;
 }
 function calendarChoose(){occasionalEditor();}
+function calendarOpenDate(iso){
+ const d=S.parseDay(iso),now=new Date();if(!d)return;
+ calendarOffset=(d.getUTCFullYear()-now.getFullYear())*12+d.getUTCMonth()-now.getMonth();render();calendarDay(iso);
+}
+function calendarCompletionCards(A,day){
+ return A.completionGroups(board,day.wins).map((g,i)=>{
+  const compact=g.rows.length===1&&!g.rows[0].subtask&&g.title===g.rows[0].title;
+  const edit=w=>button('Edit','data-edit-completion',w.id,'ghost calendar-completion-edit',`aria-label="Edit recorded completion: ${esc(w.title)}"`);
+  return `<article class="calendar-completion-group cal-group-${i%5}"><div class="calendar-completion-head"><div><strong>${esc(g.title)}</strong><small>${esc(room(g.room)?.name||A.roomName(g.room))} · ${g.rows.length} recorded · ${g.points} pt</small></div>${compact?edit(g.rows[0]):''}</div>${compact?'':g.rows.map(w=>`<div class="calendar-completion-item ${w.subtask?'calendar-completion-child':''}"><span>${w.subtask?'↳ ':''}${esc([...w.path,w.title].join(' › '))}</span>${edit(w)}</div>`).join('')}</article>`;
+ }).join('');
+}
 function calendarDay(iso){
  const A=window.TidyActivityData,H=window.TidyActivityHost;
  if(!/^\d{4}-\d{2}-\d{2}$/.test(iso)||A&&!A.validDay(iso))return;
- const today=calendarToday(),past=iso<today,entry=plannedMonth().plan.days.find(d=>d.date===iso);
+ const today=calendarToday(),past=iso<today,entry=OCAL.preview(board,iso,1).days[0];
  const d=activityReady()?A.dayInfo(H.analysis(dailyLogHistoryBoard()),iso):null;
  const rows=past?(OCC?.dueTasks(board)||[]).filter(t=>OCAL.eligible(t)&&OCC.reminderDate(t)===iso).map(occasionalReminderRow).join(''):(entry?.items||[]).map(t=>`<div class="calendar-detail-row"><div class="grow"><strong>${esc(t.title)}</strong><div class="small">${esc(room(t.room)?.name||'General')}${t.minutes!=null?' · '+esc(TIME.formatMinutes(t.minutes)):''}${t.paused?' · Paused':''}</div></div>${t.seasonalPlan||OCC.isSeasonal(task(t.taskId))?button('View Seasonal','navigate','seasonal','ghost'):OCC.ready(board,task(t.taskId))?button('Add to task list','occasional-activate',t.taskId,'primary'):button('Edit reminder','occasional-edit',t.taskId,'ghost')}${!t.seasonalPlan&&!OCC.isSeasonal(task(t.taskId))?button('Remove from Calendar','calendar-exclude-task',t.taskId,'ghost'):''}</div>`).join('');
- const history=d&&iso<=today?`<section class="calendar-day-history"><h3>Completed tasks (${d.count}) · ${d.points} points</h3>${d.wins.map(w=>`<div class="row spread"><span>${esc(w.title)}<small> · ${esc(room(w.room)?.name||A.roomName(w.room))}</small></span>${button('Edit','data-edit-completion',w.id,'ghost')}</div>`).join('')}${button('＋ Add completed tasks','calendar-add-completions',iso,'wide ghost')}</section>`:'';
+ const history=d&&iso<=today?`<section class="calendar-day-history"><h3>Completed tasks (${d.count}) · ${d.points} points</h3>${calendarCompletionCards(A,d)}${d.wins.length?button('Move completed tasks','calendar-move-completed',iso,'wide ghost'):''}${button('＋ Add completed tasks','calendar-add-completions',iso,'wide ghost')}</section>`:'';
  const symbol=d?.occasion?`<p>${esc(d.occasion.symbol)} ${esc(d.occasion.description)}</p>`:'';
- dialog(dayHeading(iso),organiserAppointments(iso)+(rows?`<section><h3>Planned tasks</h3>${rows}</section>`:'')+symbol+(activityReady()?button(F().activityDiary?.annotations?.[iso]?'Edit day symbol':'＋ Day symbol','calendar-day-symbol',iso,'wide ghost'):'')+history+`<div class="calendar-daybook" data-daily-log-calendar-snapshot data-date="${esc(iso)}"></div><div class="row">${button('Open Daily Log','daily-log-open',iso,'ghost')}</div>`);
+ dialog(dayHeading(iso),organiserAppointments(iso)+(rows?`<section><h3>Planned tasks</h3>${rows}${button('Move planned tasks','calendar-move-planned',iso,'wide ghost')}</section>`:'')+symbol+(activityReady()?button(F().activityDiary?.annotations?.[iso]?'Edit day symbol':'＋ Day symbol','calendar-day-symbol',iso,'wide ghost'):'')+history+`<details class="calendar-daybook"><summary>Daily Log details</summary><div data-daily-log-calendar-snapshot data-date="${esc(iso)}"></div></details><div class="row">${button('Open Daily Log','daily-log-open',iso,'ghost')}</div>`);
  renderCalendarDailyLogSnapshot(editor.querySelector('[data-daily-log-calendar-snapshot]'),iso);
+}
+function calendarMovePlanned(iso){
+ const today=calendarToday(),past=iso<today,offered=OCAL.moveChoices(board,iso).filter(r=>!past||OCC.ready(board,task(r.id)));
+ if(!offered.length){notice('No planned tasks are available to move.');return;}
+ const eligible=offered.filter(r=>!r.reason),rows=offered.map(r=>r.reason?'<p class="small">'+esc(r.title)+' · '+esc(r.reason)+'</p>':check(r.title+' · '+(room(r.room)?.name||'Whole house'),'movePlannedId',false,`value="${esc(r.id)}"`)).join('');
+ dialog('Move planned tasks · '+dayHeading(iso),'<p class="small">Choose tasks to move. Their completion history and repeat intervals stay unchanged. Seasonal changes apply to this occasion only.</p><div class="data-bulk-date-picker">'+rows+'</div>'+(eligible.length?field('New date','movePlannedDate',iso<today?today:iso,'date',`required min="${esc(today)}"`):''),eligible.length?fd=>{
+  if(pendingExternal)throw Error('Calendar changed. Reopen this date.');
+  const ids=[...new Set(fd.getAll('movePlannedId'))],destination=String(fd.get('movePlannedDate')||''),selected=ids.map(id=>eligible.find(r=>r.id===id));
+  if(!ids.length||selected.some(r=>!r))throw Error('Select at least one offered task.');
+  // Validate on a disposable board before showing the final confirmation.
+  OCAL.movePlanned(M.clone(board),iso,destination,selected,calendarToday());
+  dialog('Confirm date change','<p>Move '+selected.length+' planned task'+(selected.length===1?'':'s')+' to '+esc(dayHeading(destination))+'?</p><ul>'+selected.map(r=>'<li>'+esc(r.title)+'</li>').join('')+'</ul>',()=>{
+   if(pendingExternal)throw Error('Calendar changed. Reopen this date.');
+   if(change(b=>OCAL.movePlanned(b,iso,destination,selected,calendarToday()),{redraw:false})){closeDialog(true);calendarOpenDate(destination);notice(selected.length+' planned tasks moved.');}
+  },{saveLabel:'Move tasks'});
+ }:null,{saveLabel:'Review move'});
+}
+function calendarMoveCompleted(iso){
+ const A=window.TidyActivityData,H=window.TidyActivityHost;if(!activityReady()||iso>calendarToday())return;
+ const day=A.dayInfo(H.analysis(dailyLogHistoryBoard()),iso);
+ bulkDateDialog(day.wins.map(w=>w.id),iso);
 }
 function calendarSymbolEditor(iso){
  const A=window.TidyActivityData,H=window.TidyActivityHost;if(!activityReady()||!A.validDay(iso))return;
@@ -1008,7 +1040,7 @@ function occasionalEditor(existing=null,defaultRoom=''){
 }
 // Bulk date correction uses the records currently offered by the visible
 // Daily or History view. The confirmation carries the exact selected IDs.
-function bulkDateDialog(ids){
+function bulkDateDialog(ids,calendarSource=null){
  const TD=window.TidyTaskData,core=window.TidyDailyLogCore;
  const offered=[...new Set(ids)],available=(F().wins||[]).filter(w=>offered.includes(w.id));
  if(!available.length||!core){notice('No recorded completions available.');return;}
@@ -1020,10 +1052,10 @@ function bulkDateDialog(ids){
   }catch(e){rows.push('<p class="small">'+esc(win.title)+' · Needs separate date review</p>');}
  }
  if(!snapshot.size){notice('Resolve the completion-date conflicts before editing.');return;}
- dialog('Change completion dates','<p class="small">Select the recorded completions to move. Original points, timestamps and timer attempts stay unchanged.</p><div class="data-bulk-date-picker">'+rows.join('')+'</div>'+field('Move to date','bulkDate',dataView==='day'?dataDay:TD.todayDay(),'date','required'),fd=>{
+ dialog('Change completion dates','<p class="small">Select the recorded completions to move. Original points, timestamps and timer attempts stay unchanged.</p><div class="data-bulk-date-picker">'+rows.join('')+'</div>'+field('Move to date','bulkDate',calendarSource||(dataView==='day'?dataDay:TD.todayDay()),'date',calendarSource?`required max="${esc(calendarToday())}"`:'required'),fd=>{
   const selected=[...new Set(fd.getAll('bulkDateId'))],date=String(fd.get('bulkDate')||'');
   if(!selected.length||selected.some(id=>!snapshot.has(id)))throw Error('Select at least one offered completion.');
-  if(!TD.validDay(date))throw Error('Choose a valid completion date.');
+  if(!TD.validDay(date)||calendarSource&&date>calendarToday())throw Error('Choose a valid completion date, not in the future.');
   if(pendingExternal)throw Error('Data changed on another device. Reopen the review.');
   for(const id of selected)if(TD.completionDateSelection(board,[id],core).signature!==snapshot.get(id))throw Error('A selected completion changed. Reopen the review.');
   const plan=TD.completionDateSelection(board,selected,core),count=plan.rows.filter(r=>r.date!==date).length;
@@ -1031,7 +1063,7 @@ function bulkDateDialog(ids){
   dialog('Review date correction','<p>Move <strong>'+count+'</strong> completion'+(count===1?'':'s')+' to <strong>'+esc(taskDataDayLabel(date))+'</strong>?</p><ul>'+plan.rows.map(r=>'<li>'+esc(r.win.title)+' · '+esc(taskDataDayLabel(r.date))+'</li>').join('')+'</ul><p class="small">Completion counts, points and Activity Calendar follow the corrected day. Saved timer time stays on its original date.</p>',()=>{
    if(pendingExternal)throw Error('Data changed on another device. Reopen the review.');
    if(change(b=>TD.bulkCompletionDate(b,selected,date,plan.signature,core),{redraw:false})){
-    closeDialog(true);if(dataView==='day')dataDay=date;render();notice(count+' completion'+(count===1?'':'s')+' corrected. Original records kept.');
+    closeDialog(true);if(calendarSource)calendarOpenDate(date);else{if(dataView==='day')dataDay=date;render();}notice(count+' completion'+(count===1?'':'s')+' corrected. Original records kept.');
    }
   },{saveLabel:'Move completions'});
  },{saveLabel:'Review dates'});
@@ -2335,7 +2367,7 @@ const actions={
  'nav-back':()=>back(),
  navigate:el=>navigate(el.dataset.id),room:el=>navigate('room',el.dataset.id),later:()=>notice('This feature will follow later.'),
  'calendar-month-prev':()=>{calendarOffset--;render()},'calendar-month-next':()=>{calendarOffset++;render()},
- 'calendar-day':el=>calendarDay(el.dataset.id),'review-task-cleanup':()=>reviewTaskCleanup(),'calendar-exclude-task':el=>{const id=el.dataset.id;confirmDialog('Remove from Calendar?','The task and completion history will stay. Its maintenance reminders will stop.',()=>change(b=>{const t=b.tasks.find(x=>x.id===id);if(!t||!OCAL.eligible(t)||OCC.isSeasonal(t))throw Error('Choose the occasion editor for Seasonal tasks.');t.calendarExcluded=true;}),'Remove from Calendar');},'calendar-day-symbol':el=>calendarSymbolEditor(el.dataset.id),'calendar-add-completions':el=>calendarAddCompletions(el.dataset.id),'calendar-import-diary':()=>confirmDialog('Import local diary?','These notes will become visible to your household. Existing shared notes take priority.',()=>change(b=>{b.features.activityDiary=window.TidyActivityHost.legacyNotes(b).merged;}),'Import notes'),'daily-log-open':el=>{daybookDate=el.dataset.id;dailyLogViewState={...(dailyLogViewState||{}),selectedDate:daybookDate};route='data';dataView='daybook';dataTaskId='';closeDialog(true);render();window.scrollTo(0,0)},
+ 'calendar-day':el=>calendarDay(el.dataset.id),'calendar-move-planned':el=>calendarMovePlanned(el.dataset.id),'calendar-move-completed':el=>calendarMoveCompleted(el.dataset.id),'review-task-cleanup':()=>reviewTaskCleanup(),'calendar-exclude-task':el=>{const id=el.dataset.id;confirmDialog('Remove from Calendar?','The task and completion history will stay. Its maintenance reminders will stop.',()=>change(b=>{const t=b.tasks.find(x=>x.id===id);if(!t||!OCAL.eligible(t)||OCC.isSeasonal(t))throw Error('Choose the occasion editor for Seasonal tasks.');t.calendarExcluded=true;}),'Remove from Calendar');},'calendar-day-symbol':el=>calendarSymbolEditor(el.dataset.id),'calendar-add-completions':el=>calendarAddCompletions(el.dataset.id),'calendar-import-diary':()=>confirmDialog('Import local diary?','These notes will become visible to your household. Existing shared notes take priority.',()=>change(b=>{b.features.activityDiary=window.TidyActivityHost.legacyNotes(b).merged;}),'Import notes'),'daily-log-open':el=>{daybookDate=el.dataset.id;dailyLogViewState={...(dailyLogViewState||{}),selectedDate:daybookDate};route='data';dataView='daybook';dataTaskId='';closeDialog(true);render();window.scrollTo(0,0)},
  'christmas-gift-open':el=>navigate('christmas-gifts',el.dataset.id),
  'christmas-wrap-open':el=>navigate('christmas-wrap',el.dataset.id),
  'christmas-person':el=>{christmasPerson=el.dataset.id;rememberBackState();render()},

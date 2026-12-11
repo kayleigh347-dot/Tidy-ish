@@ -71,7 +71,7 @@ const topics=Object.freeze({
   ],
   "calendar-plan": [
     "Calendar",
-    "One calendar shows plans, completed tasks, appointments and day symbols. Tap a date to see its details. Add extra completed tasks in batches by room; no timer is invented. Choose a day symbol to mark appointments, rest days and other activities.",
+    "One calendar shows plans, completed tasks, appointments and day symbols. Tap a date to see its details. Move selected planned tasks to another date or correct the dates of selected completions. Add extra completed tasks in batches by room; no timer is invented. Choose a day symbol to mark appointments, rest days and other activities.",
     "Select a past day to add an activity symbol. The legend identifies Occasional, Seasonal, Birthday and Appointment items.",
     "View daily completions and points, room portraits, rest days and personal symbols. Personal symbols add no cleaning points. Rest counts towards momentum. Activity notes sync with the household when connected.",
     "Activity notes sync with the household when sync is connected.",

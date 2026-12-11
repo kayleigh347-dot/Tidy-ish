@@ -1,9 +1,9 @@
 /* Owner-controlled calendar dates. No automatic imports or modifications to task history. */
 (function(root,factory){
- const api=factory(typeof module==='object'&&module.exports?require('./schedule-core.js'):root.TidySchedule,typeof module==='object'&&module.exports?require('./occasional.js'):root.TidyOccasional);
+ const api=factory(typeof module==='object'&&module.exports?require('./schedule-core.js'):root.TidySchedule,typeof module==='object'&&module.exports?require('./occasional.js'):root.TidyOccasional,typeof module==='object'&&module.exports?require('./seasonal-workflow.js'):root.TidySeasonalWorkflow);
  if(typeof module==='object'&&module.exports)module.exports=api;
  if(root)root.TidyOwnerCalendar=api;
-})(typeof globalThis!=='undefined'?globalThis:this,function(S,OCC){
+})(typeof globalThis!=='undefined'?globalThis:this,function(S,OCC,SW){
  'use strict';
  const units=new Set(['once','days','months']);
  const eligible=t=>!!t&&!t.side&&!t.archived&&!t.mergedInto&&!t.calendarExcluded&&t.taskType!=='laundry'&&!t.littleOften&&!OCC?.suppressedDefault(t)&&(OCC?.isOccasional(t)||OCC?.isSeasonal(t));
@@ -75,5 +75,60 @@
   }
   return {days:[...by.values()].sort((a,b)=>a.date.localeCompare(b.date)),sourceTaskCount:counted.size,from,through:S.addDays(from,days-1)};
  }
- return Object.freeze({eligible,settings,selection,apply,dates,preview});
+ // Bulk moves deliberately operate on offered occurrences, not arbitrary task
+ // names. A seasonal change applies to one occasion only.
+ function seasonalRefs(b,id){
+  const plans=new Map((b.features?.occasionPlans?.occurrences||[]).map(x=>[x.id,x.plan]));
+  return (b.features?.occasionOccurrences||[]).flatMap(o=>{
+   const plan=plans.get(o.id)||o.workflow;
+   return (plan?.items||[]).filter(r=>r.taskId===id&&r.selected&&!plan.closed&&plan.settings?.tasksEnabled!==false).map(r=>({o,plan,r}));
+  });
+ }
+ function moveChoices(b,source){
+  if(!iso(source))throw Error('Choose a valid source date.');
+  const rows=preview(b,source,1).days[0]?.items||[];
+  return rows.map(row=>{
+   const t=(b.tasks||[]).find(t=>t.id===row.taskId);
+   const refs=seasonalRefs(b,t.id).filter(({o,r})=>S.addDays(o.eventDate,r.offset)===source);
+   let reason='',ref=null;
+   if(t.startedAt||t.children?.some(c=>c.startedAt)||t.doing&&!t.done||OCC.added(t)&&!t.done||t.scheduleMakerManaged||t.tidyScheduleV3||t._cycle)reason='Task already in progress or managed separately';
+   else if(row.seasonalPlan){
+    if(refs.length!==1||!SW?.shareReady(b))reason='Seasonal link needs separate review';
+    else{ref=refs[0];if((ref.plan.activated||[]).some(a=>a.definitionId===ref.r.definitionId))reason='Seasonal task already started';}
+   }else if(!OCC.reminder(t)&&(settings(t).unit!=='once'||settings(t).firstDue!==source))reason='Recurring series: use its schedule editor';
+   else if(OCC.reminder(t)&&OCC.reminderDate(t)!==source)reason='Reminder date changed';
+   return {id:t.id,title:t.title,room:t.room,reason,seasonal:!!ref,signature:JSON.stringify([t,ref?.o||null,ref?.plan||null])};
+  });
+ }
+ function movePlanned(b,source,destination,selected,today){
+  if(!iso(source)||!iso(destination)||!iso(today)||destination<today||destination===source)throw Error('Choose a different date, today or later.');
+  if(!Array.isArray(selected)||!selected.length||new Set(selected.map(r=>r.id)).size!==selected.length)throw Error('Select at least one planned task.');
+  const available=new Map(moveChoices(b,source).map(r=>[r.id,r]));
+  const updates=[];
+  for(const row of selected){
+   const current=available.get(row.id);
+   if(!current||current.reason||current.signature!==row.signature)throw Error('A selected calendar task changed. Reopen the date. No changes saved.');
+   const t=b.tasks.find(t=>t.id===row.id);
+   if(t.skippedDates?.includes(destination))throw Error(t.title+': that date was previously skipped. Choose another date.');
+   if(current.seasonal){
+    const ref=seasonalRefs(b,t.id).find(({o,r})=>S.addDays(o.eventDate,r.offset)===source);
+    const {o,plan,r}=ref;
+    if(destination<o.preparationStartDate||destination>o.endDate)throw Error(t.title+': choose a date within the occasion window.');
+    if(seasonalRefs(b,t.id).some(({o:other,r:rr})=>other.id!==o.id&&S.addDays(other.eventDate,rr.offset)===destination))throw Error(t.title+': another occasion already uses that date.');
+    const offset=Math.round((S.parseDay(destination)-S.parseDay(o.eventDate))/86400000);
+    updates.push(()=>{
+     if(r.reminderOffset===r.offset&&!plan.reminded?.includes(r.definitionId))r.reminderOffset=offset;
+     r.offset=offset;plan.override=true;
+     b.features.seasonalEditedAt=new Date().toISOString();
+     if(b.features.browserSync)b.features.seasonalSharedHouse=b.features.browserSync.house;
+    });
+   }else{
+    updates.push(()=>{t.nextDue=destination;if(t.calendarSchedule)t.calendarSchedule.firstDue=destination;if(t.dueDate===source)t.dueDate=destination;});
+   }
+  }
+  // Every selection and destination is validated before any write.
+  for(const update of updates)update();
+  return updates.length;
+ }
+ return Object.freeze({eligible,settings,selection,apply,dates,preview,moveChoices,movePlanned});
 });
