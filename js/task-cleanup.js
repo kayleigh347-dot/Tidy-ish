@@ -94,6 +94,35 @@ function keepChoices(b,g){
  const rows=[g.keep,...g.others];
  return rows.filter(t=>!buildGroup(b,rows,g.suggested,t.id).reason);
 }
+function manualPlan(b,keepId,sourceId){
+ if(!keepId||!sourceId||keepId===sourceId)throw Error('Choose two different tasks.');
+ const tasks=b.tasks||[],find=id=>{const matches=tasks.filter(t=>t.id===id);return matches.length===1?matches[0]:null;};
+ const keep=find(keepId),source=find(sourceId);
+ if(!keep||!source||[keep,source].some(t=>t.archived||t.mergedInto||!t.room))throw Error('Choose two available room tasks.');
+ if(JSON.stringify(scope(keep))!==JSON.stringify(scope(source)))throw Error('Tasks must belong to the same room and task type.');
+ const g=buildGroup(b,[keep,source],true,keepId);
+ const state=b.features?.browserSync||{};
+ const signature=JSON.stringify([state.account||'',state.house||'',state.project||'',state.restoreEpoch??0,b.features?.connectedHouse||'',g.signature]);
+ const reason=g.reason||([keep,source].some(t=>t.occasionKind||t.calendarSchedule||t.repeatDays||t.repeatMonths||t.repeatWeekdays?.length||t.warningEnabled||t.openingReminder||t.startedAt||t.children.some(c=>c.startedAt))?'Scheduled or running tasks need separate review':'')||
+  (Boolean(keep.oneOff)!==Boolean(source.oneOff)||(keep.templateId||'')!==(source.templateId||'')?'Different saved or one-off task types':'')||
+  (ids(keep).some(id=>ids(source).includes(id))?'Overlapping task identities':'')||
+  (state.house&&(state.initial||!state.base)?'Finish connecting the household first':'');
+ return {...g,signature,reason};
+}
+function manualChoices(b,keepId){
+ const keep=(b.tasks||[]).find(t=>t.id===keepId);
+ if(!keep||keep.archived||keep.mergedInto||!keep.room)return [];
+ const rows=[];
+ for(const t of b.tasks||[])if(t.id!==keepId&&!t.archived&&!t.mergedInto&&JSON.stringify(scope(t))===JSON.stringify(scope(keep))){
+  const plan=manualPlan(b,keepId,t.id);if(!plan.reason)rows.push(plan);
+ }
+ return rows.sort((a,z)=>a.others[0].title.localeCompare(z.others[0].title));
+}
+function applyManual(b,keepId,sourceId,signature){
+ const next=M.clone(b),plan=manualPlan(next,keepId,sourceId);
+ if(plan.reason||plan.signature!==signature)throw Error((plan.reason||'Task group or household changed')+'. Nothing merged.');
+ applyPlans(next,[plan]);Object.assign(b,next);return 1;
+}
 function apply(b,selected){
  if(new Set(selected.map(g=>g.key)).size!==selected.length)throw Error('Duplicate cleanup selection.');
  const next=M.clone(b),current=new Map(groups(next).map(g=>[g.key,g]));
@@ -104,6 +133,9 @@ function apply(b,selected){
   if(chosen.reason)throw Error(chosen.reason+'. Nothing merged.');
   plans.push(chosen);
  }
+ applyPlans(next,plans);Object.assign(b,next);return selected.length;
+}
+function applyPlans(next,plans){
  for(const {keep,others} of plans){
   keep.mergedTaskIds=[...new Set([...ids(keep).filter(id=>id!==keep.id),...others.flatMap(ids)])];
   keep.doing=keep.doing||others.some(t=>!O.suppressedDefault(t)&&t.doing);
@@ -114,7 +146,6 @@ function apply(b,selected){
   const remove=new Set(others.map(t=>t.id));for(const t of others){t.archived=true;t.mergedInto=keep.id;t.doing=false;t.needsDone=false;}
   next.doingOrder=next.doingOrder.filter(id=>!remove.has(id));if(keep.doing&&!next.doingOrder.includes(keep.id))next.doingOrder.push(keep.id);
  }
- Object.assign(b,next);return selected.length;
 }
-return Object.freeze({groups,keepChoices,apply,ids});
+return Object.freeze({groups,keepChoices,apply,manualPlan,manualChoices,applyManual,ids});
 });
