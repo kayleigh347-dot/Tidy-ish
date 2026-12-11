@@ -49,7 +49,7 @@
     if(!id||id==='all')return null;
     const root=(board?.tasks||[]).find(task=>task.id===id||task.children?.some(child=>child.id===id));
     if(!root)return new Set([id]);
-    return descendants(root,id);
+    const family=descendants(root,id);if(root.id===id)for(const alias of root.mergedTaskIds||[])family.add(alias);return family;
   }
   function creditedPerson(win){return String(win?.person||'').trim()||String(win?._actor||'').trim()||'Unattributed';}
   function selectCompletionRows(board,{fromDay='',toDayExclusive='',roomId='all',memberId='all',taskId='all',includeUndated=false}={}){
@@ -263,6 +263,7 @@
     }
     if(roots.length!==1)return blocked('The original task or workflow cannot be identified safely.');
     const root=roots[0],child=(root.children||[]).find(c=>c.id===taskId);
+    if(root.mergedInto)return blocked('This original task was consolidated. Its historical completion remains recorded; use the retained task for new work.');
     if(root.scheduleMakerManaged||root.tidyScheduleV3||root.section==='Seasonal'&&!(root.occasionKind==='occasional'&&root.taskType==='maintenance')||root.occasionKind&&!(root.occasionKind==='occasional'&&root.occasionalActive===true)||root.littleOften||root._cycle)return blocked('Use the original workflow to Undo this managed completion.');
     if(w.rootId&&w.rootId!==root.id&&w.rootId!==root._sharedId)return blocked('Completion belongs to a different task family.');
     if(!child&&root.done&&root._completionIds?.includes(id)&&root._canUndoFamily===false)return blocked('The original device is needed to restore this completion.');
@@ -403,13 +404,13 @@
     const task=(board.tasks||[]).find(t=>t.id===id||t.children?.some(c=>c.id===id));
     const rootId=task?.id||id;
     const isChild=!!task&&task.id!==id;
-    const family=isChild?descendants(task,id):new Set(task?[task.id,...task.children.map(c=>c.id)]:[id]);
+    const family=isChild?descendants(task,id):new Set(task?[task.id,...task.children.map(c=>c.id),...(task.mergedTaskIds||[])]:[id]);const exactIds=new Set([id,...(!isChild?task?.mergedTaskIds||[]:[])]);
     const wins=(board.features?.wins||[]).filter(w=>family.has(w.taskId)||(!isChild&&w.rootId===rootId)).sort((a,b)=>(Date.parse(b.at||'')||0)-(Date.parse(a.at||'')||0));
     // Each timer estimate belongs to the exact Task ID, never a sibling subtask.
-    const attempts=(board.features?.questTimings||[]).filter(r=>r.taskId===id&&sameOwner(r.owner,owner)).sort((a,b)=>(Date.parse(b.at||'')||0)-(Date.parse(a.at||'')||0));
+    const attempts=(board.features?.questTimings||[]).filter(r=>exactIds.has(r.taskId)&&sameOwner(r.owner,owner)).sort((a,b)=>(Date.parse(b.at||'')||0)-(Date.parse(a.at||'')||0));
     const allArchives=(board.features?.taskDataArchives||[]).filter(a=>family.has(a.taskId)||(!isChild&&a.rootId===rootId));
     const completionArchives=allArchives.filter(a=>a.kind==='completion');
-    const attemptArchives=allArchives.filter(a=>a.kind==='attempt'&&a.taskId===id&&sameOwner(a.owner,owner));
+    const attemptArchives=allArchives.filter(a=>a.kind==='attempt'&&exactIds.has(a.taskId)&&sameOwner(a.owner,owner));
     const archives=[...completionArchives,...attemptArchives];
     const valid=attempts.filter(isLearned);
     const mine=valid;

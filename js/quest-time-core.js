@@ -53,7 +53,8 @@
  function learningSamples(board,item){
   const records=board?.features?.questTimings||[],owner=ownerOf(board),id=item?.id,template=learningTemplateId(board,item);
   if(!id)return [];
-  if(!template)return records.filter(r=>r.taskId===id&&r.owner===owner);
+  const exactIds=new Set([id,...(item.mergedTaskIds||[])]);
+  if(!template)return records.filter(r=>exactIds.has(r.taskId)&&r.owner===owner);
   const definition=board.features.templates.find(t=>t.id===template);
   const roots=new Set((board.tasks||[]).filter(t=>t.templateId===template||definition.sourceTaskId&&(definition.sourceTaskId===t.id||definition.sourceTaskId===t._sharedId)).filter(t=>learningTemplateId(board,t)===template).map(t=>t.id));
   const childIds=new Set((board.tasks||[]).flatMap(t=>(t.children||[]).map(c=>c.id)));
@@ -68,7 +69,7 @@
   const liveIds=new Set((board.tasks||[]).map(t=>t.id));
   return records.filter(r=>{
    if(r.owner!==owner)return false;
-   if(r.taskId===id)return true;
+   if(exactIds.has(r.taskId))return true;
    if(childIds.has(r.taskId))return false;
    if(r.learningTemplateId)return r.learningTemplateId===template&&(!liveIds.has(r.taskId)||roots.has(r.taskId));
    if(roots.has(r.taskId))return true;

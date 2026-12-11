@@ -47,7 +47,7 @@ function seasonalGroups(board,now=new Date()){
  if(!Number.isFinite(now.getTime()))throw Error('Invalid seasonal reference date.');
  const groups=new Map(SEASONAL_GROUPS.map(g=>[g.id,[]]));
  for(const task of board?.tasks||[]){
-  if(!isSeasonal(task)||suppressedDefault(task))continue;
+  if(task.archived||task.mergedInto||!isSeasonal(task)||suppressedDefault(task))continue;
   const label=seasonalSource(task)?.title||task.title;
   const event=SEASONAL_GROUPS.find(g=>g.id!=='seasonal'&&g.titles.includes(label)&& (g.id!=='birthdays'||!!seasonalDate(task)));
   groups.get(event?.id||'seasonal').push(task);
@@ -56,7 +56,7 @@ function seasonalGroups(board,now=new Date()){
  return SEASONAL_GROUPS.filter(g=>groups.get(g.id).length).map(g=>({id:g.id,label:g.label,tasks:groups.get(g.id)}));
 }
 function validDay(day){if(typeof day!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(day))return false;const d=new Date(day+'T12:00:00Z');return Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===day;}
-function reminder(t){return isOccasional(t)&&!isSeasonal(t)&&!suppressedDefault(t)&&!t.archived&&!t.side&&!t.littleOften&&t.taskType!=='laundry';}
+function reminder(t){return isOccasional(t)&&!isSeasonal(t)&&!suppressedDefault(t)&&!t.archived&&!t.calendarExcluded&&!t.side&&!t.littleOften&&t.taskType!=='laundry';}
 function added(t){return t.occasionalActive===true||!!t.doing||!!t.startedAt||Number(t.elapsed)>0&&!t.done||(!t.done&&(t.children||[]).some(c=>c.done||c.startedAt||Number(c.elapsed)>0));}
 function reminderDate(t){if(!t)return '';return t.calendarSchedule?validDay(t.calendarSchedule.firstDue)?t.calendarSchedule.firstDue:'':[t.nextDue,t.dueDate].find(validDay)||'';}
 function reminders(board){return (board.tasks||[]).filter(reminder).sort((a,b)=>(reminderDate(a)||'9999-12-31').localeCompare(reminderDate(b)||'9999-12-31')||a.title.localeCompare(b.title)||a.id.localeCompare(b.id));}

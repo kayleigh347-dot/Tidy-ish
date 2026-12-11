@@ -6,7 +6,7 @@
 })(typeof globalThis!=='undefined'?globalThis:this,function(S,OCC){
  'use strict';
  const units=new Set(['once','days','months']);
- const eligible=t=>!!t&&!t.side&&!t.archived&&t.taskType!=='laundry'&&!t.littleOften&&!OCC?.suppressedDefault(t)&&(OCC?.isOccasional(t)||OCC?.isSeasonal(t));
+ const eligible=t=>!!t&&!t.side&&!t.archived&&!t.mergedInto&&!t.calendarExcluded&&t.taskType!=='laundry'&&!t.littleOften&&!OCC?.suppressedDefault(t)&&(OCC?.isOccasional(t)||OCC?.isSeasonal(t));
  const iso=t=>S.parseDay(t)?t:'';
  function settings(t){
   const s=t.calendarSchedule;
@@ -31,7 +31,7 @@
  function apply(tasks,selected){
   const checked=selection(tasks,selected); // Validate everything before a single mutation.
   for(const task of tasks){if(!eligible(task)||!checked.has(task.id))continue;
-   task.calendarEnabled=true;task.calendarSchedule=checked.get(task.id);
+   task.calendarEnabled=true;task.calendarExcluded=false;task.calendarSchedule=checked.get(task.id);
   }
   return checked.size;
  }

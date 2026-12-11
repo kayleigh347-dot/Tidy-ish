@@ -373,7 +373,8 @@ function savedAttention(board,t,now=Date.now()){
  return {...status,score:status.score+context.boost,label:status.label+context.label};
 }
 function wholeTaskLast(board,t,now=Date.now()){
- const wins=(board.features?.wins||[]).filter(w=>w.taskId===t.id&&(!w.rootId||w.rootId===t.id)&&!w.aggregate&&!w.clearTheWay&&Number(w.points)>0&&Number.isFinite(Date.parse(w.at)));
+ const wholeIds=new Set([t.id,...(t.mergedTaskIds||[])]);
+ const wins=(board.features?.wins||[]).filter(w=>wholeIds.has(w.taskId)&&(!w.rootId||w.rootId===w.taskId)&&!w.aggregate&&!w.clearTheWay&&Number(w.points)>0&&Number.isFinite(Date.parse(w.at)));
  const exact=new Set([...(t._completionIds||[]),...(t.children||[]).map(c=>c._winId)].filter(Boolean));
  const current=(board.features?.wins||[]).filter(w=>exact.has(w.id)&&Number.isFinite(Date.parse(w.at)));
  const candidates=wins.map(w=>w.at);
