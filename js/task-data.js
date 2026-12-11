@@ -49,7 +49,8 @@
     if(!id||id==='all')return null;
     const root=(board?.tasks||[]).find(task=>task.id===id||task.children?.some(child=>child.id===id));
     if(!root)return new Set([id]);
-    const family=descendants(root,id);if(root.id===id)for(const alias of root.mergedTaskIds||[])family.add(alias);return family;
+    if(root.id===id)return new Set([id,...(root.children||[]).map(child=>child.id),...(root.mergedTaskIds||[])]);
+    return descendants(root,id);
   }
   function creditedPerson(win){return String(win?.person||'').trim()||String(win?._actor||'').trim()||'Unattributed';}
   function selectCompletionRows(board,{fromDay='',toDayExclusive='',roomId='all',memberId='all',taskId='all',includeUndated=false}={}){
@@ -393,6 +394,31 @@
     if(item.oneOff||root.oneOff)return 'oneoff';
     return 'unsaved';
   }
+  // Six-month grouping is presentation only. A creation date is not evidence
+  // of completion; a still-open one-off stays in the regular task list.
+  function isOlderOneOff(board,item,category,cutoff){
+    if(category!=='oneoff'||!item?.done||!validDay(cutoff))return false;
+    const family=taskFamily(board,item.id);
+    const matches=r=>family.has(r.taskId)||family.has(r.rootId);
+    const wins=(board.features?.wins||[]).filter(matches),archives=(board.features?.taskDataArchives||[]).filter(r=>r.kind==='completion'&&matches(r));
+    if(!wins.length&&!archives.length)return false;
+    return wins.every(w=>{const day=completionDay(w);return day&&day<cutoff;})&&archives.every(r=>{const first=String(r.period||'')+'-01';return validDay(first)&&plusMonths(first,1)<=cutoff;});
+  }
+  // Take a union of exact identities, including retired merged aliases and
+  // descendants. Counting each row once avoids parent/child double counting.
+  function olderOneOffStats(board,ids,opts={}){
+    const family=new Set();
+    for(const id of new Set(ids||[])){if(typeof id==='string'&&id&&id!=='all')for(const member of taskFamily(board,id))family.add(member);}
+    const matches=r=>family.has(r.taskId)||family.has(r.rootId);
+    const unique=rows=>[...new Map(rows.filter(r=>typeof r.id==='string'&&r.id).map(r=>[r.id,r])).values()];
+    const wins=unique(selectCompletionRows(board,opts).filter(matches));
+    const archiveView=completionArchiveView(board,opts),archives=archiveView.included.filter(matches);
+    const credits=unique(selectTimeCredits(board,opts).filter(r=>family.has(r.taskId)));
+    const validAttempts=credits.filter(r=>r.source==='attempt'&&isLearned(r.record));
+    const validTimeMs=validAttempts.reduce((n,r)=>n+learnedMs(r.record),0);
+    const timeMs=credits.reduce((n,r)=>n+r.durationMs,0);
+    return {completions:wins.length+archives.reduce((n,r)=>n+(Number(r.count)||0),0),points:[...wins,...archives].reduce((n,r)=>n+(Number(r.points)||0),0),timeMs,timeKnown:credits.length>0,validCount:validAttempts.length,averageMs:validAttempts.length?Math.round(validTimeMs/validAttempts.length):null,archivedCompletions:archives.reduce((n,r)=>n+(Number(r.count)||0),0),timeRecords:credits.length};
+  }
   function sortTaskDataEntries(entries,mode='recent'){
     return [...entries].sort((a,b)=>{
       const recent=String(b.lastCompletedDay||'').localeCompare(String(a.lastCompletedDay||''));
@@ -650,5 +676,5 @@
     return {...latest,days,elapsedMs,progress:Math.min(100,Math.max(0,(elapsedMs===null?days:elapsedMs/86400000)*100/7))};
   }
 
-  return Object.freeze({roomLastCleaning,dailyTime,dailySessionView,editDailyTime,summarize,summarizeDay,validDay,completionDay,eventDay,todayDay,plusDay,plusMonths,selectCompletionRows,completionArchiveView,selectTimeCredits,creditedPerson,ownerAccount,sameOwner,taskDataCategory,sortTaskDataEntries,editCompletion,addCalendarCompletions,completionUndoPlan,applyCompletionUndo,sharedHistoricalAward,sharedHistoricalReferences,completionTitleSnapshot,editCompletionTitle,completionDateSelection,bulkCompletionDate,perQuest,attemptTitle,planArchive,applyArchive});
+  return Object.freeze({roomLastCleaning,dailyTime,dailySessionView,editDailyTime,summarize,summarizeDay,validDay,completionDay,eventDay,todayDay,plusDay,plusMonths,selectCompletionRows,completionArchiveView,selectTimeCredits,creditedPerson,ownerAccount,sameOwner,taskDataCategory,isOlderOneOff,olderOneOffStats,sortTaskDataEntries,editCompletion,addCalendarCompletions,completionUndoPlan,applyCompletionUndo,sharedHistoricalAward,sharedHistoricalReferences,completionTitleSnapshot,editCompletionTitle,completionDateSelection,bulkCompletionDate,perQuest,attemptTitle,planArchive,applyArchive});
 });
