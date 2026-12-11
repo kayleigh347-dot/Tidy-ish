@@ -256,9 +256,9 @@ test('collected follow-ups are room-scoped for Room Focus, global for Doing Now,
  const source=require('node:fs').readFileSync(require('node:path').join(__dirname,'../js/app.js'),'utf8');assert.match(source,/returnTasks:\(\)=>clearUnfinished\(Q\?\.get\(\)\?\.room\|\|roomId,Q\?\.get\(\)\?\.scope==='doing'\)/);assert.match(source,/remaining=clearUnfinished\(found,allRooms\)/);
 });
 
-test('optional Finish the Room has a scrollable floor area and shows repeatable floor actions',()=>{
+test('optional Finish the Room has no special floor workflow; floor tasks are ordinary choices',()=>{
  const {board,UI}=setup(),focus=M.task({id:'floor-focus-done',title:'Wipe shelf',room:'kitchen'}),floor=M.task({id:'floor-repeat',title:'Sweep stairs',room:'kitchen',littleOften:true,taskType:'little-often'});board.tasks.push(focus,floor);UI.enter(board,'kitchen','focus');UI.pick(focus.id);click(UI,'quest-accepted');focus.done=true;const html=UI.content(board);
- assert.match(html,/Finish the Room\? · optional/);assert.match(html,/<h4>Floors<\/h4><div class="tidy-utility-scroll">/);assert.match(html,/I did a thing!/);assert.match(html,/Finish for now/);
+ assert.match(html,/Finish the Room\? · optional/);assert.doesNotMatch(html,/<h4>Floors<\/h4>|quest-floor-/);assert.match(html,/Finish for now/);assert.match(html,/Add Tasks/);assert.equal(floor.littleOften,false);assert.equal(floor.taskType,'cleaning');
 });
 
 test('shared dialog and Focus selection controls expose accessible names',()=>{

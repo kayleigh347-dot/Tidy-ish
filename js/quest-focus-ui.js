@@ -180,8 +180,7 @@ function readyToAdd(board){return session.startedIds.every(id=>{const t=board.ta
 function finishRoomSection(board){
  const selected=session.startedIds.map(id=>board.tasks.find(t=>t.id===id)).filter(Boolean);
  if(!selected.length||selected.some(t=>!t.done))return '';
- const floors=board.tasks.filter(t=>t.room===room&&!t.done&&!t.side&&!t.archived&&/\b(hoover|vacuum|mop|sweep|floor|stairs)\b/i.test(t.title));
- return `<section class="quest-sheet quest-finish-room"><h3>Finish the Room? · optional</h3>${returnSection(board)}<h4>Floors</h4><div class="tidy-utility-scroll">${floors.map(t=>`<div class="quest-active-card"><strong>${esc(t.title)}</strong><div class="quest-row-action">${t.littleOften?btn('I did a thing!','quest-floor-done',t.id,'quest-yes'):btn('Open in room','quest-floor-open',t.room,'quest-no')}</div></div>`).join('')||'<p class="quest-empty">No floor tasks are waiting.</p>'}</div><div class="quest-actions">${btn('Finish for now','quest-exit','','quest-no')}${btn('+ Add Tasks','quest-add-more','','quest-yes')}</div></section>`;
+ return `<section class="quest-sheet quest-finish-room"><h3>Finish the Room? · optional</h3>${returnSection(board)}<div class="quest-actions">${btn('Finish for now','quest-exit','','quest-no')}${btn('+ Add Tasks','quest-add-more','','quest-yes')}</div></section>`;
 }
 function active(board){const ordered=session.startedIds.map(id=>board.tasks.find(t=>t.id===id)).filter(t=>canUseTask(board,t));const open=ordered.filter(t=>!t.done),done=ordered.filter(t=>t.done&&api.isTaskCompletionVisible?.(t)!==false).sort((a,z)=>(Number(api.taskCompletionTime?.(z))||0)-(Number(api.taskCompletionTime?.(a))||0)),render=(rows,completed)=>rows.map((t,i)=>api.renderFocusTask?api.renderFocusTask(t,i,completed):activeRow(t,i)).join('');let body='';
  if(scope==='doing'){
@@ -266,8 +265,6 @@ function handle(el){if(!api||!el?.dataset?.action?.startsWith('quest-'))return f
  case 'quest-go':if(['pick','plan'].includes(session.phase))startPrompt();break;
  case 'quest-repick':api.closeDialog(true);set({phase:'pick'});break;
  case 'quest-accepted':{const actual=session.questIds.filter(x=>{const t=board.tasks.find(y=>y.id===x),kept=session.replaceStarted&&session.startedIds.includes(x);return canUseTask(board,t)&&!t.done&&!t.archived&&(kept||!t.paused||t.pauseUntil&&t.pauseUntil<=api.date())&&(scope!=='doing'||t.doing||kept);}),completed=session.replaceStarted?session.startedIds.filter(x=>board.tasks.find(t=>t.id===x)?.done):[],kept=session.replaceStarted?session.startedIds.filter(x=>!board.tasks.find(t=>t.id===x)?.done&&session.questIds.includes(x)):[];api.closeDialog(true);set({phase:'active',startedIds:Q.uniqueIds(session.replaceStarted?[...completed,...kept,...actual]:[...session.startedIds,...actual]),questIds:[],replaceStarted:false});break;}
- case 'quest-floor-done':api.completeFloor?.(id);api.render();break;
- case 'quest-floor-open':api.openFloorRoom?.(id);break;
  case 'quest-tools':api.showTools?.(session.phase==='active'?session.startedIds:session.questIds);break;
  case 'quest-return-complete':if(session.phase==='active'){api.completeReturn?.(id);api.render();}break;
  case 'quest-return-link':if(session.phase==='active')returnLinkDialog(id);break;

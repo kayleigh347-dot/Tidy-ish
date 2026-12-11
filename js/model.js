@@ -168,7 +168,14 @@
   }
   function roomDefaults() {return ROOMS.map(([id,name,art,header])=>({id,name,art,header,mess:0,capacity:14,calibration:'',archived:false}));}
   function board() {return {version:1,rooms:roomDefaults(),tasks:[],doingOrder:[],features:features()};}
+  // Legacy Floors and Little & Often shared the same storage shape. Only
+  // room-based quick counters formerly shown by the Floors classifier are
+  // converted. IDs, completion records, room, notes and other settings stay.
+  function legacyFloorCounter(t){
+    return !!t?.room&&!t.side&&!t.archived&&!t.occasionKind&&(t.littleOften===true||t.taskType==='little-often')&&/\b(floor|hoover|vacuum|mop|sweep|stairs)\b/i.test(t.title||'');
+  }
   function task(v={}) {
+    if(legacyFloorCounter(v))v={...v,littleOften:false,taskType:'cleaning'};
     return {id:uid(),room:'',title:'',children:[],done:false,doing:false,side:false,attention:false,needsDone:false,
       tools:'',notes:'',repeatDays:0,repeatMonths:0,repeatWeekdays:[],repeatRestDays:[],nextDue:'',
       dueDate:'',elapsed:0,startedAt:0,undoChildren:[],skippedDates:[],calendarMoves:{},

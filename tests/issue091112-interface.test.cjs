@@ -13,7 +13,7 @@ function fixture({initial,legacy=true}={}){
  ctx.window={history,location:{href:'https://offline.invalid/'},addEventListener:(n,f)=>events[n]=f,scrollTo(){},TidySharing:{panel:()=>'<section><form id="house-signin"><input name="email"></form><button data-action="house-refresh">Refresh households</button></section>'}};
  for(const name of ['button','field','area','check','select','detail','card'])ctx[name]=vm.runInNewContext('('+source.match(new RegExp('^const '+name+'=(.+);$','m'))[1]+')',ctx);
  vm.runInNewContext(source.slice(source.indexOf('const backRouteNames='),source.indexOf('const CARE_TASK_ICON=')),ctx);
- vm.runInNewContext(source.slice(source.indexOf('function meter('),source.indexOf('\nfunction homeSortingOrFloors(')),ctx);
+ vm.runInNewContext(source.slice(source.indexOf('function meter('),source.indexOf('\nfunction homeSorting(')),ctx);
  vm.runInNewContext(snippet('home','totalPoints'),ctx);
  for(const [name,next] of [['totalPoints','roomScene'],['roomScene','taskToolbar'],['roomSettings','settingsPage'],['morePage','focusHubPage']])ctx[name]=vm.runInNewContext('('+snippet(name,next)+')',ctx);
  vm.runInNewContext(source.slice(source.indexOf('function settingsPage('),source.indexOf('\nfunction helpPage(')),ctx);
