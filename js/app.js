@@ -442,10 +442,12 @@ function reviewTaskCleanup(){
  const calendarRows=scheduled.map(t=>check(t.title+' · '+(room(t.room)?.name||'General')+' · '+OCC.reminderDate(t),'excludeCalendar',false,`value="${esc(t.id)}"`)).join('');
  const calendarSignature=JSON.stringify(scheduled);
 
- const rows=groups.map(g=>'<section class="card"><strong>'+esc(g.keep.title)+'</strong><p class="small">'+esc(room(g.keep.room)?.name||'General')+' · '+(g.others.length+1)+' copies · '+g.count+' completion records</p>'+ (g.reason?'<p>'+esc(g.reason)+'</p>':check('Merge into one task','mergeGroup',true,`value="${esc(g.key)}"`))+'</section>').join('');
+ const renderGroup=g=>'<section class="card"><strong>Keep: '+esc(g.keep.title)+'</strong><p class="small">'+esc(room(g.keep.room)?.name||'General')+' · '+(g.others.length+1)+' copies · '+g.count+' completion records</p><ul>'+g.others.map(t=>'<li>'+esc(t.title)+'</li>').join('')+'</ul>'+ (g.reason?'<p>'+esc(g.reason)+'</p>':check(g.suggested?'Yes, these are the same task':'Merge into one task','mergeGroup',!g.suggested,`value="${esc(g.key)}"`))+'</section>';
+ const exact=groups.filter(g=>!g.suggested),suggested=groups.filter(g=>g.suggested);
+ const rows=(exact.length?'<h2>Matching tasks</h2>'+exact.map(renderGroup).join(''):'')+(suggested.length?'<h2>Possible matches</h2><p class="small">Different wording or spelling. Tick only groups that really are the same job.</p>'+suggested.map(renderGroup).join(''):'');
  dialog('Review task cleanup',(rows||'<p>No same-room duplicates found.</p>')+'<h2>Remove from Calendar</h2>'+ (calendarRows||'<p>No eligible maintenance dates.</p>'),fd=>{
   if(pendingExternal)throw Error('Tasks changed. Reopen cleanup.');
-  const chosen=new Set(fd.getAll('mergeGroup')),selected=safe.filter(g=>chosen.has(g.key)).map(g=>({key:g.key,signature:g.signature}));
+  const chosen=new Set(fd.getAll('mergeGroup')),selected=safe.filter(g=>chosen.has(g.key)).map(g=>({key:g.key,signature:g.signature,approved:g.suggested===true}));
   const excluded=new Set(fd.getAll('excludeCalendar'));
   if(!selected.length&&!excluded.size){closeDialog(true);return;}
   if(change(b=>{

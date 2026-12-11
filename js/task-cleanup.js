@@ -3,16 +3,39 @@
 (function(root,factory){const api=factory(typeof module==='object'&&module.exports?require('./model.js'):root.TidyModel,typeof module==='object'&&module.exports?require('./occasional.js'):root.TidyOccasional);if(typeof module==='object'&&module.exports)module.exports=api;else root.TidyTaskCleanup=api;})(globalThis,function(M,O){
 'use strict';
 const titleKey=t=>String(t.title||'').normalize('NFKC').toLocaleLowerCase('en-GB').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
-const key=t=>JSON.stringify([t.room,!!t.side,titleKey(t)]);
+// Only the definite article is ignored in automatic matches. Never strip
+// quantities, object names, locations or qualifiers such as "inside"/"outside".
+const exactTitle=t=>titleKey(t).split(' ').filter(w=>w!=='the').join(' ');
+const scope=t=>[t.room,!!t.side,t.taskType||'',t.side?t.sideKind||'':''];
+const key=t=>JSON.stringify([...scope(t),exactTitle(t)]);
+// Deliberately small, cleaning-specific vocabulary. These are suggestions,
+// not proof that the tasks are the same.
+const suggestedTitle=t=>exactTitle(t)
+ .replace(/^(hoover|vacuum)(?= |$)/,'vacuum')
+ .replace(/^wipe down(?= |$)/,'wipe')
+ .replace(/^organize(?= |$)/,'organise')
+ .replace(/^(clean|wash)(?= |$)/,'clean');
+function oneEdit(a,b){
+ if(a===b||a.length<5||b.length<5||!/^\p{L}+$/u.test(a)||!/^\p{L}+$/u.test(b)||Math.abs(a.length-b.length)>1)return false;
+ const x=a.length<=b.length?a:b,y=a.length<=b.length?b:a;
+ let i=0;while(i<x.length&&x[i]===y[i])i++;
+ if(x.length!==y.length)return x.slice(i)===y.slice(i+1);
+ return x.slice(i+1)===y.slice(i+1)||(x[i]===y[i+1]&&x[i+1]===y[i]&&x.slice(i+2)===y.slice(i+2));
+}
+function nearTitles(a,b){
+ const x=suggestedTitle(a).split(' '),y=suggestedTitle(b).split(' ');
+ if(x.length!==y.length||x.length<2||x[0]!==y[0])return false;
+ const different=x.map((w,i)=>w===y[i]?null:i).filter(i=>i!==null);
+ return different.length===1&&oneEdit(x[different[0]],y[different[0]]);
+}
+
 const ids=t=>[...new Set([t.id,...(t.mergedTaskIds||[])])];
 const protectedTask=t=>t.id.startsWith('tidy-care:')||t.dailyGrind||t.littleOften||t.careTask||t.generatedFrom||t.generatedFromWinId||t.clearWayQuestId||t.scheduleMakerManaged||t.tidyScheduleV3||t._cycle||O.isSeasonal(t)||t.taskType==='laundry';
 const progress=t=>!t.done&&(t.startedAt||t.elapsed||t.paused||(t.children||[]).some(c=>c.done||c.startedAt||c.elapsed));
 const shape=t=>JSON.stringify([t.occasionKind||'',t.repeatDays||0,t.repeatMonths||0,t.repeatWeekdays||[],t.calendarSchedule||null,t.nextDue||'',t.dueDate||'',t.warningEnabled||false,t.openingReminder||false,t.assignedUserId||'',t.assigned||'',t.followupTitle||'',t.sideKind||'',t.taskType||'']);
 const ref=(value,targets)=>typeof value==='string'?targets.has(value):!!value&&typeof value==='object'&&Object.values(value).some(v=>ref(v,targets));
-function groups(b){
- const map=new Map();
- for(const t of b.tasks||[])if(t.room&&!t.archived&&!t.mergedInto&&titleKey(t)){const k=key(t);if(!map.has(k))map.set(k,[]);map.get(k).push(t);}
- return [...map.values()].filter(rows=>rows.length>1).map(rows=>{
+function buildGroup(b,rows,suggested=false){
+
   // Keep an actual active task first, otherwise preserve the richest existing
   // subtask tree. Old unchosen defaults never outrank an owner-created task.
   const ordered=rows.slice().sort((a,z)=>Number(O.suppressedDefault(a))-Number(O.suppressedDefault(z))||Number(a.done)-Number(z.done)||z.children.length-a.children.length||Number(!!z.templateId)-Number(!!a.templateId)||M.taskCompletionTime(b,z)-M.taskCompletionTime(b,a)||a.id.localeCompare(z.id));
@@ -29,13 +52,40 @@ function groups(b){
   else if(ref(b.features?.occasionPlans,losers)||ref(b.features?.occasionOccurrences,losers))reason='Linked occasion';
   else if((b.tasks||[]).some(t=>!losers.has(t.id)&&[t.generatedFrom,t.clearWayQuestId,t._cycle?.next].some(id=>losers.has(id))))reason='Linked task';
   const family=new Set(rows.flatMap(t=>[...ids(t),...t.children.map(c=>c.id)])),wins=(b.features.wins||[]).filter(w=>family.has(w.taskId)||family.has(w.rootId));
-  return {key:key(keep),keep,others,reason,count:wins.length,signature:JSON.stringify(rows.map(t=>t).sort((a,z)=>a.id.localeCompare(z.id)))};
- }).sort((a,z)=>a.keep.room.localeCompare(z.keep.room)||a.keep.title.localeCompare(z.keep.title));
+  return {key:suggested?JSON.stringify(['suggested',...rows.map(t=>t.id).sort()]):key(keep),keep,others,reason,suggested,count:wins.length,signature:JSON.stringify(rows.slice().sort((a,z)=>a.id.localeCompare(z.id)))};
+}
+function groups(b){
+ const exact=new Map(),byScope=new Map(),out=[];
+ for(const t of b.tasks||[])if(t.room&&!t.archived&&!t.mergedInto&&exactTitle(t)){
+  const k=key(t);if(!exact.has(k))exact.set(k,[]);exact.get(k).push(t);
+ }
+ for(const rows of exact.values()){
+  const k=JSON.stringify(scope(rows[0]));if(!byScope.has(k))byScope.set(k,[]);byScope.get(k).push(rows);
+ }
+ for(const buckets of byScope.values()){
+  const remaining=new Set(buckets),synonyms=new Map();
+  for(const rows of buckets){const k=suggestedTitle(rows[0]);if(!synonyms.has(k))synonyms.set(k,[]);synonyms.get(k).push(rows);}
+  for(const sets of synonyms.values())if(sets.length>1){
+   const g=buildGroup(b,sets.flat(),true);
+   // Do not block an otherwise safe exact merge with an unsafe broad match.
+   if(!g.reason){out.push(g);for(const r of sets)remaining.delete(r);}
+  }
+  // Only isolated, mutually unique spelling candidates are proposed. Never
+  // form transitive fuzzy clusters (e.g. A~B~C does not imply A~C).
+  const rest=[...remaining],matches=new Map(rest.map(r=>[r,rest.filter(s=>s!==r&&nearTitles(r[0],s[0]))]));
+  for(const r of rest)if(remaining.has(r)&&matches.get(r).length===1){
+   const s=matches.get(r)[0];if(!remaining.has(s)||matches.get(s).length!==1)continue;
+   const g=buildGroup(b,[...r,...s],true);
+   if(!g.reason){out.push(g);remaining.delete(r);remaining.delete(s);}
+  }
+  for(const r of remaining)if(r.length>1)out.push(buildGroup(b,r));
+ }
+ return out.sort((a,z)=>Number(a.suggested)-Number(z.suggested)||a.keep.room.localeCompare(z.keep.room)||a.keep.title.localeCompare(z.keep.title));
 }
 function apply(b,selected){
  if(new Set(selected.map(g=>g.key)).size!==selected.length)throw Error('Duplicate cleanup selection.');
  const next=M.clone(b),current=new Map(groups(next).map(g=>[g.key,g]));
- for(const row of selected){const g=current.get(row.key);if(!g||g.reason||g.signature!==row.signature)throw Error('Task group changed or needs review. Nothing merged.');}
+ for(const row of selected){const g=current.get(row.key);if(!g||g.reason||g.signature!==row.signature||g.suggested&&row.approved!==true)throw Error('Task group changed or needs explicit approval. Nothing merged.');}
  for(const row of selected){const {keep,others}=current.get(row.key);
   keep.mergedTaskIds=[...new Set([...ids(keep).filter(id=>id!==keep.id),...others.flatMap(ids)])];
   keep.doing=keep.doing||others.some(t=>!O.suppressedDefault(t)&&t.doing);
