@@ -37,11 +37,11 @@
       }).join('');
       this.el.innerHTML=`<section class="tac" aria-label="Task activity calendar">
         <div class="tac-heading"><div><p class="tac-eyebrow">CALENDAR</p><h1>Activity calendar</h1></div><span class="tac-sprig" aria-hidden="true">❧</span></div>
-        <p class="tac-intro">Small wins, slow days, and life in between.</p>
+
         <div class="tac-month-nav"><button type="button" data-nav="-1" aria-label="Previous month">‹</button><h2 id="${this.id}-month">${esc(monthName)}${m.star?'<span class="tac-star" role="img" aria-label="Monthly star earned">✦</span>':''}</h2><button type="button" data-nav="1" aria-label="Next month">›</button></div>
         <div class="tac-summary"><span><strong>${m.covered}<span class="tac-denominator"> / ${m.total}</span></strong> days marked</span><span><strong>${streak.count}</strong> day momentum<br><small>${streak.count?(streak.current?'Current streak':'Most recent streak'):'A fresh place to begin'}</small></span></div>
         <div class="tac-progress" role="progressbar" aria-label="Dates marked this month" aria-valuemin="0" aria-valuemax="${m.total}" aria-valuenow="${m.covered}"><span style="width:${m.covered/m.total*100}%"></span></div>
-        ${m.star?`<p class="tac-star-note">✦ ${m.retained?'Your earned star stays. Coverage reflects the latest records.':'A whole month of showing up, in your own way.'}</p>`:''}
+
         <div class="tac-grid" role="group" aria-labelledby="${this.id}-month"><div class="tac-weekdays" aria-hidden="true">${['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(d=>`<span>${d}</span>`).join('')}</div>${'<span class="tac-blank" aria-hidden="true"></span>'.repeat(offset)}${cells}</div>
         <div class="tac-legend"><span><i class="tac-key normal"></i>1–${thresholds.decorated-1} tasks</span><span><i class="tac-key decorated"></i>${thresholds.decorated}–${thresholds.gold-1}</span><span><i class="tac-key gold"></i>${thresholds.gold}+ ✧</span><button type="button" data-today>Today</button></div>
         <section class="tac-details" aria-label="Selected day details"><div class="tac-detail-title"><div><p class="tac-eyebrow">${this.selected===this.today?'TODAY':'YOUR DAY'}</p><h3>${esc(label(this.selected,{weekday:'long',day:'numeric',month:'long'}))}</h3></div>${this.portrait(day,true)}</div>
@@ -50,7 +50,7 @@
           ${day.count?`<ul class="tac-rooms">${Object.entries(day.rooms).sort((a,b)=>b[1]-a[1]).map(([room,count])=>`<li><span>${esc(this.roomName(room))}</span><strong>${count}</strong></li>`).join('')}</ul><p class="tac-fine">${day.laundry} laundry completions included.</p><details class="tac-records"><summary>Completed tasks (${day.count})</summary><ul>${day.wins.map(w=>`<li>${esc(w.title)}<small>${esc(this.roomName(w.room))} · ${w.points} recorded ${w.points===1?'point':'points'}</small></li>`).join('')}</ul></details>`:`<p class="tac-empty">${future?'This day is still ahead.':'There’s room for a rest day, an adventure, or just life.'}</p>`}
           ${!future&&(day.count===0&&(!day.occasion||this.data.annotations[this.selected])||!!this.data.annotations[this.selected])?this.editor():''}
         </section>
-        <p class="tac-footnote">Rest counts towards momentum. Only recorded tasks earn points.</p>
+
         ${this.data.undated||this.data.missingIds||this.data.future?`<details class="tac-diagnostics"><summary>Records kept off the calendar</summary><p>${this.data.undated} undated / invalid; ${this.data.missingIds} without IDs; ${this.data.future} future records. These records are not changed. Keep them in Task Data history for review.</p></details>`:''}
         <p class="tac-status" role="status" aria-live="polite">${esc(this.message)}</p>
       </section>`;

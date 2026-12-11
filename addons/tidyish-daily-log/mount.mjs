@@ -199,9 +199,7 @@ export function renderDailySnapshot(root, stateValue, date, host = {}) {
   });
   const plannedContent = element('div', 'tdl-stack');
   plannedContent.append(listOrEmpty(planned, 'No planned tasks were saved for this date.'));
-  const planConflict = revisionGroups(state).some(group => group.kind === 'planned' && group.conflict && group.heads.some(row => row.date === date));
-  const hasSavedPlan = revisionGroups(state, 'planned').some(group => group.recordId === 'planned:' + date);
-  if (!planConflict && !hasSavedPlan) plannedContent.append(element('p', 'tdl-hint', 'Save a copy of this plan to keep it unchanged if the task list changes later.'));
+
   root.append(section('Planned tasks', plannedContent));
 
   const completed = data.wins.map(win => {
@@ -348,8 +346,7 @@ export function mountTaskDataAddon(root, options = {}) {
     const snapshotHost = element('div', 'tidyish-daily-log-snapshot-host');
     renderDailySnapshot(snapshotHost, state, selectedDate, board);
     const capture = element('div', 'tdl-plan-save');
-    append(capture, element('p', 'tdl-hint', 'Save the plan for this date so later task-list changes do not rewrite it.'),
-      button('Save this plan as a snapshot', 'capture-plan'));
+    append(capture, button('Save this plan as a snapshot', 'capture-plan'));
     snapshotHost.append(capture);
     wrapper.append(snapshotHost);
 
@@ -451,8 +448,7 @@ export function mountTaskDataAddon(root, options = {}) {
       chart('Completed work time', 'workMinutes', graph.timeline, 'min', 'tdl-work-bar')
     );
     graphSection.append(charts);
-    const graphNote = element('p', 'tdl-hint', 'Task bars use the greater of individual completions or your manual task total. Unspecified completions are shown separately below.');
-    graphSection.append(graphNote);
+
     const totals = element('dl', 'tdl-metrics tdl-graph-totals');
     totals.append(
       metric('Recorded tasks', graph.totals.recordedTasks),
