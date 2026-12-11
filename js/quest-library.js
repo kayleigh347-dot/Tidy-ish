@@ -439,6 +439,10 @@ function saveFromTask(board,id,M){
  const saved=M.task({...fields,sourceTaskId:original.id,children:(original.children||[]).map(c=>M.child({id:ids.get(c.id),parentId:ids.get(c.parentId)||'',title:c.title,tools:c.tools||'',notes:c.notes||'',estimate:Number(c.estimate)||0,followupTitle:c.followupTitle||'',oneOff:!!c.oneOff}))});
  board.features.templates.unshift(saved);return saved;
 }
+function hideSaved(board,id){
+ if(!(board.features.templates||[]).some(t=>t.id===id))throw Error('Saved task not found.');
+ board.features.hiddenTemplates=[...new Set([...(board.features.hiddenTemplates||[]),id])];
+}
 function removeSaved(board,id){
  if(!(board.features.templates||[]).some(t=>t.id===id))throw Error('Saved task not found.');
  board.features.templates=board.features.templates.filter(t=>t.id!==id);board.features.hiddenTemplates=(board.features.hiddenTemplates||[]).filter(key=>key!==id);
@@ -486,5 +490,5 @@ function activateSavedBatch(board,ids,room,M){
  for(const id of selected)if(!board.features.templates.some(t=>t.id===id&&t.room===room)||board.features.hiddenTemplates.includes(id))throw Error('A selected saved task is no longer available. Nothing was added.');
  return selected.map(id=>applySavedActivation(board,savedActivationPlan(board,id,room,M),room,false,M));
 }
-return Object.freeze({catalogue,availableTags,suggestion,addSuggestion,kindAllowed,scoring,matchSavedTask,autocompleteSavedTasks,isDoLaterTask,selectDoLaterTask,draftFromSavedTask,findDuplicateTask,hasActiveDuplicate,prepareNewTask,isCustomTask,duplicateSaved,savedDuplicateGroups,recommendedSavedSurvivor,reviewDuplicateGroups,savedLineage,savedHistory,previewSavedMerge,mergeSaved,undoSavedMerge,linkedTemplate,libraryRows,roomSavedRows,attentionStatus,savedAttention,roomAttention,wholeTaskLast,sortSavedAttention,savedSubsectionGroups,savedSubsectionNames,setSavedSubsection,hideCustom,saveCustom,saveFromTask,removeSaved,activateSaved,savedActivationPlan,activateSavedBatch,SUGGESTIONS});
+return Object.freeze({catalogue,availableTags,suggestion,addSuggestion,kindAllowed,scoring,matchSavedTask,autocompleteSavedTasks,isDoLaterTask,selectDoLaterTask,draftFromSavedTask,findDuplicateTask,hasActiveDuplicate,prepareNewTask,isCustomTask,duplicateSaved,savedDuplicateGroups,recommendedSavedSurvivor,reviewDuplicateGroups,savedLineage,savedHistory,previewSavedMerge,mergeSaved,undoSavedMerge,linkedTemplate,libraryRows,roomSavedRows,attentionStatus,savedAttention,roomAttention,wholeTaskLast,sortSavedAttention,savedSubsectionGroups,savedSubsectionNames,setSavedSubsection,hideCustom,hideSaved,saveCustom,saveFromTask,removeSaved,activateSaved,savedActivationPlan,activateSavedBatch,SUGGESTIONS});
 });

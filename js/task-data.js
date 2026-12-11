@@ -264,6 +264,7 @@
     }
     if(roots.length!==1)return blocked('The original task or workflow cannot be identified safely.');
     const root=roots[0],child=(root.children||[]).find(c=>c.id===taskId);
+    if(root.householdDeleted)return blocked('This task was removed from the household. Restore it before undoing its workflow.');
     if(root.mergedInto)return blocked('This original task was consolidated. Its historical completion remains recorded; use the retained task for new work.');
     if(root.scheduleMakerManaged||root.tidyScheduleV3||root.section==='Seasonal'&&!(root.occasionKind==='occasional'&&root.taskType==='maintenance')||root.occasionKind&&!(root.occasionKind==='occasional'&&root.occasionalActive===true)||root.littleOften||root._cycle)return blocked('Use the original workflow to Undo this managed completion.');
     if(w.rootId&&w.rootId!==root.id&&w.rootId!==root._sharedId)return blocked('Completion belongs to a different task family.');

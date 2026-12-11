@@ -175,7 +175,7 @@ function keepDiscardedTimerLocal(old,next){
 }
 function project(b,raw,account){const out={tasks:[],side:[],rooms:[],wins:[],settings:[],homeless:[],sideTabs:C(b.features.sideTabs||[])};const roomRaw=id=>b.rooms.find(r=>r.id===id)?._sharedId||(id?'room-'+id:'');
  for(const r of b.rooms)out.rooms.push({id:roomRaw(r.id),name:r.name,archived:!!r.archived,order:b.rooms.indexOf(r)});
- for(const t of b.tasks){const collection=t.side?'side':'tasks',prior=(raw[collection]||[]).find(r=>r.id===originalId(t)),meta={};for(const key of ['priority','needsDone','mergedTaskIds','mergedInto','calendarExcluded','followupTitle','generatedFrom','generatedFromWinId','clearWayQuestId','touched','wasParent','presetDays','presetMonths','presetMinutes','pauseUntil','calendarMoves','calendarEnabled','calendarSchedule','taskType','tags','checkDays','conditionMode','showInSuggestions','oneOff','rankPriorityWeight','rankRecencyWeight','rankMessWeight','littleOften','occasionKind','occasionSourceId','baseScheduleChosen','occasionalActive','occasionalPreviousDue','seasonMonth','seasonDay','openingReminder','warningEnabled','warningFirstDue','warningRepeatDays','warningAmberDays','warningRedDays','warningFlashingDays','warningNextDue','warningLastCompletedAt','warningUndo','syncUpdatedAt'])meta[key]=t[key]??null;meta.openingReminder=!t.archived&&t.openingReminder===true;meta.occasionalUndo=t._occasionalUndo??null;if(t.section==='Seasonal')meta.section='Seasonal';
+ for(const t of b.tasks){const collection=t.side?'side':'tasks',prior=(raw[collection]||[]).find(r=>r.id===originalId(t)),meta={};for(const key of ['priority','needsDone','mergedTaskIds','mergedInto','householdDeleted','createdByAccount','createdByName','calendarExcluded','followupTitle','generatedFrom','generatedFromWinId','clearWayQuestId','touched','wasParent','presetDays','presetMonths','presetMinutes','pauseUntil','calendarMoves','calendarEnabled','calendarSchedule','taskType','tags','checkDays','conditionMode','showInSuggestions','oneOff','rankPriorityWeight','rankRecencyWeight','rankMessWeight','littleOften','occasionKind','occasionSourceId','baseScheduleChosen','occasionalActive','occasionalPreviousDue','seasonMonth','seasonDay','openingReminder','warningEnabled','warningFirstDue','warningRepeatDays','warningAmberDays','warningRedDays','warningFlashingDays','warningNextDue','warningLastCompletedAt','warningUndo','syncUpdatedAt'])meta[key]=t[key]??null;meta.openingReminder=!t.archived&&t.openingReminder===true;meta.occasionalUndo=t._occasionalUndo??null;if(t.section==='Seasonal')meta.section='Seasonal';
  let recurrence=t._webRecurrence||null;if(M.repeat(t))recurrence={...(prior?.recurrence||{}),kind:t.repeatMonths?'months':t.repeatWeekdays?.length?'weekdays':'days',...(t.repeatWeekdays?.length?{days:t.repeatWeekdays.map(n=>n===7?0:n)}:{every:t.repeatMonths||t.repeatDays}),anchor:prior?.recurrence?.anchor||t.nextDue||M.date(),skipDates:t.skippedDates||[],restDays:(t.repeatRestDays||[]).map(n=>n===7?0:n)};
  const row={id:originalId(t),text:t.title,roomId:roomRaw(t.room),area:b.rooms.find(r=>r.id===t.room)?.name||'General',parentId:null,bucket:'now',done:!!t.done,doingNow:!!t.doing,doingNowOrder:Math.max(0,b.doingOrder.indexOf(t.id)),order:b.tasks.indexOf(t)*1000,notes:t.notes,tools:t.tools.split('\n').filter(Boolean),estimatedMinutes:t.estimate,priority:t.attention||t.priority===1?'high':'mid',type:t.sideKind,assignedTo:t.assignedUserId||null,assignedToName:t.assigned||null,sourceTemplateId:t.templateId||null,messImpact:t.messImpact,effort:t.effort,dueDate:t.dueDate||null,created:t.createdAt,elapsedMs:projectedElapsed(t,prior),pausedAt:t.paused?(prior?.pausedAt||t.createdAt):null,nextDue:t.nextDue||null,scheduled:!t.done&&t.nextDue>M.date()&&(t.occasionKind==='occasional'||t.section==='Seasonal'||t.scheduleMakerManaged||t.tidyScheduleV3),recurrence,androidTask:meta};
  if(t.scheduleSpec){row.scheduleMaker=true;row.androidScheduleSpec=t.scheduleSpec;row.scheduleKey=prior?.scheduleKey||'html-'+t.id;}
@@ -238,7 +238,29 @@ function assertSavedMergeCompatible(base,local,remote){
   }
   return skipped;
  }
- function assertTaskConsolidation(base,local,remote){
+ function removalFamily(map,id){
+ const ids=new Set([id]);for(let i=0;i<map.size;i++)for(const row of map.values())if(ids.has(row.parentId))ids.add(row.id);
+ return [...ids].sort().map(key=>{const row=map.get(key);if(!row)return null;const copy=C(row);delete copy.order;delete copy.doingNowOrder;delete copy.scheduled;delete copy.syncUpdatedAt;if(copy.androidTask)delete copy.androidTask.syncUpdatedAt;return copy;});
+}
+function sameAcknowledgedRemoval(state,payload,t){
+ const collection=t.side?'side':'tasks',id=originalId(t),before=new Map((state.base[collection]||[]).map(r=>[r.id,r])),after=new Map((payload[collection]||[]).map(r=>[r.id,r]));
+ if(after.get(id)?.androidTask?.householdDeleted!==t.householdDeleted)return false;
+ if(before.get(id)?.androidTask?.householdDeleted!==t.householdDeleted)return true;
+ return equal(removalFamily(before,id),removalFamily(after,id));
+}
+function assertTaskRemoval(base,local,remote){
+ for(const collection of ['tasks','side']){
+  const [b,l,r]=[base,local,remote].map(doc=>new Map((doc[collection]||[]).map(row=>[row.id,row])));
+  const marker=row=>row?.androidTask?.householdDeleted||'';
+  for(const id of new Set([...b.keys(),...l.keys(),...r.keys()])){
+   const before=marker(b.get(id)),mine=marker(l.get(id)),theirs=marker(r.get(id));
+   if(before===mine&&before===theirs)continue;
+   const old=removalFamily(b,id),a=removalFamily(l,id),z=removalFamily(r,id);
+   if(!equal(a,z)&&!equal(a,old)&&!equal(z,old))throw Error('Shared deletion overlaps a task edit. Both copies are preserved.');
+  }
+ }
+}
+function assertTaskConsolidation(base,local,remote){
  for(const collection of ['tasks','side']){
   const prior=new Map((base[collection]||[]).map(r=>[r.id,r]));
   const mine=new Map((local[collection]||[]).map(r=>[r.id,r]));
@@ -256,7 +278,7 @@ function assertSavedMergeCompatible(base,local,remote){
   }
  }
 }
-function merge(base,local,remote,choices={},initial=false,pendingUndos=[]){validateRaw(remote);assertTaskConsolidation(base,local,remote);const skippedHistoricalUndoIds=skippedHistoricalUndos(base,local,remote),skippedHistoricalUndoSet=new Set(skippedHistoricalUndoIds);assertSavedMergeCompatible(base,local,remote);assertSeasonalMerge(base,local,remote);remote=applyPendingUndos(base,remote,pendingUndos);const seasonalBefore=seasonalScope(base,[local,remote]),seasonalChoice=seasonalDecision(base,local,remote);const customRows=mergeCustomLaundryRows(base,local,remote);if(customRows.conflicts.length)return {payload:C(remote),conflicts:customRows.conflicts};const branches=completionBranches(base,local,remote,choices);if(branches.conflicts.length)return {payload:C(remote),conflicts:branches.conflicts};local=branches.mine;remote=branches.theirs;base={...base,settings:(base.settings||[]).filter(row=>!isCustomLaundryRow(row))};local={...local,settings:(local.settings||[]).filter(row=>!isCustomLaundryRow(row))};remote={...remote,settings:(remote.settings||[]).filter(row=>!isCustomLaundryRow(row))};const out=C(remote),conflicts=[];for(const key of collections){const b=new Map((base[key]||[]).map(x=>[x.id,x])),l=new Map((local[key]||[]).map(x=>[x.id,x])),r=new Map((remote[key]||[]).map(x=>[x.id,x])),result=new Map((remote[key]||[]).map(x=>[x.id,C(x)]));for(const id of new Set([...b.keys(),...l.keys(),...r.keys()])){const before=b.get(id),mine=l.get(id),theirs=r.get(id);function choose(field,a,z){const path=key+'/'+id+'/'+field; // Legacy manual choices are ignored; the most recent edit is authoritative.
+function merge(base,local,remote,choices={},initial=false,pendingUndos=[]){validateRaw(remote);assertTaskRemoval(base,local,remote);assertTaskConsolidation(base,local,remote);const skippedHistoricalUndoIds=skippedHistoricalUndos(base,local,remote),skippedHistoricalUndoSet=new Set(skippedHistoricalUndoIds);assertSavedMergeCompatible(base,local,remote);assertSeasonalMerge(base,local,remote);remote=applyPendingUndos(base,remote,pendingUndos);const seasonalBefore=seasonalScope(base,[local,remote]),seasonalChoice=seasonalDecision(base,local,remote);const customRows=mergeCustomLaundryRows(base,local,remote);if(customRows.conflicts.length)return {payload:C(remote),conflicts:customRows.conflicts};const branches=completionBranches(base,local,remote,choices);if(branches.conflicts.length)return {payload:C(remote),conflicts:branches.conflicts};local=branches.mine;remote=branches.theirs;base={...base,settings:(base.settings||[]).filter(row=>!isCustomLaundryRow(row))};local={...local,settings:(local.settings||[]).filter(row=>!isCustomLaundryRow(row))};remote={...remote,settings:(remote.settings||[]).filter(row=>!isCustomLaundryRow(row))};const out=C(remote),conflicts=[];for(const key of collections){const b=new Map((base[key]||[]).map(x=>[x.id,x])),l=new Map((local[key]||[]).map(x=>[x.id,x])),r=new Map((remote[key]||[]).map(x=>[x.id,x])),result=new Map((remote[key]||[]).map(x=>[x.id,C(x)]));for(const id of new Set([...b.keys(),...l.keys(),...r.keys()])){const before=b.get(id),mine=l.get(id),theirs=r.get(id);function choose(field,a,z){const path=key+'/'+id+'/'+field; // Legacy manual choices are ignored; the most recent edit is authoritative.
  if(field==='record'){// A deleted record has no own timestamp: keep a newer saved remote edit; otherwise honour the explicit deletion.
  return !mine?'shared':(editedAt(mine)>editedAt(theirs)?'local':'shared');}
  return editedAt(mine)>editedAt(theirs)?'local':'shared';}
@@ -285,7 +307,7 @@ function merge(base,local,remote,choices={},initial=false,pendingUndos=[]){valid
 function accept(current,payload,state){const incoming=importRaw(payload),next=C(current),hidden=new Set(state.hidden||[]),beforeIds=new Set(state.native.tasks.flatMap(t=>[t.id,...t.children.map(c=>c.id)])),currentIds=new Set(current.tasks.flatMap(t=>[t.id,...t.children.map(c=>c.id)]));for(const id of beforeIds)if(!currentIds.has(id))hidden.add(id);for(const id of currentIds)hidden.delete(id);next.tasks=incoming.tasks.filter(t=>!hidden.has(t.id)).map(t=>{t.children=t.children.filter(c=>!hidden.has(c.id));const old=current.tasks.find(x=>x.id===t.id);if(old){for(const k of ['area','image','startedAt'])if(k in old)t[k]=C(old[k]);keepDiscardedTimerLocal(old,t);if(t.done&&old.done&&old._cycle?.next===t._cycle?.next&&old._cycle)t._cycle=C(old._cycle);if(t.done&&old.done&&equal(old._completionIds,t._completionIds))t.undoChildren=C(old.undoChildren||t.undoChildren);t.children.forEach(c=>{const prev=old.children.find(x=>x.id===c.id);if(prev){c.startedAt=prev.startedAt;keepDiscardedTimerLocal(prev,c);if(t.section!=='Seasonal'&&c.done&&prev.done&&(!c._winId||c._winId===prev._winId))c._winId=prev._winId||c._winId;}});}return t;});
  // Archived tasks are intentionally omitted by the normal active-row importer.
  // If this device still has the exact archived family, retain it locally.
- for(const old of current.tasks){if(next.tasks.some(t=>t.id===old.id)||hidden.has(old.id))continue;const rows=payload[old.side?'side':'tasks']||[],stored=rows.find(r=>r.id===originalId(old)&&r.archived);if(!stored)continue;if(stored.androidTask?.mergedInto)next.tasks.push({...C(old),archived:true,mergedInto:stored.androidTask.mergedInto,doing:false,needsDone:false});else if(old.archived)next.tasks.push(C(old));}
+ for(const old of current.tasks){if(next.tasks.some(t=>t.id===old.id)||hidden.has(old.id))continue;const rows=payload[old.side?'side':'tasks']||[],stored=rows.find(r=>r.id===originalId(old)&&r.archived);if(!stored)continue;if(stored.androidTask?.mergedInto)next.tasks.push({...C(old),archived:true,mergedInto:stored.androidTask.mergedInto,doing:false,needsDone:false});else if(old.archived&&(!old.householdDeleted||sameAcknowledgedRemoval(state,payload,old)))next.tasks.push(C(old));}
  next.rooms=incoming.rooms.map(r=>{const old=current.rooms.find(x=>x.id===r.id);return old?{...old,name:r.name,archived:r.archived,_sharedId:r._sharedId}:r});next.doingOrder=incoming.doingOrder.filter(id=>next.tasks.some(t=>t.id===id));next.features.wins=incoming.features.wins;next.features.questTimings=incoming.features.questTimings;next.features.taskDataArchives=incoming.features.taskDataArchives;next.features.dailyLogRecords=incoming.features.dailyLogRecords;next.features.dailyLogRewashes=incoming.features.dailyLogRewashes;next.features.activityDiary=incoming.features.activityDiary;
  if((payload.settings||[]).some(r=>r.id==='tidy-html-quest-definitions-v1')){
   for(const key of ['templates','hiddenTemplates','tools','routines','occasionalDefaultsInitialised','occasionalScheduleDefaultsVersion'])next.features[key]=C(incoming.features[key]);
@@ -331,6 +353,16 @@ const COMPLETION_STATE_FIELDS=new Set(['done','completedAt','_completionIds','_c
 function completionIdentity(record){const ids=Array.isArray(record?._completionIds)?record._completionIds.map(item=>typeof item==='string'?item:item?.id).filter(Boolean).sort():[];if(ids.length)return `family:${ids.join('\u0000')}`;const id=record?._winId||record?._completionUndo?.winId;return id?`win:${id}`:null;}
 function isStaleUndoAgainstNewerCompletion(base,current,incoming){const before=completionIdentity(base),after=completionIdentity(incoming);return base?.done===true&&current?.done===false&&incoming?.done===true&&!!after&&after!==before;}
 function reconcile(base,current,incoming){
+ if(Array.isArray(base?.tasks)&&Array.isArray(current?.tasks)&&Array.isArray(incoming?.tasks)){
+  const prior=new Map(base.tasks.map(t=>[t.id,t])),mine=new Map(current.tasks.map(t=>[t.id,t])),theirs=new Map(incoming.tasks.map(t=>[t.id,t]));
+  const remoteRows=[...(incoming.features?.browserSync?.base?.tasks||[]),...(incoming.features?.browserSync?.base?.side||[])];
+  for(const [id,old] of prior){
+   const a=mine.get(id),z=theirs.get(id),remote=remoteRows.find(t=>t.id===originalId(old));
+   const deletion=old.householdDeleted||a?.householdDeleted||z?.householdDeleted||remote?.androidTask?.householdDeleted;
+   if(deletion&&!equal(a,old)&&!equal(z,old)&&!equal(a,z))throw Error('Shared deletion changed while syncing. Both copies are preserved.');
+  }
+ }
+
  if(equal(base,current))return C(incoming);
  if(base&&current&&incoming&&typeof base==='object'&&typeof current==='object'&&typeof incoming==='object'&&!Array.isArray(base)&&!Array.isArray(current)&&!Array.isArray(incoming)){
   const out=C(incoming),preserveCompletion=isStaleUndoAgainstNewerCompletion(base,current,incoming);

@@ -659,7 +659,7 @@
     throw Error('No available weekdays in recurrence. No changes saved.');
   }
   function add(b,t){if(!t?.id||b.tasks.some(x=>x.id===t.id))throw Error('This task ID already exists.');b.tasks.unshift(t);if(t.doing)b.doingOrder=[t.id,...b.doingOrder.filter(x=>x!==t.id)];}
-  function select(b,id,on){const t=b.tasks.find(x=>x.id===id);if(!t)return;t.doing=!!on;b.doingOrder=b.doingOrder.filter(x=>x!==id);if(on)b.doingOrder.push(id);}
+  function select(b,id,on){const t=b.tasks.find(x=>x.id===id);if(!t||t.householdDeleted)return;t.doing=!!on;b.doingOrder=b.doingOrder.filter(x=>x!==id);if(on)b.doingOrder.push(id);}
   function winner(b,subject,rootId,roomId){const id=uid();b.features.wins.push({id,taskId:subject.id,rootId,title:subject.title,room:roomId||'',at:new Date().toISOString(),minutes:Math.floor(time(subject)/60000),measured:time(subject)>0,points:1,person:b.features.displayName,templateId:subject.templateId||''});return id;}
   // Completed task cards stay visible for the completion cleaning day and the following cleaning day (03:00 UK boundary).
   // These helpers only affect display ordering; they never delete task or win history.
@@ -706,8 +706,53 @@
     if(!t?.done)return true;const expiry=taskCompletionExpiresAt(b,t);if(!expiry)return false;
     const at=now instanceof Date?now.getTime():Number(now);return expiry>(Number.isFinite(at)?at:Date.now());
   }
+  // Household removal is a reversible tombstone, not a history deletion.
+  function taskRemovalScope(b){const state=b.features.browserSync;return JSON.stringify([state?.account||'',state?.house||'',state?.project||'',state?.restoreEpoch??0,b.features.connectedHouse||'']);}
+  function taskRemovalPlan(b,id){
+    const t=b.tasks.find(t=>t.id===id);
+    if(!t||t.archived||t.mergedInto||t.householdDeleted)throw Error('Task no longer available.');
+    if(t.id==='tidy-care:cat'||t.littleOften||t.dailyGrind||t.careTask||t.occasionKind||t.occasionSourceId||t.scheduleMakerManaged||t.tidyScheduleV3||t.section==='Seasonal'||t._cycle||t.generatedFrom||t.generatedFromWinId)throw Error('Use the original workflow to remove this managed task.');
+    if(t.startedAt||t.children.some(c=>c.startedAt))throw Error('Stop the running timer before deleting this task.');
+    const state=b.features.browserSync,account=state?.account||'',shared=!!state?.house;
+    if(b.features.connectedHouse&&!shared||shared&&(!account||!state.base||!state.native||state.initial))throw Error('Open the current household before deleting a shared task.');
+    if(shared){
+      const raw=state.base[t.side?'side':'tasks']||[],root=t._sharedId||t.id,ids=new Set([root]);
+      const opposite=state.base[t.side?'tasks':'side']||[];
+      if(opposite.some(r=>r.id===root))throw Error('Finish syncing the task category change before deleting.');
+      for(let i=0;i<raw.length;i++)for(const row of raw)if(ids.has(row.parentId))ids.add(row.id);
+      const visible=new Set([root,...t.children.map(c=>c._sharedId||c.id)]);
+      if([...ids].some(id=>!visible.has(id)))throw Error('Some subtasks are hidden on this device. Open the latest household before deleting.');
+      if(raw.some(r=>r.id===root&&r.archived))throw Error('This task was already removed from the household.');
+    }
+    const snapshot={task:clone(t),index:b.tasks.indexOf(t),order:clone(b.doingOrder),scope:taskRemovalScope(b),shared,other:shared&&!!t.createdByAccount&&t.createdByAccount!==account,unknown:shared&&!t.createdByAccount};
+    return snapshot;
+  }
+  function applyTaskRemoval(b,plan,token){
+    const current=taskRemovalPlan(b,plan.task.id);
+    if(current.scope!==plan.scope||JSON.stringify(current.task)!==JSON.stringify(plan.task))throw Error('Task or household changed. Review the deletion again.');
+    const t=b.tasks.find(t=>t.id===plan.task.id);
+    if(plan.shared){if(typeof token!=='string'||!token)throw Error('Missing removal identity.');t.archived=true;t.householdDeleted=token;t.doing=false;t.needsDone=false;}
+    else b.tasks=b.tasks.filter(x=>x.id!==t.id);
+    b.doingOrder=b.doingOrder.filter(x=>x!==t.id);
+    return plan.shared?clone(t):null;
+  }
+  function undoTaskRemoval(b,plan,tombstone){
+    if(taskRemovalScope(b)!==plan.scope)throw Error('This deletion belongs to a different household. Nothing restored.');
+    const t=b.tasks.find(t=>t.id===plan.task.id);
+    if(plan.shared){
+      if(!t||!tombstone||JSON.stringify(t)!==JSON.stringify(tombstone))throw Error('Deleted task changed. Restore unavailable; its history is kept.');
+      const raw=b.features.browserSync.base?.[t.side?'side':'tasks']||[],row=raw.find(r=>r.id===(t._sharedId||t.id));
+      if(row?.archived&&row.androidTask?.householdDeleted!==t.householdDeleted)throw Error('A different deletion is recorded. Nothing restored.');
+      // Restore only the exact archived family; never overwrite newer edits.
+      Object.assign(t,clone(plan.task));delete t.archived;delete t.householdDeleted;
+    }else{
+      if(t)throw Error('Task already exists. Nothing restored.');
+      b.tasks.splice(Math.min(plan.index,b.tasks.length),0,clone(plan.task));
+    }
+    if(plan.task.doing)b.doingOrder=[...plan.order.filter(id=>id===plan.task.id||b.doingOrder.includes(id)),...b.doingOrder.filter(id=>!plan.order.includes(id))];
+  }
   function orderTaskList(b,rows,now=Date.now()){
-    const visible=(rows||[]).filter(t=>!t.mergedInto&&(!t.done||isTaskCompletionVisible(b,t,now))),active=visible.filter(t=>!t.done),completed=visible.filter(t=>t.done);
+    const visible=(rows||[]).filter(t=>!t.archived&&!t.mergedInto&&(!t.done||isTaskCompletionVisible(b,t,now))),active=visible.filter(t=>!t.done),completed=visible.filter(t=>t.done);
     completed.sort((a,z)=>taskCompletionTime(b,z)-taskCompletionTime(b,a)||String(a.title||'').localeCompare(String(z.title||'')));
     return [...active,...completed];
   }
@@ -769,7 +814,7 @@
     delete t.occasionalPreviousDue;t.occasionalActive=true;
   }
   function finish(b,id,done=true){
-    const t=b.tasks.find(x=>x.id===id);if(!t||!!t.done===!!done)return;
+    const t=b.tasks.find(x=>x.id===id);if(!t||t.householdDeleted||!!t.done===!!done)return;
     if(done){
       discardForgottenTaskTimers({tasks:[t]});
       const before=t.children.map(c=>({id:c.id,done:!!c.done,winId:c._winId||''})),added=[];
@@ -811,13 +856,13 @@
   }
   function reactivate(b,id){
     const t=b.tasks.find(x=>x.id===id);
-    if(!t)throw Error('Task not found. Nothing changed.');
+    if(!t||t.householdDeleted)throw Error('Task not found. Nothing changed.');
     if(t.side||t.scheduleMakerManaged||t.tidyScheduleV3)throw Error('This Task is managed by another system. Nothing changed.');
     return reopenWarningCycle(t);
   }
   function completeChild(b,id,childId,done){
     const t=b.tasks.find(x=>x.id===id),c=t?.children.find(x=>x.id===childId);
-    if(!c||!!c.done===!!done)return;
+    if(!c||t.householdDeleted||!!c.done===!!done)return;
     if(done)discardForgottenTaskTimers({tasks:[t]});
     const family=new Set([childId]);for(let i=0;i<t.children.length;i++)for(const kid of t.children)if(family.has(kid.parentId))family.add(kid.id);
     const before=new Map(t.children.map(c=>[c.id,{done:!!c.done,winId:c._winId||''}]));
@@ -867,7 +912,7 @@
   function refresh(b,today=date()) {
     // A startup refresh NEVER reopens completed recurring work or rewrites history.
     // Upcoming occurrences are computed separately by schedule-core.
-    for(const t of b.tasks){if(t.paused&&t.pauseUntil&&t.pauseUntil<=today)t.paused=false;if(t.warningEnabled&&t.done&&!t.scheduleMakerManaged&&!t.tidyScheduleV3){const due=t.warningNextDue||(!t.warningLastCompletedAt?t.warningFirstDue:'');if(/^\d{4}-\d{2}-\d{2}$/.test(due)&&due<=today)reopenWarningCycle(t);}}
+    for(const t of b.tasks){if(t.householdDeleted)continue;if(t.paused&&t.pauseUntil&&t.pauseUntil<=today)t.paused=false;if(t.warningEnabled&&t.done&&!t.scheduleMakerManaged&&!t.tidyScheduleV3){const due=t.warningNextDue||(!t.warningLastCompletedAt?t.warningFirstDue:'');if(/^\d{4}-\d{2}-\d{2}$/.test(due)&&due<=today)reopenWarningCycle(t);}}
     // Laundry is independent of cleaning schedule. Start a weekly reminder only if idle.
     const f=b.features,offset=(weekday(today)+1)%7,saturday=plus(today,-offset);
     if(f.uniformPaused&&f.uniformPauseUntil&&f.uniformPauseUntil<=today)f.uniformPaused=false;
@@ -875,7 +920,7 @@
     return b;
   }
   function eligibleLeaves(b,roomId,today=date()) {
-    return b.tasks.filter(t=>t.room===roomId&&!t.side&&!t.done&&!t.occasionKind&&t.section!=='Seasonal'&&!t.littleOften&&t.taskType!=='little-often'&&t.taskType!=='laundry'&&!paused(t,today)&&(!t.nextDue||t.nextDue<=today))
+    return b.tasks.filter(t=>t.room===roomId&&!t.archived&&!t.side&&!t.done&&!t.occasionKind&&t.section!=='Seasonal'&&!t.littleOften&&t.taskType!=='little-often'&&t.taskType!=='laundry'&&!paused(t,today)&&(!t.nextDue||t.nextDue<=today))
       .flatMap(t=>{const overdue=t.dueDate?Math.max(0,Math.min(14,Math.floor((parseDay(today)-parseDay(t.dueDate))/86400000))):0;
         const factor={none:0,tiny:.14,small:.5,normal:1,big:2}[t.messImpact]??1;
         return (t.children.length?leaf(t).filter(c=>!c.done):[t]).map(c=>({id:c.id,taskId:t.id,title:c.title||t.title,parentTitle:c.id===t.id?'':t.title,impact:t.messImpact,weight:factor*(1+overdue*.25)}));});
@@ -954,7 +999,7 @@
   function undoLaundry(b,slot){const l=b.features.laundry.find(x=>x.slot===slot);if(!l?._undo)return;const u=l._undo;if(!u.skipped)b.features.wins=b.features.wins.filter(w=>w.id!==u.win);Object.keys(l).forEach(k=>delete l[k]);Object.assign(l,clone(u.load));}
   function uniform(b){const f=b.features;if(f.uniformIndex<0||f.uniformPaused)return;const snapshot={index:f.uniformIndex,steps:clone(f.uniformSteps),startedAt:f.uniformStartedAt||0};const win=winner(b,{id:`uniform-${uid()}`,title:f.uniformSteps[f.uniformIndex],room:'laundry'},'','laundry');f._uniformUndo={...snapshot,win};f.uniformStartedAt=/^Wash/.test(f.uniformSteps[f.uniformIndex])?Date.now():0;f.uniformIndex++;if(f.uniformIndex>=f.uniformSteps.length-1){const slot=Math.max(0,...f.laundry.map(l=>l.slot))+1;f.laundry.push({slot,step:2,route:'rail',selected:true,uniformWeek:f.uniformWeek,revision:0});f._uniformUndo.handoff=slot;f.uniformIndex=-1;}}
   function undoUniform(b){const f=b.features,u=f._uniformUndo;if(!u)return;if(u.handoff&&f.laundry.find(x=>x.slot===u.handoff)?.revision>0)throw Error('The laundry load has progressed. Undo was not applied.');f.laundry=f.laundry.filter(x=>x.slot!==u.handoff);f.uniformIndex=u.index;f.uniformSteps=u.steps;f.uniformStartedAt=u.startedAt;f.wins=f.wins.filter(w=>w.id!==u.win);delete f._uniformUndo;}
-  function templateCopy(source,room,doing=false){const t=clone(source),ids=new Map(t.children.map(c=>[c.id,uid()]));return task({...t,id:uid(),room,templateId:source.id,done:false,doing:!!doing,needsDone:false,elapsed:0,startedAt:0,nextDue:'',generatedFrom:'',generatedFromWinId:undefined,mergedSavedDefinitions:undefined,mergedSavedSourceIds:undefined,mergedTaskIds:undefined,mergedInto:undefined,savedMergeUndo:undefined,savedSubsection:undefined,completedAt:'',_completionIds:[],_finishState:undefined,children:t.children.map(c=>child({...c,id:ids.get(c.id),parentId:ids.get(c.parentId)||'',done:false,elapsed:0,startedAt:0,_winId:undefined}))});}
+  function templateCopy(source,room,doing=false){const t=clone(source),ids=new Map(t.children.map(c=>[c.id,uid()]));return task({...t,id:uid(),room,templateId:source.id,done:false,doing:!!doing,needsDone:false,elapsed:0,startedAt:0,nextDue:'',generatedFrom:'',generatedFromWinId:undefined,mergedSavedDefinitions:undefined,mergedSavedSourceIds:undefined,mergedTaskIds:undefined,mergedInto:undefined,householdDeleted:undefined,createdByAccount:undefined,createdByName:undefined,savedMergeUndo:undefined,savedSubsection:undefined,completedAt:'',_completionIds:[],_finishState:undefined,children:t.children.map(c=>child({...c,id:ids.get(c.id),parentId:ids.get(c.parentId)||'',done:false,elapsed:0,startedAt:0,_winId:undefined}))});}
   function merge(b,incoming,options={}){const n=normalize(incoming),result=normalize(b);const roomIds=new Set(result.rooms.map(r=>r.id)),taskIds=new Set(result.tasks.map(t=>t.id));for(const r of n.rooms)if(!roomIds.has(r.id)){result.rooms.push(r);roomIds.add(r.id);}for(const t of n.tasks)if(!taskIds.has(t.id)){result.tasks.push(t);taskIds.add(t.id);}for(const id of n.doingOrder)if(taskIds.has(id)&&!result.doingOrder.includes(id))result.doingOrder.push(id);for(const key of ['items','wins','completionSummaries','templates','routines','customLaundryCycles','customLaundryLoads','careDefinitions','locationTabs','locationAreas','locationEntries','locationMoves','locationTrash','questTimings','taskDataArchives','dailyLogRecords','dailyLogRewashes','organiser']){const have=new Set(result.features[key].map(x=>x.id));for(const item of n.features[key])if(!have.has(item.id)){result.features[key].push(item);have.add(item.id);}}if(options.backupGifts===true)mergeBackupGifts(result.features,n.features);mergeOccasions(result,n,options.backupGifts===true);return result;}
   function focus(b,roomId,routine,steps,selected){
     // Called ONLY after explicit user confirmation in the Focus dialog.
@@ -971,11 +1016,11 @@
     b.doingOrder=[...resetIds,...b.doingOrder.filter(id=>!resetIds.includes(id))];
     b.features.focusSessions=sessions.filter(s=>s.room!==roomId).concat({room:roomId,resetIds,taskIds:[...chosen]});
   }
-  function doing(b){const withheld=new Set(b.features.focusSessions.filter(s=>(s.resetIds||[]).some(id=>b.tasks.some(t=>t.id===id&&!t.done))).flatMap(s=>s.taskIds||[]));return b.doingOrder.map(id=>b.tasks.find(t=>t.id===id&&t.doing&&!paused(t)&&!withheld.has(id))).filter(Boolean);}
+  function doing(b){const withheld=new Set(b.features.focusSessions.filter(s=>(s.resetIds||[]).some(id=>b.tasks.some(t=>t.id===id&&!t.done))).flatMap(s=>s.taskIds||[]));return b.doingOrder.map(id=>b.tasks.find(t=>t.id===id&&t.doing&&!t.archived&&!paused(t)&&!withheld.has(id))).filter(Boolean);}
   function move(b,id,to,doingView=false){const list=doingView?b.doingOrder:b.tasks.map(t=>t.id);const from=list.indexOf(id),target=to==='first'?0:to==='last'?list.length-1:list.indexOf(to);if(from<0||target<0)return;list.splice(from,1);list.splice(target,0,id);if(doingView)b.doingOrder=list;else b.tasks=list.map(id=>b.tasks.find(t=>t.id===id));}
   return {id:ID,uid,clone,date,plus,months,board,features,task,child,reconcileChildren,normalize,paused,time,forgottenTaskTimer,discardForgottenTaskTimers,repeat,next,
     cleaningActive,cleaningAction,cleaningExpire,cleaningDeadline,cleaningElapsed,cleaningDailyMs,
-    taskCompletionTime,taskCompletionExpiresAt,isTaskCompletionVisible,orderTaskList,orderChildList,nextTaskCompletionExpiry,
+    taskRemovalScope,taskRemovalPlan,applyTaskRemoval,undoTaskRemoval,taskCompletionTime,taskCompletionExpiresAt,isTaskCompletionVisible,orderTaskList,orderChildList,nextTaskCompletionExpiry,
     validateOrganiser,organiserRows,organiserSave,organiserMark,organiserRemove,organiserMove,organiserOpening,
     add,select,finish,reactivate,completeChild,undoCompletion,refresh,messLeaves,messBreakdown,mess,householdMess,cleanPercent,phrase,calibrate,occurrences,
     saveCustomCycle,removeCustomCycle,startCustomLoad,completeCustomStep,undoCustomStep,customLaundryNeedsAttention,customLaundryReminderDue,
