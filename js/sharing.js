@@ -386,6 +386,11 @@ async function sync({fromRetry=false,fromQueue=false}={}){
   const repairReadback=sameOutgoing&&S.missingSharedRecords(snapshot,result.accepted);
   if(sameOutgoing&&!repairReadback){
    accepted=M.clone(snapshot);accepted.features.browserSync=result.accepted.features.browserSync;
+   // A readback can acknowledge a newly shared legacy photo or deliver an
+   // attachment to a client upgraded from the earlier local-only version.
+   const photos=new Map(result.accepted.tasks.filter(t=>t.imageShared===true).map(t=>[t.id,t]));
+   for(const task of accepted.tasks){const photo=photos.get(task.id);if(photo){task.image=photo.image;task.imageShared=true;}}
+
    accepted.features.browserSync.native=S.snapshot(accepted);
   }
   const currentSnapshot=localSnapshot(current);
