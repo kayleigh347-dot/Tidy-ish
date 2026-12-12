@@ -432,10 +432,10 @@
     const rootId=task?.id||id;
     const isChild=!!task&&task.id!==id;
     const family=isChild?descendants(task,id):new Set(task?[task.id,...task.children.map(c=>c.id),...(task.mergedTaskIds||[])]:[id]);const exactIds=new Set([id,...(!isChild?task?.mergedTaskIds||[]:[])]);
-    const wins=(board.features?.wins||[]).filter(w=>family.has(w.taskId)||(!isChild&&w.rootId===rootId)).sort((a,b)=>(Date.parse(b.at||'')||0)-(Date.parse(a.at||'')||0));
+    const wins=(board.features?.wins||[]).filter(w=>family.has(w.taskId)||(!isChild&&family.has(w.rootId))).sort((a,b)=>(Date.parse(b.at||'')||0)-(Date.parse(a.at||'')||0));
     // Each timer estimate belongs to the exact Task ID, never a sibling subtask.
     const attempts=(board.features?.questTimings||[]).filter(r=>exactIds.has(r.taskId)&&sameOwner(r.owner,owner)).sort((a,b)=>(Date.parse(b.at||'')||0)-(Date.parse(a.at||'')||0));
-    const allArchives=(board.features?.taskDataArchives||[]).filter(a=>family.has(a.taskId)||(!isChild&&a.rootId===rootId));
+    const allArchives=(board.features?.taskDataArchives||[]).filter(a=>family.has(a.taskId)||(!isChild&&family.has(a.rootId)));
     const completionArchives=allArchives.filter(a=>a.kind==='completion');
     const attemptArchives=allArchives.filter(a=>a.kind==='attempt'&&exactIds.has(a.taskId)&&sameOwner(a.owner,owner));
     const archives=[...completionArchives,...attemptArchives];
