@@ -341,6 +341,51 @@
   // Explicit retrospective logging creates normal one-off task identities.
   // Record the entry time honestly; effective date uses the existing date
   // correction mechanism. A batch is applied to a working copy, atomically.
+
+  // Clock-out tasks are explicit untimed check-offs, not timer samples.
+  // Validate the entire batch before changing even the clock.
+  function clockOutRoomOrder(board,focus=null){
+    const available=(board.rooms||[]).filter(r=>!r.archived),ids=new Set(available.map(r=>r.id));
+    const defaults=['master','bathroom','living'];
+    let first='';
+    if(focus?.phase==='active'&&focus.scope==='room'&&ids.has(focus.room))first=focus.room;
+    if(focus?.phase==='active'&&focus.scope==='doing'){
+      const counts=new Map(),tasks=new Map((board.tasks||[]).map(t=>[t.id,t]));
+      for(const id of new Set(focus.startedIds||[])){const t=tasks.get(id);if(t&&!t.archived&&!t.householdDeleted&&ids.has(t.room))counts.set(t.room,(counts.get(t.room)||0)+1);}
+      first=[...defaults,...available.map(r=>r.id)].filter(id=>counts.has(id)).sort((a,b)=>counts.get(b)-counts.get(a))[0]||'';
+    }
+    const order=[...new Set([first,...defaults,...available.map(r=>r.id)])].filter(id=>ids.has(id));
+    return order.map(id=>available.find(r=>r.id===id));
+  }
+  function finishClockOut(board,{sessionId,at,entries=[]},M){
+    const clock=M.cleaningActive(board);
+    if(!clock||clock.id!==sessionId||!Number.isSafeInteger(at)||at<clock.startedAt||at>=M.cleaningDeadline(clock))throw Error('Cleaning session changed or expired. No extra tasks recorded.');
+    if(!Array.isArray(entries))throw Error('Choose the rooms you cleaned.');
+    const seenRooms=new Set(),batch=[];
+    for(const entry of entries){
+      const roomId=entry.roomId;
+      if(seenRooms.has(roomId)||!board.rooms.some(r=>r.id===roomId&&!r.archived))throw Error('A selected room is unavailable. Nothing saved.');
+      seenRooms.add(roomId);
+      const names=String(entry.titles??'').split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+      if(!names.length||names.some(x=>x.length>140))throw Error('Enter task names, one per line, up to 140 characters, or uncheck the empty room.');
+      if(new Set(names.map(x=>x.normalize('NFKC').toLowerCase().replace(/\s+/g,' '))).size!==names.length)throw Error('A room contains the same task twice. Review the extra tasks before saving.');
+      names.forEach(title=>batch.push({roomId,title}));
+    }
+    if(batch.length>50)throw Error('Enter at most 50 extra tasks per clock-out.');
+    const next=M.clone(board),stamp=new Date(at).toISOString(),ids=[];
+    M.cleaningAction(next,'finish',at);
+    for(const {roomId,title} of batch){
+      const t=M.task({title,room:roomId,oneOff:true,estimate:0});
+      M.add(next,t);M.finish(next,t.id,true);
+      const w=next.features.wins.find(w=>w.id===t._completionIds?.[0]);
+      if(!w)throw Error('Extra completion could not be recorded.');
+      // This is the check-off at the clock-out tap, not a measured start/end.
+      w.at=stamp;t.completedAt=stamp;
+      ids.push(w.id);
+    }
+    Object.assign(board,next);return ids;
+  }
+
   function addCalendarCompletions(board,{day,roomId,titles},M,core){
     if(!validDay(day)||day>todayDay())throw Error('Choose today or an earlier day.');
     if(!board.rooms.some(r=>r.id===roomId&&!r.archived))throw Error('Choose an available room.');
@@ -692,5 +737,5 @@
     return {...latest,days,elapsedMs,progress:Math.min(100,Math.max(0,(elapsedMs===null?days:elapsedMs/86400000)*100/7))};
   }
 
-  return Object.freeze({roomLastCleaning,dailyTime,dailySessionView,dailyTimeEditSnapshot,editDailyTime,summarize,summarizeDay,validDay,completionDay,eventDay,todayDay,plusDay,plusMonths,selectCompletionRows,completionArchiveView,selectTimeCredits,creditedPerson,ownerAccount,sameOwner,taskDataCategory,isOlderOneOff,olderOneOffStats,sortTaskDataEntries,editCompletion,addCalendarCompletions,completionUndoPlan,applyCompletionUndo,sharedHistoricalAward,sharedHistoricalReferences,completionTitleSnapshot,editCompletionTitle,completionDateSelection,bulkCompletionDate,perQuest,attemptTitle,planArchive,applyArchive});
+  return Object.freeze({roomLastCleaning,dailyTime,dailySessionView,dailyTimeEditSnapshot,editDailyTime,summarize,summarizeDay,validDay,completionDay,eventDay,todayDay,plusDay,plusMonths,selectCompletionRows,completionArchiveView,selectTimeCredits,creditedPerson,ownerAccount,sameOwner,taskDataCategory,isOlderOneOff,olderOneOffStats,sortTaskDataEntries,editCompletion,clockOutRoomOrder,finishClockOut,addCalendarCompletions,completionUndoPlan,applyCompletionUndo,sharedHistoricalAward,sharedHistoricalReferences,completionTitleSnapshot,editCompletionTitle,completionDateSelection,bulkCompletionDate,perQuest,attemptTitle,planArchive,applyArchive});
 });

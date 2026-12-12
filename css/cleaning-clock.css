@@ -5,3 +5,10 @@
 .cleaning-clock-top .cleaning-clock-actions{display:flex;flex-wrap:wrap;gap:4px;min-width:0}
 .cleaning-clock-top .cleaning-clock-actions>button{min-height:44px;padding:5px 9px;white-space:normal}
 .top.cleaning-home-top .home-global{position:static;justify-content:flex-end;border-radius:0;min-width:0}
+
+/* Extra check-offs at clock-out: dark, compact, and phone-width friendly. */
+.clock-out-rooms{display:grid;gap:4px;min-width:0}
+.clock-out-room{min-width:0}
+.clock-out-room .check{display:flex;align-items:center;min-height:44px;overflow-wrap:anywhere}
+.clock-out-room .field[hidden]{display:none!important}
+.clock-out-room textarea{width:100%;max-width:100%;box-sizing:border-box;min-height:80px;resize:vertical}

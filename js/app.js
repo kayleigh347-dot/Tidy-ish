@@ -385,6 +385,49 @@ function startCleaningClock(){
   actCleaningClock('start',alreadySpentMs);closeDialog(true);
  },{saveLabel:'Clock in'});
 }
+
+// Remember the most recently used active Focus within this clock session.
+// Keep only one small, account/household-scoped device-local preference.
+let clockOutFocusMemory=null;
+function clockOutScope(){const state=F().browserSync||{};return JSON.stringify([state.project||'',state.house||'',TIME.ownerOf(board)]);}
+function rememberClockOutFocus(){
+ const active=M.cleaningActive(board),focus=Q?.get?.();
+ if(!active||!['focus','doing-focus'].includes(route)||focus?.phase!=='active')return;
+ const value={id:active.id,scope:clockOutScope(),focus:{phase:'active',scope:focus.scope,room:focus.room,startedIds:[...new Set(focus.startedIds||[])]}};
+ const serialized=JSON.stringify(value);
+ if(JSON.stringify(clockOutFocusMemory)===serialized)return;
+ clockOutFocusMemory=value;
+ try{localStorage.setItem(KEY+'-clock-out-focus',serialized);}catch{}
+}
+function clockOutFocus(){
+ const active=M.cleaningActive(board);if(!active)return null;
+ rememberClockOutFocus();
+ let saved=clockOutFocusMemory;
+ if(!saved||saved.id!==active.id||saved.scope!==clockOutScope())try{saved=JSON.parse(localStorage.getItem(KEY+'-clock-out-focus')||'null');}catch{saved=null;}
+ return saved?.id===active.id&&saved.scope===clockOutScope()?saved.focus:null;
+}
+function startCleaningClockOut(){
+ const row=M.cleaningActive(board),at=Date.now(),TD=window.TidyTaskData;
+ if(!row)return;
+ if(at>=M.cleaningDeadline(row)){actCleaningClock('finish');return;}
+ if(!TD?.finishClockOut){notice('Task Data is unavailable. Reload before clocking out.');return;}
+ const signature=JSON.stringify(row),binding=clockOutScope(),ordered=TD.clockOutRoomOrder(board,clockOutFocus());
+ const fields=ordered.map((r,i)=>`<div class="clock-out-room"><label class="check"><input type="checkbox" name="clockOutRoom" value="${esc(r.id)}" data-clock-out-room="${i}"> ${esc(r.name)}</label><label class="field" data-clock-out-lines="${i}" hidden>Extra tasks in ${esc(r.name)} (one per line)<textarea name="clockOutTitles${i}" rows="3" maxlength="7500" disabled></textarea></label></div>`).join('');
+ dialog('Clock out',`<p><strong>${esc(TIME.format(M.cleaningElapsed(row,at)))}</strong> cleaning time</p><h3>Add extra tasks completed not on the list</h3><p class="small">Optional. Tick the rooms cleaned, then enter one task per line. Each is recorded once, without a measured timer sample.</p><div class="clock-out-rooms">${fields}</div><p class="small">Clock out and save to confirm. Cancel keeps the clock as it was.</p>`,fd=>{
+  if(pendingExternal||clockOutScope()!==binding||JSON.stringify(M.cleaningActive(board))!==signature||Date.now()>=M.cleaningDeadline(row))throw Error('Cleaning session or household changed. Reopen Clock out. Nothing saved.');
+  const chosen=new Set(fd.getAll('clockOutRoom')),entries=ordered.flatMap((r,i)=>chosen.has(r.id)?[{roomId:r.id,titles:fd.get('clockOutTitles'+i)}]:[]);
+  if(chosen.size!==entries.length)throw Error('Room selection changed. Reopen Clock out.');
+  let count=0;
+  if(change(b=>{count=TD.finishClockOut(b,{sessionId:row.id,at,entries},M).length;})){
+   cleaningFailedExpiry='';closeDialog(true);reconcileCleaningDisplays();notice(count?'Clocked out · '+count+' extra tasks recorded.':'Clocked out.');
+  }
+ },{saveLabel:'Clock out and save'});
+ for(const input of editor.querySelectorAll('[data-clock-out-room]'))input.addEventListener('change',()=>{
+  const label=editor.querySelector('[data-clock-out-lines="'+input.dataset.clockOutRoom+'"]');
+  if(label){label.hidden=!input.checked;label.querySelector('textarea').disabled=!input.checked;}
+ });
+}
+
 function actCleaningClock(action,alreadySpentMs=0){
  const now=Date.now(),row=M.cleaningActive(board);
  if(row&&now>=M.cleaningDeadline(row)){cleaningFailedExpiry='';if(expireCleaningClock(now))render();return;}
@@ -1886,7 +1929,7 @@ function pageHeading(title){
  const library=route==='library'&&!!L,custom=libraryTab==='custom',showAdd=library&&!['occasional','seasonal'].includes(libraryTab);
  return `<div class="top-page-line${library?' library-page-line':''}">${button('‹ Back','nav-back','','page-back', 'aria-label="Go back"')}${title?`<h1>${title}</h1>`:''}${showAdd?button(custom?'＋ Make new task':'＋ Add reusable task',custom?'add-task':'new-template','','primary library-header-add'):''}</div>`;
 }
-function render(){if(Q&&['focus','clearway','doing-focus'].includes(route))Q.ensureView(board,roomId,route==='clearway'?'clear':'focus',route==='doing-focus'?'doing':'room');seasonalMaintain();applySeasonalTheme();const y=window.scrollY;unmountDailyLogViews();document.body.classList.toggle('reduce-motion',F().reduceMotion);document.body.classList.toggle('kayleigh-writing-active',route!=='settings');const title={gifts:'Gift tracker','christmas-gifts':'Gift tracker','christmas-wrap':'Wrapping',seasonal:'Seasonal',doing:'Doing Now',side:'Side tasks',laundry:'Laundry','laundry-settings':'Laundry setup & editing',manage:'Settings',schedule:'Manage occasional jobs','focus-hub':'Focus',focus:'Room Focus',clearway:'Clear the Way','doing-focus':'Doing Now Focus',library:'Task Library',locations:'Where Does This Live?',data:'Data',calendar:'Calendar',organiser:'Household organiser',settings:'Settings',help:'Help',backup:'Backup & custom tasks',more:'More'}[route]||'';const r=['room','focus','clearway'].includes(route)?room(roomId):null;const header=r?.header?`headers/${r.header}`:'headers/Tidy-ish.png';let content=route==='gifts'?giftTrackerPage():['christmas-gifts','christmas-wrap'].includes(route)?christmasGiftPage():route==='seasonal'?seasonalHubPage():route==='home'?home():route==='room'?roomPage():route==='doing'?doingPage():route==='side'?sidePage():route==='calendar'?calendarPage():route==='organiser'?organiserPage():route==='data'?dataPage():route==='schedule'?schedulePage():route==='grind'?dailyGrindPage():route==='focus-hub'?focusHubPage():route==='focus'||route==='clearway'||route==='doing-focus'?(Q?Q.content(board):'<p>Task Focus unavailable</p>'):route==='laundry'?laundryPage():route==='laundry-settings'?laundryPage(true):route==='locations'?locationBookPage():route==='library'?questLibraryPage():route==='settings'?settingsPage():route==='help'?helpPage():route==='more'?morePage():morePage();const cleaningTop=cleaningClockTop();app.innerHTML=`${route==='home'?(cleaningTop?`<header class="top cleaning-home-top" data-cleaning-home-top>${globals(true)}${cleaningTop}</header>`:globals(true)):`<header class="top${r?.id==='master'?' master-bedroom-header':''}"><div class="brand">${compactHeader(header,r?'Tidy-ish · '+r.name:'Tidy-ish')}${globals()}</div>${pageHeading(title)}${cleaningTop}${roomSavedBulkToolbar()}</header>`}<main class="${route==='home'?'home-main':''}">${storageError?`<p class="error">Saved data could not be opened. Do not clear browser storage or replace your backups. ${esc(storageError)}</p>${button('Download original recovery file','export-raw-recovery','','wide ghost')}`:''}${content}</main>${footer()}`;// If the optional picture is unavailable, keep six visible, usable text tabs.
+function render(){if(Q&&['focus','clearway','doing-focus'].includes(route))Q.ensureView(board,roomId,route==='clearway'?'clear':'focus',route==='doing-focus'?'doing':'room');rememberClockOutFocus();seasonalMaintain();applySeasonalTheme();const y=window.scrollY;unmountDailyLogViews();document.body.classList.toggle('reduce-motion',F().reduceMotion);document.body.classList.toggle('kayleigh-writing-active',route!=='settings');const title={gifts:'Gift tracker','christmas-gifts':'Gift tracker','christmas-wrap':'Wrapping',seasonal:'Seasonal',doing:'Doing Now',side:'Side tasks',laundry:'Laundry','laundry-settings':'Laundry setup & editing',manage:'Settings',schedule:'Manage occasional jobs','focus-hub':'Focus',focus:'Room Focus',clearway:'Clear the Way','doing-focus':'Doing Now Focus',library:'Task Library',locations:'Where Does This Live?',data:'Data',calendar:'Calendar',organiser:'Household organiser',settings:'Settings',help:'Help',backup:'Backup & custom tasks',more:'More'}[route]||'';const r=['room','focus','clearway'].includes(route)?room(roomId):null;const header=r?.header?`headers/${r.header}`:'headers/Tidy-ish.png';let content=route==='gifts'?giftTrackerPage():['christmas-gifts','christmas-wrap'].includes(route)?christmasGiftPage():route==='seasonal'?seasonalHubPage():route==='home'?home():route==='room'?roomPage():route==='doing'?doingPage():route==='side'?sidePage():route==='calendar'?calendarPage():route==='organiser'?organiserPage():route==='data'?dataPage():route==='schedule'?schedulePage():route==='grind'?dailyGrindPage():route==='focus-hub'?focusHubPage():route==='focus'||route==='clearway'||route==='doing-focus'?(Q?Q.content(board):'<p>Task Focus unavailable</p>'):route==='laundry'?laundryPage():route==='laundry-settings'?laundryPage(true):route==='locations'?locationBookPage():route==='library'?questLibraryPage():route==='settings'?settingsPage():route==='help'?helpPage():route==='more'?morePage():morePage();const cleaningTop=cleaningClockTop();app.innerHTML=`${route==='home'?(cleaningTop?`<header class="top cleaning-home-top" data-cleaning-home-top>${globals(true)}${cleaningTop}</header>`:globals(true)):`<header class="top${r?.id==='master'?' master-bedroom-header':''}"><div class="brand">${compactHeader(header,r?'Tidy-ish · '+r.name:'Tidy-ish')}${globals()}</div>${pageHeading(title)}${cleaningTop}${roomSavedBulkToolbar()}</header>`}<main class="${route==='home'?'home-main':''}">${storageError?`<p class="error">Saved data could not be opened. Do not clear browser storage or replace your backups. ${esc(storageError)}</p>${button('Download original recovery file','export-raw-recovery','','wide ghost')}`:''}${content}</main>${footer()}`;// If the optional picture is unavailable, keep six visible, usable text tabs.
 // Simplified SVG icons require no image-loading fallback.
 if(route==='focus'||route==='doing-focus'){const main=document.querySelector('main');if(main)main.insertAdjacentHTML('beforeend',focusBreakPanel());}
 mountDailyLogViews();const dailyLogSnapshot=editor.querySelector('[data-daily-log-calendar-snapshot]');if(dailyLogSnapshot)renderCalendarDailyLogSnapshot(dailyLogSnapshot,dailyLogSnapshot.dataset.date);window.scrollTo(0,y);lastLaundryAttention=F().laundry.filter(l=>M.laundryNeedsAttention(l)).map(l=>`${l.slot}:${M.laundryReminderPaused(l)}`).sort().join(',');lastCustomLaundryAttention=customLaundryAttentionSignature();lastCareAttention=careAttentionSignature();lastCustomAttention=customAttentionSignature();updateClocks();}
@@ -2396,7 +2439,7 @@ const actions={
  'cleaning-start':startCleaningClock,
  'cleaning-pause':()=>actCleaningClock('pause'),
  'cleaning-resume':()=>actCleaningClock('resume'),
- 'cleaning-finish':()=>actCleaningClock('finish'),
+ 'cleaning-finish':startCleaningClockOut,
  'open-grind':el=>{grindSection=el.dataset.id;if(route==='grind'){rememberBackState();render();}else navigate('grind');},
  'opening-reminder-task':el=>{const t=task(el.dataset.id);closeDialog(true);if(!t||t.done||t.archived||M.paused(t))return;if(t.side){sideTab=t.sideKind||'organisation';navigate('side');}else if(t.room){navigate('room',t.room);openTasks.add(t.id);tab='tasks';render();}else taskEditor(t);},
  'open-warning-task':el=>{const t=task(el.dataset.id);if(!t)return;if(t.side){sideTab=t.sideKind||'organisation';navigate('side');return;}if(t.room){navigate('room',t.room);openTasks.add(t.id);tab='tasks';render();return;}dialog('Task reminder',`<p><strong>${esc(t.title)}</strong></p><p>${esc(CW.status(t,M.date())?.label||'Not due')}</p>${button('Edit task','edit-task',t.id,'ghost')}`);},
