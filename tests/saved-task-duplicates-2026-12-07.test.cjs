@@ -55,6 +55,6 @@ test('new client refuses concurrent divergent saved-definition updates rather th
  remote.features.templates.find(t=>t.id===c.id).notes='Other device edit';
  const mine=S.project(local,base,'synthetic'),theirs=S.project(remote,base,'synthetic');
  assert.throws(()=>S.merge(base,mine,theirs),/merge conflicts/i);
- assert.throws(()=>S.reconcile(b,local,remote),/merge changed/i);
+ assert.throws(()=>S.reconcile(b,local,remote),/merge conflicts/i);
  assert.equal(S.merge(base,mine,base).payload.settings.find(r=>r.id==='tidy-html-quest-definitions-v1').data.templates.length,3);
 });

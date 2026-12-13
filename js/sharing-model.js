@@ -239,15 +239,81 @@ function outgoing(b,state){const raw=state.base,before=project(state.native,raw,
 function completionBranches(base,local,remote,choices){const mine=C(local),theirs=C(remote),conflicts=[];const fields=['done','completedAt','completionUndo','lastDone','nextDue','elapsedMs'];for(const key of ['tasks','side'])for(const original of base[key]||[]){const l=mine[key]?.find(r=>r.id===original.id),r=theirs[key]?.find(r=>r.id===original.id);if(original.done||!l?.done||!r?.done||equal(l.completionUndo,r.completionUndo))continue;const family=new Set([original.id]);for(let i=0;i<(base[key]||[]).length;i++)(base[key]||[]).forEach(row=>{if(family.has(row.parentId))family.add(row.id)});function branch(doc,row){const ids=new Set(row.completionUndo?.nextTaskId?[row.completionUndo.nextTaskId]:[]);for(let i=0;i<(doc[key]||[]).length;i++)(doc[key]||[]).forEach(x=>{if(ids.has(x.parentId))ids.add(x.id)});return {fields:Object.fromEntries(fields.map(f=>[f,row[f]??null])),future:(doc[key]||[]).filter(x=>ids.has(x.id)),wins:(doc.wins||[]).filter(w=>!(base.wins||[]).some(b=>b.id===w.id)&&(family.has(w.taskId)||family.has(w.rootTaskId)))};}
  const lb=branch(mine,l),rb=branch(theirs,r),stamp=row=>Date.parse(row?.androidTask?.syncUpdatedAt||row?.syncUpdatedAt||'')||0,pick=stamp(l)>stamp(r)?'local':'shared';const losingDoc=pick==='local'?theirs:mine,losing=pick==='local'?rb:lb,winning=pick==='local'?l:r;if(losing.future.some(x=>x.done||x.doingNow||x.elapsedMs>0))throw Error('The next occurrence has progressed. Both completions are kept for review.');const futureIds=new Set(losing.future.map(x=>x.id)),winIds=new Set(losing.wins.map(x=>x.id));losingDoc[key]=losingDoc[key].filter(x=>!futureIds.has(x.id));losingDoc.wins=(losingDoc.wins||[]).filter(x=>!winIds.has(x.id));const target=losingDoc[key].find(x=>x.id===original.id);for(const f of fields){if(f in winning)target[f]=C(winning[f]);else delete target[f];}}
  return {mine,theirs,conflicts};}
-// Saved definitions share one setting row. Never resolve a concurrent
-// merge/edit by dropping an entire definition array.
-const savedSubsectionSignature=rows=>rows.filter(t=>typeof t.savedSubsection==='string'&&t.savedSubsection.trim()).map(t=>[t.id,t.savedSubsection]).sort((a,b)=>a[0].localeCompare(b[0]));
-function assertSavedMergeCompatible(base,local,remote){
- const templates=raw=>raw?.settings?.find(x=>x.id==='tidy-html-quest-definitions-v1')?.data?.templates||[];
- const before=templates(base),mine=templates(local),theirs=templates(remote);
-
- if((!equal(savedSubsectionSignature(before),savedSubsectionSignature(mine))||!equal(savedSubsectionSignature(before),savedSubsectionSignature(theirs)))&&!equal(before,mine)&&!equal(before,theirs)&&!equal(mine,theirs))throw Error('Saved task subsections changed alongside another device edit. Both copies preserved for review.');
- if([before,mine,theirs].some(rows=>rows.some(t=>t.mergedSavedDefinitions?.length))&&!equal(before,mine)&&!equal(before,theirs)&&!equal(mine,theirs))throw Error('Saved task merge conflicts with another device edit. Both copies are preserved; syncing stopped for review.');
+// A library definition is an identity, not the entire settings array.
+// Keep merge/Undo lineage atomic: a retired definition must never be
+// recreated by a stale edit or a simultaneous merge into another survivor.
+const SAVED_DEFINITIONS='tidy-html-quest-definitions-v1';
+const savedLineageFields=['mergedSavedDefinitions','mergedSavedSourceIds','savedMergeUndo'];
+const savedLinks=t=>savedLineageFields.map(k=>t?.[k]??null);
+function savedRows(rows){
+ const map=new Map();for(const t of rows||[]){if(!t?.id||map.has(t.id))throw Error('Invalid saved task identities. Original records are preserved.');map.set(t.id,t);}return map;
+}
+function savedMergeConflict(before,mine,theirs){
+ const maps=[before,mine,theirs].map(savedRows),[b,l,r]=maps;
+ const affected=new Set();
+ for(const rows of [l,r])for(const id of new Set([...b.keys(),...rows.keys()])){
+  const old=b.get(id),next=rows.get(id);
+  if(equal(savedLinks(old),savedLinks(next)))continue;
+  affected.add(id);
+  for(const t of [...(old?.mergedSavedDefinitions||[]),...(next?.mergedSavedDefinitions||[])])affected.add(t.id);
+ }
+ for(const id of affected){
+  const old=b.get(id),a=l.get(id),z=r.get(id);
+  if(!equal(a,z)&&!equal(old,a)&&!equal(old,z))return true;
+ }
+ return false;
+}
+function mergeSavedRows(before=[],mine=[],theirs=[]){
+ if(equal(before,mine)||equal(mine,theirs))return C(theirs);
+ if(savedMergeConflict(before,mine,theirs))throw Error('Saved task merge conflicts with another device edit. Original records are preserved.');
+ const [b,l,r]=[before,mine,theirs].map(savedRows),out=new Map(theirs.map(t=>[t.id,C(t)]));
+ for(const id of new Set([...b.keys(),...l.keys(),...r.keys()])){
+  const old=b.get(id),a=l.get(id),z=r.get(id);
+  if(equal(old,a)||equal(a,z))continue;
+  if(equal(old,z)){if(a)out.set(id,C(a));else out.delete(id);continue;}
+  // Untimestamped removal and concurrent edit must not silently drop a
+  // saved definition, its schedule, or the only copy of a historical alias.
+  if(!a||!z||!old)throw Error('Saved task identity changed on both devices. Original records are preserved.');
+  const target=C(z);
+  const structural=['room','side','taskType','sourceTaskId','repeatDays','repeatMonths','repeatWeekdays','repeatRestDays','calendarEnabled','calendarSchedule','warningEnabled','warningFirstDue','warningRepeatDays','seasonMonth','seasonDay','occasionKind'];
+  const shape=t=>structural.map(k=>t[k]??null);
+  if(!equal(shape(old),shape(a))&&!equal(shape(old),shape(z))&&!equal(shape(a),shape(z)))throw Error('Saved task schedules or identity changed on both devices. Original records are preserved.');
+  for(const key of new Set([...Object.keys(old),...Object.keys(a)])){
+   if(equal(old[key],a[key])||equal(a[key],z[key]))continue;
+   const conflict=!equal(old[key],z[key]);
+   if(conflict&&savedLineageFields.includes(key))throw Error('Saved task merge conflicts with another device edit. Original records are preserved.');
+   if(conflict&&key==='children')throw Error('Saved subtasks changed on both devices. Original records are preserved.');
+   if(conflict&&(!editedAt(a)||!editedAt(z)))throw Error('Saved task edit order is unknown. Original records are preserved.');
+   if(conflict&&editedAt(a)<=editedAt(z))continue;
+   if(Object.hasOwn(a,key))target[key]=C(a[key]);else delete target[key];
+  }
+  out.set(id,target);
+ }
+ // Reject any active definition whose identity is also retired elsewhere.
+ const retired=new Set();
+ for(const t of out.values())for(const alias of t.mergedSavedDefinitions||[]){
+  if(out.has(alias.id)||retired.has(alias.id))throw Error('Saved task merge conflicts with another device edit. Original records are preserved.');
+  retired.add(alias.id);
+ }
+ return [...out.values()];
+}
+function mergeSavedSet(old=[],mine=[],theirs=[]){
+ const removed=new Set(old.filter(x=>!mine.includes(x)));
+ return [...new Set([...theirs.filter(x=>!removed.has(x)),...mine.filter(x=>!old.includes(x))])];
+}
+function mergeSavedSettings(before,mine,theirs){
+ if(!before?.data||!mine?.data||!theirs?.data)return null;
+ const old=before.data,a=mine.data,z=theirs.data,out=C(theirs);
+ out.data.templates=mergeSavedRows(old.templates,a.templates,z.templates);
+ for(const key of new Set([...Object.keys(old),...Object.keys(a)])){
+  if(key==='templates'||equal(old[key],a[key]))continue;
+  if(key==='hiddenTemplates'||key==='tools'){
+   out.data[key]=mergeSavedSet(old[key],a[key],z[key]);continue;
+  }
+  if(!equal(old[key],z[key])&&!equal(a[key],z[key]))throw Error('Other library settings changed on both devices. Original records are preserved.');
+  if(Object.hasOwn(a,key))out.data[key]=C(a[key]);else delete out.data[key];
+ }
+ return out;
 }
 // Historical record-only Undo uses the existing baseline deletion merge.
  // Recheck raw references before every revision-CAS attempt; never remove an
@@ -343,11 +409,11 @@ function mergeTaskMeta(before,mine,theirs,preferLocal){
  }
  return out;
 }
-function merge(base,local,remote,choices={},initial=false,pendingUndos=[]){validateRaw(remote);assertTaskPhotoMerge(base,local,remote);assertTaskRemoval(base,local,remote);assertTaskConsolidation(base,local,remote);const skippedHistoricalUndoIds=skippedHistoricalUndos(base,local,remote),skippedHistoricalUndoSet=new Set(skippedHistoricalUndoIds);assertSavedMergeCompatible(base,local,remote);assertSeasonalMerge(base,local,remote);remote=applyPendingUndos(base,remote,pendingUndos);const seasonalBefore=seasonalScope(base,[local,remote]),seasonalChoice=seasonalDecision(base,local,remote);const customRows=mergeCustomLaundryRows(base,local,remote);if(customRows.conflicts.length)return {payload:C(remote),conflicts:customRows.conflicts};const branches=completionBranches(base,local,remote,choices);if(branches.conflicts.length)return {payload:C(remote),conflicts:branches.conflicts};local=branches.mine;remote=branches.theirs;base={...base,settings:(base.settings||[]).filter(row=>!isCustomLaundryRow(row))};local={...local,settings:(local.settings||[]).filter(row=>!isCustomLaundryRow(row))};remote={...remote,settings:(remote.settings||[]).filter(row=>!isCustomLaundryRow(row))};const out=C(remote),conflicts=[];for(const key of collections){const b=new Map((base[key]||[]).map(x=>[x.id,x])),l=new Map((local[key]||[]).map(x=>[x.id,x])),r=new Map((remote[key]||[]).map(x=>[x.id,x])),result=new Map((remote[key]||[]).map(x=>[x.id,C(x)]));for(const id of new Set([...b.keys(),...l.keys(),...r.keys()])){const before=b.get(id),mine=l.get(id),theirs=r.get(id);function choose(field,a,z){const path=key+'/'+id+'/'+field; // Legacy manual choices are ignored; the most recent edit is authoritative.
+function merge(base,local,remote,choices={},initial=false,pendingUndos=[]){validateRaw(remote);assertTaskPhotoMerge(base,local,remote);assertTaskRemoval(base,local,remote);assertTaskConsolidation(base,local,remote);const skippedHistoricalUndoIds=skippedHistoricalUndos(base,local,remote),skippedHistoricalUndoSet=new Set(skippedHistoricalUndoIds);assertSeasonalMerge(base,local,remote);remote=applyPendingUndos(base,remote,pendingUndos);const seasonalBefore=seasonalScope(base,[local,remote]),seasonalChoice=seasonalDecision(base,local,remote);const customRows=mergeCustomLaundryRows(base,local,remote);if(customRows.conflicts.length)return {payload:C(remote),conflicts:customRows.conflicts};const branches=completionBranches(base,local,remote,choices);if(branches.conflicts.length)return {payload:C(remote),conflicts:branches.conflicts};local=branches.mine;remote=branches.theirs;base={...base,settings:(base.settings||[]).filter(row=>!isCustomLaundryRow(row))};local={...local,settings:(local.settings||[]).filter(row=>!isCustomLaundryRow(row))};remote={...remote,settings:(remote.settings||[]).filter(row=>!isCustomLaundryRow(row))};const out=C(remote),conflicts=[];for(const key of collections){const b=new Map((base[key]||[]).map(x=>[x.id,x])),l=new Map((local[key]||[]).map(x=>[x.id,x])),r=new Map((remote[key]||[]).map(x=>[x.id,x])),result=new Map((remote[key]||[]).map(x=>[x.id,C(x)]));for(const id of new Set([...b.keys(),...l.keys(),...r.keys()])){const before=b.get(id),mine=l.get(id),theirs=r.get(id);function choose(field,a,z){const path=key+'/'+id+'/'+field; // Legacy manual choices are ignored; the most recent edit is authoritative.
  if(field==='record'){// A deleted record has no own timestamp: keep a newer saved remote edit; otherwise honour the explicit deletion.
  return !mine?'shared':(editedAt(mine)>editedAt(theirs)?'local':'shared');}
  return editedAt(mine)>editedAt(theirs)?'local':'shared';}
- if(before&&!mine){if(key==='wins'&&skippedHistoricalUndoSet.has(id))continue;if(!theirs||equal(before,theirs))result.delete(id);else if(choose('record',undefined,theirs)==='local')result.delete(id);continue;}if(!mine)continue;if(before&&!theirs){if(equal(before,mine)&&(key==='wins'&&seasonalBefore.wins.some(w=>w.id===id)||key==='settings'&&seasonalBefore.gifts.some(g=>g.id===id)))continue;if(choose('record',mine,undefined)==='local')result.set(id,C(mine));continue;}if(!before&&!theirs){result.set(id,C(mine));continue;}const target=result.get(id)||{id},ignoreStaleUndo=(key==='tasks'||key==='side')&&staleUndo(before,mine,theirs);for(const field of new Set([...Object.keys(before||{}),...Object.keys(mine)])){if(ignoreStaleUndo&&completionFields.has(field))continue;if(equal(mine[field],before?.[field]))continue;if(field==='androidTask'&&['tasks','side'].includes(key)&&before&&mine[field]&&theirs?.[field]&&(ordinaryConcurrentEdit(before,mine)||ordinaryConcurrentEdit(before,theirs))){target[field]=mergeTaskMeta(before[field],mine[field],theirs[field],editedAt(mine)>editedAt(theirs));continue;}const conflict=!equal(mine[field],theirs?.[field])&&(!equal(theirs?.[field],before?.[field])||initial&&before);if(field==='done'&&before&&!before.done){target.done=!!(mine.done||theirs?.done);continue;}if(!conflict||choose(field,mine[field],theirs?.[field])==='local'){if(field in mine)target[field]=C(mine[field]);else delete target[field];}}if(before&&!before.done&&(mine.done||theirs?.done)){const completed=mine.done?mine:theirs;for(const field of ['completedAt','completionUndo','lastDone','nextDue','elapsedMs','htmlCompletionIds','htmlUndoChildren'])if(completed&&field in completed)target[field]=C(completed[field]);target.done=true;}result.set(id,target);}out[key]=[...result.values()];}
+ if(before&&!mine){if(key==='wins'&&skippedHistoricalUndoSet.has(id))continue;if(!theirs||equal(before,theirs))result.delete(id);else if(choose('record',undefined,theirs)==='local')result.delete(id);continue;}if(!mine)continue;if(before&&!theirs){if(equal(before,mine)&&(key==='wins'&&seasonalBefore.wins.some(w=>w.id===id)||key==='settings'&&seasonalBefore.gifts.some(g=>g.id===id)))continue;if(choose('record',mine,undefined)==='local')result.set(id,C(mine));continue;}if(!before&&!theirs){result.set(id,C(mine));continue;}if(key==='settings'&&id===SAVED_DEFINITIONS&&before&&mine&&theirs){const combined=mergeSavedSettings(before,mine,theirs);if(combined){result.set(id,combined);continue;}}const target=result.get(id)||{id},ignoreStaleUndo=(key==='tasks'||key==='side')&&staleUndo(before,mine,theirs);for(const field of new Set([...Object.keys(before||{}),...Object.keys(mine)])){if(ignoreStaleUndo&&completionFields.has(field))continue;if(equal(mine[field],before?.[field]))continue;if(field==='androidTask'&&['tasks','side'].includes(key)&&before&&mine[field]&&theirs?.[field]&&(ordinaryConcurrentEdit(before,mine)||ordinaryConcurrentEdit(before,theirs))){target[field]=mergeTaskMeta(before[field],mine[field],theirs[field],editedAt(mine)>editedAt(theirs));continue;}const conflict=!equal(mine[field],theirs?.[field])&&(!equal(theirs?.[field],before?.[field])||initial&&before);if(field==='done'&&before&&!before.done){target.done=!!(mine.done||theirs?.done);continue;}if(!conflict||choose(field,mine[field],theirs?.[field])==='local'){if(field in mine)target[field]=C(mine[field]);else delete target[field];}}if(before&&!before.done&&(mine.done||theirs?.done)){const completed=mine.done?mine:theirs;for(const field of ['completedAt','completionUndo','lastDone','nextDue','elapsedMs','htmlCompletionIds','htmlUndoChildren'])if(completed&&field in completed)target[field]=C(completed[field]);target.done=true;}result.set(id,target);}out[key]=[...result.values()];}
  out.settings=[...(out.settings||[]),...customRows.rows];
  if(seasonalChoice){
   // Pick one coherent occasion definition, not a mix of two independent
@@ -447,8 +513,8 @@ function reconcile(base,current,incoming){
    const ordinaryNative=['title','notes','tools','estimate','priority','messImpact','effort','tags','showInSuggestions','rankPriorityWeight','rankRecencyWeight','rankMessWeight','syncUpdatedAt'];
    if(base.id&&base.id===current.id&&base.id===incoming.id&&typeof base.title==='string'&&typeof base.done==='boolean'&&ordinaryNative.includes(key)&&!equal(base[key],incoming[key])&&editedAt(incoming)>0&&editedAt(incoming)>=editedAt(current))continue;
 
-   if(key==='templates'&&[base[key],current[key],incoming[key]].every(Array.isArray)&&(!equal(savedSubsectionSignature(base[key]),savedSubsectionSignature(current[key]))||!equal(savedSubsectionSignature(base[key]),savedSubsectionSignature(incoming[key])))&&!equal(base[key],incoming[key])&&!equal(current[key],incoming[key]))throw Error('Saved task subsections changed during sync. Both copies preserved.');
-   if(key==='templates'&&[base[key],current[key],incoming[key]].every(Array.isArray)&&[base[key],current[key],incoming[key]].some(rows=>rows.some(t=>t.mergedSavedDefinitions?.length))&&!equal(base[key],incoming[key])&&!equal(current[key],incoming[key]))throw Error('Saved task merge changed during sync. Both copies preserved.');
+   if(key==='templates'&&[base[key],current[key],incoming[key]].every(Array.isArray)){out[key]=mergeSavedRows(base[key],current[key],incoming[key]);continue;}
+   if(Array.isArray(base.templates)&&Array.isArray(current.templates)&&Array.isArray(incoming.templates)&&['hiddenTemplates','tools'].includes(key)&&[base[key],current[key],incoming[key]].every(a=>Array.isArray(a)&&a.every(x=>typeof x==='string'))){out[key]=mergeSavedSet(base[key],current[key],incoming[key]);continue;}
    if(!(key in current))delete out[key];
    else if(Object.hasOwn(SEASONAL_CONTENT,key)&&Array.isArray(current[key])&&(!incoming[key]||Array.isArray(incoming[key])))out[key]=rebaseSeasonalContent(base[key],current[key],incoming[key]);
    else out[key]=reconcile(base[key],current[key],incoming[key]);

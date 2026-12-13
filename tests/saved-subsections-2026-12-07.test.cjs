@@ -43,11 +43,14 @@ test('saved subsection survives normalization, backup and shared projection but 
  const copy=M.templateCopy(b.features.templates[0],'living');
  assert.equal(copy.savedSubsection,undefined);
 });
-test('concurrent divergent saved edits refuse loss rather than replacing another device grouping',()=>{
+test('independent concurrent saved edits preserve both device changes',()=>{
  const b=fixture(),base=S.project(b,{},'synthetic'),local=M.clone(b),remote=M.clone(b);
  L.setSavedSubsection(local,['a'],'Quick clean');remote.features.templates[1].notes='New notes';
  const mine=S.project(local,base,'synthetic'),theirs=S.project(remote,base,'synthetic');
- assert.throws(()=>S.merge(base,mine,theirs),/subsections changed/);
- assert.throws(()=>S.reconcile(b,local,remote),/subsections changed/);
+ for(const result of [S.importRaw(S.merge(base,mine,theirs).payload),S.reconcile(b,local,remote)]){
+  assert.equal(result.features.templates.find(t=>t.id==='a').savedSubsection,'Quick clean');
+  assert.equal(result.features.templates.find(t=>t.id==='b').notes,'New notes');
+  assert.deepEqual(result.features.wins.map(w=>[w.id,w.points]),b.features.wins.map(w=>[w.id,w.points]));
+ }
  assert.equal(S.importRaw(S.merge(base,mine,base).payload).features.templates.find(t=>t.id==='a').savedSubsection,'Quick clean');
 });
