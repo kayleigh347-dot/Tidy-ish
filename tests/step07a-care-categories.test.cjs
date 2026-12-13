@@ -24,14 +24,16 @@ function context(board=M.board()){
   tabs:(items,active,action)=>`<nav>${items.map(([id,title])=>ctx.button(esc(title),action,id,id===active?'active':'')).join('')}</nav>`,
   dialog:(title,body,save,options)=>{ctx.lastDialog={title,body,save,options};},
   closeDialog:()=>{},change:fn=>{fn(board);return true;},carePill:state=>state.label,
-  quickGrid:()=>'<div class="little-often-grid">quick tasks</div>'
+  card:x=>'<section>'+x+'</section>',detail:(title,body)=>'<details><summary>'+title+'</summary>'+body+'</details>',quickGrid:()=>'<div class="little-often-grid">quick tasks</div>'
  };
  function extract(name,next){
   const start=source.indexOf(`function ${name}(`),end=source.indexOf(`\nfunction ${next}(`,start);
   assert.ok(start>=0&&end>start,`could extract ${name}`);
   ctx[name]=vm.runInNewContext(`(${source.slice(start,end).trim()})`,ctx);
  }
- extract('careEditor','dailyGrindPage');
+ extract('careEditor','careHistoryRows');
+ extract('careHistoryRows','careLibrarySection');
+ extract('careLibrarySection','dailyGrindPage');
  extract('dailyGrindPage','voiceCapture');
  return ctx;
 }
@@ -128,8 +130,8 @@ test('new care tasks inherit the selected category or require a choice from All;
 });
 
 test('app and care-system cache keys advance for the care category UI',()=>{
- assert.match(html,/js\/app\.js\?v=[^"]+-carecontrols1"/);
- assert.match(html,/js\/care-system\.js\?v=[^"]+-carecontrols1"/);
+ assert.match(html,/js\/app\.js\?v=[^"]+-ownerdecisions1"/);
+ assert.match(html,/js\/care-system\.js\?v=[^"]+-ownerdecisions1"/);
 });
 
 
@@ -158,4 +160,14 @@ test('legacy built-in category override maps to separate section without changin
  c.grindSection='fish';assert.match(c.dailyGrindPage(),/Feed pods/);
  c.grindSection='isopods';assert.doesNotMatch(c.dailyGrindPage(),/Feed pods/);
  c.careEditor('isopods');assert.match(c.lastDialog.body,/name="intervalDays" value="10"/);assert.match(c.lastDialog.body,/name="escalationDays" value="4"/);assert.doesNotMatch(c.lastDialog.body,/data-care-custom-days hidden disabled/);
+});
+
+test('care history is visible per task and separately, with custom care in the library',()=>{
+ const b=M.board(),r=CARE.saveRule(b,'',{title:'Water basil',group:'plants',type:'daily',warning:''},()=> 'basil');
+ CARE.complete(b,r.id,()=> 'basil-win',new Date('2026-12-13T12:00:00Z'));
+ const c=context(b),before=JSON.stringify(b);
+ c.grindSection='plants';assert.match(c.dailyGrindPage(),/Completion history/);assert.match(c.dailyGrindPage(),/Water basil/);
+ c.grindSection='history';assert.match(c.dailyGrindPage(),/<h2>Care history/);assert.match(c.dailyGrindPage(),/Water basil/);
+ assert.match(c.careLibrarySection(),/Custom care tasks/);assert.match(c.careLibrarySection(),/Water basil/);
+ assert.equal(JSON.stringify(b),before);
 });

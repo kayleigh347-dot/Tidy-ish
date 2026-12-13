@@ -137,7 +137,7 @@ function clearActive(board){
 }
 function returnSection(board){
  const returns=api.returnTasks?.()||[];if(!returns.length)return '';
- return `<section class="quest-sheet quest-return-section"><h3>Return &amp; sort collected items</h3><div class="quest-active-list">${returns.map((t,i)=>{const key=String(t.clearWayQuestId||''),target=key?api.returnTarget?.(key):null,status=!key?'':target?`${target.done?'Linked Task completed':target.available===false?'Linked Task unavailable':'Linked Task'}: ${target.title}`:'Linked Task unavailable';return `<article class="quest-active-card quest-alt-${i%4}"><strong class="quest-line-title">${esc(t.title)}</strong>${status?`<small class="small quest-return-link-status">${esc(status)}</small>`:'<small class="small quest-return-link-status">No linked Task</small>'}<span class="quest-row-action">${btn(key?'Change Task':'Link Task','quest-return-link',t.id,'quest-no')}${key?btn('Unlink','quest-return-unlink',t.id,'quest-no'):''}${btn('Done','quest-return-complete',t.id,'quest-yes')}</span></article>`;}).join('')}</div></section>`;
+ return `<section class="quest-sheet quest-return-section"><h3>Return &amp; sort collected items</h3><div class="quest-active-list">${returns.map((t,i)=>{const key=String(t.clearWayQuestId||''),target=key?api.returnTarget?.(key):null,status=t._clearWayExisting?'Linked existing task':!key?'':target?`${target.done?'Linked Task completed':target.available===false?'Linked Task unavailable':'Linked Task'}: ${target.title}`:'Linked Task unavailable';return `<article class="quest-active-card quest-alt-${i%4}"><strong class="quest-line-title">${esc(t.title)}</strong>${status?`<small class="small quest-return-link-status">${esc(status)}</small>`:'<small class="small quest-return-link-status">No linked Task</small>'}<span class="quest-row-action">${t._clearWayExisting||t.children?.length?btn('Open task','quest-return-open-task',t.id,'quest-yes'):btn(key?'Change Task':'Link Task','quest-return-link',t.id,'quest-no')+(key?btn('Unlink','quest-return-unlink',t.id,'quest-no'):'')+btn('Done','quest-return-complete',t.id,'quest-yes')}</span></article>`;}).join('')}</div></section>`;
 }
 function returnLinkDialog(id){
  const task=(api.returnTasks?.()||[]).find(t=>t.id===id);if(!task)return;
@@ -257,7 +257,20 @@ function handle(el){if(!api||!el?.dataset?.action?.startsWith('quest-'))return f
   break;
  }
  case 'quest-undo-clear':{if(session.phase==='clear-active'){const entry=session.clearQuests.find(x=>x.id===id);if(entry&&api.undoClear(entry))api.render();}break;}
- case 'quest-finish-clear':{if(session.phase!=='clear-active')break;const entry=session.clearQuests.find(x=>x.id===id);if(entry&&!(session.skippedClearIds||[]).includes(id)&&!Q.clearWins(board,entry).length&&api.completeClear(entry)){const state=Q.clearState(api.board(),session);if(state.total&&!state.remaining.length)praisePopup(false);else api.render();}break;}
+ case 'quest-finish-clear':case 'quest-clear-followup-save':{
+  if(session.phase!=='clear-active')break;const entry=session.clearQuests.find(x=>x.id===id);
+  if(!entry||(session.skippedClearIds||[]).includes(id)||Q.clearWins(board,entry).length)break;
+  const choices=Q.followupCandidates(board,room,entry);
+  if(action==='quest-finish-clear'&&choices.length){
+   modal('Use an existing sorting task?', '<p>Link an existing task instead of creating a duplicate, or make a new follow-up.</p><label class="field">Follow-up<select id="quest-clear-followup"><option value="">Create sorting task</option>'+choices.map(t=>'<option value="'+esc(t.id)+'">'+esc(t.title)+(t.side?' (Side Task)':'')+'</option>').join('')+'</select></label>'+ (Q.categoryBox(entry)?'<label class="field">Categories (optional, one per line if creating)<textarea id="quest-clear-category-names" rows="3"></textarea></label>':'')+'<div class="quest-actions">'+btn('Save and clear','quest-clear-followup-save',id,'quest-yes')+btn('Cancel','quest-close','','quest-no')+'</div>');break;
+  }
+  const editor=action==='quest-clear-followup-save'?api.editor?.():null;
+  const targetId=String(editor?.querySelector('#quest-clear-followup')?.value||''),names=String(editor?.querySelector('#quest-clear-category-names')?.value||'').split('\n').map(x=>x.trim()).filter(Boolean);
+  if(api.completeClear(entry,{targetId,names})){
+   if(editor)api.closeDialog(true);
+   const state=Q.clearState(api.board(),session);if(state.total&&!state.remaining.length)praisePopup(false);else api.render();
+  }break;
+ }
  case 'quest-praise-next':api.closeDialog(true);api.openFocus();break;
  case 'quest-review-clear':if(clearMode&&session.phase==='clear-finished')set({phase:session.clearQuests.length?'clear-active':'clear-choose',clearSkipped:false});break;
  case 'quest-plan':{const result=Q.recommend(board,room,api.date(),{count:session.addMethod==='amount'?session.limitCount:null,minutes:session.addMethod==='time'?session.limitMinutes:null,scope,tab:'main'});if(!result.length){api.notice('No available tasks fit. Increase the limit or select tasks.');break;}set({phase:'plan',questIds:result});break;}
@@ -267,6 +280,7 @@ function handle(el){if(!api||!el?.dataset?.action?.startsWith('quest-'))return f
  case 'quest-accepted':{const actual=session.questIds.filter(x=>{const t=board.tasks.find(y=>y.id===x),kept=session.replaceStarted&&session.startedIds.includes(x);return canUseTask(board,t)&&!t.done&&!t.archived&&(kept||!t.paused||t.pauseUntil&&t.pauseUntil<=api.date())&&(scope!=='doing'||t.doing||kept);}),completed=session.replaceStarted?session.startedIds.filter(x=>board.tasks.find(t=>t.id===x)?.done):[],kept=session.replaceStarted?session.startedIds.filter(x=>!board.tasks.find(t=>t.id===x)?.done&&session.questIds.includes(x)):[];api.closeDialog(true);set({phase:'active',startedIds:Q.uniqueIds(session.replaceStarted?[...completed,...kept,...actual]:[...session.startedIds,...actual]),questIds:[],replaceStarted:false});break;}
  case 'quest-tools':api.showTools?.(session.phase==='active'?session.startedIds:session.questIds);break;
  case 'quest-return-complete':if(session.phase==='active'){api.completeReturn?.(id);api.render();}break;
+ case 'quest-return-open-task':if(session.phase==='active')api.openReturn?.(id);break;
  case 'quest-return-link':if(session.phase==='active')returnLinkDialog(id);break;
  case 'quest-return-link-save':if(session.phase==='active'){const targetId=String(api.editor().querySelector('#quest-return-target')?.value||'');if(api.setReturnQuestLink?.(id,targetId)){api.closeDialog(true);api.render();}}break;
  case 'quest-return-unlink':if(session.phase==='active'&&api.setReturnQuestLink?.(id,''))api.render();break;

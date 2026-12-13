@@ -249,3 +249,15 @@ test('a newer subtask added during an overlapping merge save is replayed through
  assert.equal(app.hasPending(),false);
  assert.deepEqual(remote.wins,base.wins);
 });
+
+test('sync diagnostic groups repeated failures, excludes raw sensitive data and stays scoped to the account',async()=>{
+ const {board,base}=pendingBoard(),app=fixture(board),popups=[];app.ctx.window.TidyUI.dialog=(title,body)=>popups.push({title,body});
+ const client=mockClient({remote:base,read:async()=>{throw new TypeError('Failed to fetch credential=TEST_SECRET');}});app.setSession({id:'owner'},client);
+ await assert.rejects(app.api.sync(),/shared board read failed/);
+ assert.equal(popups.length,1);assert.match(popups[0].body,/Connection or request interrupted/);assert.doesNotMatch(popups[0].body,/TEST_SECRET/);
+ await app.advance(2000);assert.equal(popups.length,1);
+ const stored=[...app.storage].find(([k])=>k.startsWith('tidyish-sync-diagnostics:v1:'));
+ assert.ok(stored);assert.equal(JSON.parse(stored[1])[0].count,2);assert.doesNotMatch(stored[1],/TEST_SECRET/);
+ assert.match(app.api.panel(),/Sync error history/);
+ app.setSession({id:'other'},client);assert.doesNotMatch(app.api.panel(),/Sync error history/);
+});

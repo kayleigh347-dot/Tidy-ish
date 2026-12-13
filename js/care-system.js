@@ -53,6 +53,10 @@ function assertCatTaskTransition(before,after){
 const colour={green:'Not due',blue:'Due now',orange:'Overdue',red:'Seriously overdue',flashing:'Highest urgency'};
 const midnight=d=>Date.UTC(d.getFullYear(),d.getMonth(),d.getDate());
 function addMonths(date,months){const d=new Date(date.getFullYear(),date.getMonth(),1),last=new Date(d.getFullYear(),d.getMonth()+months+1,0).getDate();return new Date(d.getFullYear(),d.getMonth()+months,Math.min(date.getDate(),last));}
+function history(board,id=''){
+ const known=new Set(rules(board).map(r=>CARE_ID(r.id)));
+ return (board?.features?.wins||[]).filter(w=>typeof w.taskId==='string'&&w.taskId.startsWith('tidy-care:')&&(known.has(w.taskId)||w._kind==='care')&&(!id||w.taskId===CARE_ID(id))).slice().sort((a,b)=>(Date.parse(b.at)||0)-(Date.parse(a.at)||0));
+}
 function wins(board,id){return (board?.features?.wins||[]).filter(w=>w.taskId===CARE_ID(id)).reverse().sort((a,b)=>Date.parse(b.at)-Date.parse(a.at));}
 function status(board,id,now=new Date()){
  const r=rule(id,board);if(!r)throw Error('Unknown care task');const last=wins(board,id)[0];
@@ -83,5 +87,5 @@ function littleOften(board,id,makeId,now=new Date()){
 }
 function littleWins(board,id){return (board.features.wins||[]).filter(w=>w.taskId===id&&w._kind==='little-often').reverse().sort((a,b)=>Date.parse(b.at)-Date.parse(a.at));}
 function littleUndo(board,id,completionId){const records=littleWins(board,id),target=completionId===undefined?records[0]:records.find(w=>w.id===completionId);if(!target)return false;board.features.wins=board.features.wins.filter(w=>w.id!==target.id);return true;}
-return Object.freeze({RULES,GROUPS,rules,inGroup,rule,saveRule,wins,status,complete,undo,littleOften,littleWins,littleUndo,colour,addMonths,CAT_TASK_ID,catTask,legacyCatPending,prepareCatTask,assertCatTaskTransition});
+return Object.freeze({RULES,GROUPS,rules,inGroup,rule,saveRule,wins,history,status,complete,undo,littleOften,littleWins,littleUndo,colour,addMonths,CAT_TASK_ID,catTask,legacyCatPending,prepareCatTask,assertCatTaskTransition});
 });
