@@ -416,9 +416,9 @@ function ordinaryConcurrentEdit(before,after){
  for(const row of [b,a])if(row.androidTask)for(const key of cosmeticMetaFields)delete row.androidTask[key];
  return equal(b,a);
 }
-// Resolve two complete, competing consolidations of exactly the same
-// original root identities as a single operation. Never infer equivalence
-// from names, or combine partially overlapping groups into a new merge.
+// Resolve two complete, competing consolidations as one operation.
+// An isolated overlap selects the newest explicit group, never their union.
+// Unrelated edits, connected groups and existing lineage remain protected.
 function competingConsolidations(base,local,remote){
  const decisions={tasks:new Map(),side:new Map()};
  for(const collection of ['tasks','side']){
@@ -448,15 +448,25 @@ function competingConsolidations(base,local,remote){
    if(after.some((t,i)=>t.id!==keep.id&&(t.notes!==before[i].notes||!equal(t.tools,before[i].tools)||t.sourceTemplateId!==before[i].sourceTemplateId||t.doingNow||t.androidTask.needsDone)))return null;
    return {ids,stamp,after};
   }
-  const remoteGroups=new Map();
-  for(const t of r.values()){if(!lineage(t).length)continue;const g=group(r,t);if(g)remoteGroups.set(JSON.stringify(g.ids),{...g,keep:t.id});}
-  for(const t of l.values()){
-   if(!lineage(t).length)continue;const a=group(l,t);if(!a)continue;
-   const z=remoteGroups.get(JSON.stringify(a.ids));if(!z||t.id===z.keep)continue;
-   // No other changed merge links may point into this group.
-   const set=new Set(a.ids),overlap=[l,r].some(rows=>[...rows.values()].some(x=>!set.has(x.id)&&(set.has(x.androidTask?.mergedInto)||lineage(x).some(id=>set.has(id)))));
-   if(overlap)continue;
-   for(const row of a.stamp>z.stamp?a.after:z.after)decisions[collection].set(row.id,C(row));
+  const groups=rows=>[...rows.values()].filter(t=>lineage(t).length).map(t=>{const g=group(rows,t);return g?{...g,keep:t.id}:null;}).filter(Boolean);
+  const localGroups=groups(l),remoteGroups=groups(r);
+  const intersects=(a,z)=>a.ids.some(id=>z.ids.includes(id));
+  for(const a of localGroups){
+   const candidates=remoteGroups.filter(z=>intersects(a,z));
+   if(candidates.length!==1)continue;
+   const z=candidates[0];
+   if(localGroups.filter(x=>intersects(x,z)).length!==1)continue;
+   if(a.keep===z.keep&&equal(a.ids,z.ids))continue;
+   const set=new Set([...a.ids,...z.ids]);
+   // Exclusive members must be unchanged on the other branch. No third
+   // merge or unrelated edit may be discarded by selecting a winner.
+   if(a.ids.some(id=>!z.ids.includes(id)&&!equal(consolidationContent(b.get(id)),consolidationContent(r.get(id))))||
+      z.ids.some(id=>!a.ids.includes(id)&&!equal(consolidationContent(b.get(id)),consolidationContent(l.get(id)))))continue;
+   if([l,r].some(rows=>[...rows.values()].some(x=>!set.has(x.id)&&(set.has(x.androidTask?.mergedInto)||lineage(x).some(id=>set.has(id))))))continue;
+   // Apply only the newest explicitly requested group, not the union.
+   // Members exclusive to the losing operation remain original tasks.
+   const winner=a.stamp>z.stamp?l:r;
+   for(const id of set)decisions[collection].set(id,C(winner.get(id)));
   }
  }
  return decisions;

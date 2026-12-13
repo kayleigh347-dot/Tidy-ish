@@ -32,10 +32,15 @@ test('same original pair with competing survivors chooses newer complete merge i
  const l=mergeTasks(one,'a','b',10),r=mergeTasks(two,'b','a',20);
  for(const [x,y] of [[l,r],[r,l]]){const {payload,conflicts}=S.merge(raw,x,y);a.deepEqual(conflicts,[]);check(payload,raw,'b','a');}
 });
-test('different membership or extra edits cannot masquerade as a competing merge',()=>{
+test('extra edits cannot masquerade as a competing merge',()=>{
  const {raw,connect}=fixture(),one=connect('owner'),two=connect('andy');
  const l=mergeTasks(one,'a','b',10),r=mergeTasks(two,'b','c',20);
- a.throws(()=>S.merge(raw,l,r),/merge destinations|cleanup overlaps/);
+ const result=S.merge(raw,l,r).payload;
+ a.deepEqual(S.importRaw(result).tasks.map(t=>t.id).sort(),['a','b','d']);
+ a.deepEqual(result.tasks.find(t=>t.id==='b').androidTask.mergedTaskIds,['c']);
+ a.deepEqual(result.wins,raw.wins);
+ const modified=M.clone(r);modified.tasks.find(t=>t.id==='a').notes='Unrelated new edit';
+ a.throws(()=>S.merge(raw,l,modified),/merge destinations|cleanup overlaps/);
  const x=connect('andy'),z=mergeTasks(x,'b','a',20);
  z.tasks.find(t=>t.id==='b').notes='Unexpected change';
  a.throws(()=>S.merge(raw,l,z),/merge destinations/);
