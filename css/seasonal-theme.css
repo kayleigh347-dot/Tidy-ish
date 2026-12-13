@@ -74,3 +74,9 @@ body.reduce-motion:is(.birthday-completion-pop,.halloween-completion-pop,.valent
  body:is(.birthday-completion-pop,.halloween-completion-pop,.valentines-completion-pop,.easter-completion-pop,.mothers-completion-pop,.fathers-completion-pop,.anniversary-completion-pop,.custom-completion-pop)::before,
  body:is(.birthday-completion-pop,.halloween-completion-pop,.valentines-completion-pop,.easter-completion-pop,.mothers-completion-pop,.fathers-completion-pop,.anniversary-completion-pop,.custom-completion-pop)::after{display:none}
 }
+
+.christmas-child-tracker{min-width:44px;min-height:44px;flex-shrink:0}
+.christmas-home-recipients{margin:4px 0 8px;padding:4px 6px;border:1px solid #705686;border-radius:8px;background:#2c203e}
+.christmas-home-recipients>summary{cursor:pointer;padding:8px 0;color:#f7e9ff}
+.christmas-home-recipient{flex-wrap:wrap;gap:4px;min-width:0;align-items:center}
+.christmas-home-recipient .grow{min-width:0;overflow-wrap:anywhere}

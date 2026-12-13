@@ -143,6 +143,50 @@ function christmasContext(b,oid,today=M.date()){
 // keyed by occurrence ID so a new year starts without old ticks or budgets.
 function christmasPersonSettings(person,oid){return person?.christmasSettings?.find(r=>r.occurrenceId===oid)||{occurrenceId:oid,checked:false,budget:null};}
 function christmasOwn(gifts,person){return gifts.filter(g=>g.recipientId?g.recipientId===person.id:g.recipient?.trim().toLocaleLowerCase()===person.name.trim().toLocaleLowerCase());}
+
+// Use explicit shared people only. No purchase, private gift or budget data
+// participates in generation or completion. IDs are deterministic across
+// devices and annual cycles; old completion events retain their original IDs.
+const giftChildId=(task,person)=>'christmas-person:'+encodeURIComponent(task._sharedId||task.id)+':'+encodeURIComponent(person.id);
+const personNameKey=name=>String(name||'').trim().normalize('NFKC').toLocaleLowerCase();
+const giftPeople=b=>(b.features.giftPeople||[]).filter(p=>p.id&&p.name);
+const directGiftChild=(t,c)=>!c.parentId||c.parentId===t.id;
+function personChild(t,p){
+ const exact=t.children.find(c=>c.id===giftChildId(t,p)&&directGiftChild(t,c));if(exact)return exact;
+ const matches=t.children.filter(c=>directGiftChild(t,c)&&personNameKey(c.title)===personNameKey(p.name)&&!c.id.startsWith('christmas-person:'));
+ return matches.length===1?matches[0]:null;
+}
+function buyGiftRole(b,task,today=M.date()){
+ const role=giftRole(b,task.id,today);
+ if(role?.preset!=='christmas'||role.role!=='buy')return null;
+ const ctx=christmasContext(b,role.occurrenceId,today);
+ return ctx?.active&&!ctx.readOnly&&ctx.w.activated.some(a=>a.taskId===task.id&&!a.suspended)?role:null;
+}
+function buyGiftChildPerson(b,t,c,today=M.date()){
+ const role=buyGiftRole(b,t,today);if(!role||!directGiftChild(t,c))return null;
+ const matches=giftPeople(b).filter(p=>personChild(t,p)?.id===c.id);
+ return matches.length===1?{person:matches[0],occurrenceId:role.occurrenceId}:null;
+}
+function buyGiftChildOrder(b,t,rows,today=M.date()){
+ if(!buyGiftRole(b,t,today))return rows;
+ const tracked=new Set(rows.filter(c=>{const match=buyGiftChildPerson(b,t,c,today);return match&&match.person.tracker!==false;}).map(c=>c.id));
+ return [...rows].sort((a,z)=>Number(tracked.has(z.id))-Number(tracked.has(a.id)));
+}
+function addBuyGiftPeople(b,t,warnings){
+ if(t.done||t.householdDeleted||t.startedAt||t.children.some(c=>c.startedAt))return;
+ const used=new Set(b.tasks.flatMap(r=>[r.id,...r.children.map(c=>c.id)]));
+ const people=giftPeople(b),nameCounts=new Map();
+ for(const p of people){const k=personNameKey(p.name);nameCounts.set(k,(nameCounts.get(k)||0)+1);}
+ for(const p of people){
+  const cid=giftChildId(t,p),key=personNameKey(p.name),existing=t.children.find(c=>c.id===cid);
+  if(existing)continue; // preserve existing task wording, edits and progress
+  if(nameCounts.get(key)!==1){warnings.push('Buy gifts: duplicate recipient names need review.');continue;}
+  if(t.children.some(c=>directGiftChild(t,c)&&personNameKey(c.title)===key))continue;
+  if(used.has(cid)){warnings.push('Buy gifts: a recipient subtask already exists elsewhere.');continue;}
+  t.children.push(M.child({id:cid,title:p.name,parentId:''}));used.add(cid);
+ }
+}
+
 function christmasTotals(gifts,person,oid){const budget=christmasPersonSettings(person,oid).budget,spent=christmasOwn(gifts,person).filter(g=>g.status==='bought'||g.status==='wrapped').reduce((n,g)=>n+Math.round((Number(g.price??g.spent??g.budget)||0)*100),0)/100;return {budget,spent,remaining:budget===null?null:Math.round((budget-spent)*100)/100};}
 function christmasReceiptDue(b,today=M.date()){
  const result=[];for(const o of b.features.occasionOccurrences){const ctx=christmasContext(b,o.id,today);if(!ctx||ctx.readOnly)continue;for(const g of ctx.gifts)if(g.status==='bought'&&g.receiptStatus==='ordered'&&g.orderedAt&&S.daysBetween(g.orderedAt,today)>=5&&(!g.receiptPromptedAt||g.receiptPromptedAt<today))result.push({occurrenceId:o.id,id:g.id,title:g.title,recipient:g.recipient,orderedAt:g.orderedAt});}return result;
@@ -291,6 +335,7 @@ function reconcile(input,today=M.date()){
    const wasDoing=!!task.doing;M.select(b,task.id,true);w.activated.push({definitionId:row.definitionId,taskId:task.id,wasDoing,priorWinIds:b.features.wins.filter(w=>w.rootId===task.id||w.taskId===task.id).map(w=>w.id)});held.add(task.id);
   }
  }
+ for(const {o,t} of active(b,today)){if(t.workflow?.preset!=='christmas')continue;for(const row of o.workflow.items.filter(r=>r.selected&&r.role==='buy'&&eligible(b,o,r,today)&&o.workflow.activated.some(a=>a.definitionId===r.definitionId&&!a.suspended))){const task=b.tasks.find(x=>x.id===row.taskId&&!x.archived&&!x.mergedInto);if(task)addBuyGiftPeople(b,task,warnings);}}
  const stable=x=>JSON.stringify(x,(_k,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v);
  const out=dehydrate(b);return {board:out,warnings,changed:stable(out)!==stable(input)};
 }
@@ -302,5 +347,5 @@ function giftRole(input,taskId,today=M.date()){if(!hasPlans(input))return null;c
 function dueReminders(input,today=M.date()){const b=hydrate(input,true),out=[],seen=new Set();if(!shareReady(b))return out;for(const {o} of active(b,today)){const w=o.workflow;if(!w.settings.tasksEnabled)continue;for(const row of w.items){if(!row.selected||!row.taskId||row.role==='wrap'||row.role==='teardown'||row.reminderOffset===null||(w.reminded||[]).includes(row.definitionId)||seen.has(row.taskId))continue;const due=validItemWindow(o,{offset:row.reminderOffset??row.offset}),task=b.tasks.find(t=>t.id===row.taskId&&!t.archived&&!t.done);if(due&&due<=today&&task){out.push({occurrenceId:o.id,definitionId:row.definitionId,taskId:row.taskId,title:task.title,name:w.name});seen.add(row.taskId);}}}return out;}
 function markReminders(input,rows,today=M.date()){const b=hydrate(input),due=dueReminders(input,today);for(const r of rows){if(!due.some(x=>x.occurrenceId===r.occurrenceId&&x.definitionId===r.definitionId))continue;const {o}=get(b,r.occurrenceId);o.workflow.reminded||=[];if(!o.workflow.reminded.includes(r.definitionId))o.workflow.reminded.push(r.definitionId);}return dehydrate(b);}
 function editable(b,oid){return editableHydrated(hydrate(b,true),oid);}
-return Object.freeze({shareReady,PRESETS,preset,eventFor,phase,editable,create,configure,reconcile,activeGroups,inspect,hasPlans,birthdayMarks,giftRole,dueReminders,markReminders,christmasContext,christmasGiftChange,christmasPersonSettings,christmasOwn,christmasTotals,christmasReceiptDue,received,needsWrap,notesContext,noteChange});
+return Object.freeze({shareReady,PRESETS,preset,eventFor,phase,editable,create,configure,reconcile,activeGroups,inspect,hasPlans,birthdayMarks,giftRole,dueReminders,markReminders,christmasContext,buyGiftRole,buyGiftChildPerson,buyGiftChildOrder,christmasGiftChange,christmasPersonSettings,christmasOwn,christmasTotals,christmasReceiptDue,received,needsWrap,notesContext,noteChange});
 });

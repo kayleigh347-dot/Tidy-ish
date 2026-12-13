@@ -220,13 +220,13 @@ function navigate(next,id,view){
  if(editor.open||!backRouteNames.has(next))return;
  const nextSettings=next==='settings'?(validSettingsTab(view)?view:'backup'):null;
  const christmasRoute=['christmas-gifts','christmas-wrap'].includes(next);
- if(route===next&&(!id||id===(christmasRoute?christmasGiftId:roomId))&&(nextSettings?nextSettings===settingsTab:!view||view===libraryTab))return;
+ if(route===next&&(!id||id===(christmasRoute?christmasGiftId:roomId))&&(christmasRoute?(!view||view===christmasPerson):nextSettings?nextSettings===settingsTab:!view||view===libraryTab))return;
  if(route==='focus'&&next!=='focus'||route==='doing-focus'&&next!=='doing-focus')cancelFocusBreakTimer();
  clearRoomSavedSelection();
  const depth=rememberBackState();
  if(nextSettings)settingsTab=nextSettings;
  if(next==='library'&&['saved','custom','occasional','seasonal'].includes(view))libraryTab=view;
- route=next;if(next==='help')helpTopic='home';if(christmasRoute){if(id&&id!==christmasGiftId)christmasPerson='all';christmasGiftId=id||christmasGiftId;}else if(id)roomId=id;search='';tab='tasks';openTasks.clear();
+ route=next;if(next==='help')helpTopic='home';if(christmasRoute){if(id&&id!==christmasGiftId)christmasPerson='all';christmasGiftId=id||christmasGiftId;if(next==='christmas-gifts'&&view)christmasPerson=view;}else if(id)roomId=id;search='';tab='tasks';openTasks.clear();
  try{window.history.pushState({tidyishBack:backState(depth+1)},'',window.location.href);}catch{}
  render();window.scrollTo(0,0);if(['seasonal','christmas-gifts','christmas-wrap'].includes(route))playChristmasJingle();
 }
@@ -561,13 +561,23 @@ function taskList(list,offset=0){if(!list.length)return '<p class="empty">No tas
 function taskCard(t,pos=0,scheduled=false){if(route==='doing')return doingTaskCard(t,pos);const expanded=openTasks.has(t.id);return `<article class="task compact-task-card position-colour-${D.palette(pos)} ${t.children.length?'has-subtasks':''} ${t.done?'done':''}" data-task-id="${esc(t.id)}"><div class="row room-task-main">${button(t.doing?'Not on it':"I’m on it!",'select-task',t.id,'select-task',`aria-pressed="${t.doing}" aria-label="${t.doing?'Remove from':'Add to'} Doing Now: ${esc(t.title)}"`)}<div class="compact-task-center">${button(`${esc(t.title)}${t.children.length?` <span class="small room-subtask-count">${t.children.filter(c=>c.done).length}/${t.children.length}</span> <span class="room-expand-indicator" aria-hidden="true">${expanded?'▾':'▸'}</span>`:''}`,'expand',t.id,'ghost grow task-title',`aria-expanded="${expanded}"`)}<div class="actions compact-task-actions ${t.done?'compact-three-actions':''}">${t.id==='tidy-care:cat'?'':button(addSubtaskArtwork,'add-child',t.id,'ghost add-subtask','aria-label="Add subtask to '+esc(t.title)+'"')}${!t.done&&!scheduled?button('First','first',t.id,'first')+button('Last','last',t.id,'last'):''}${seasonalGiftButton(t,'icon-button')||button(stopwatch,'timer',t.id,'icon-button',`aria-label="Stopwatch for ${esc(t.title)}"`)}${button('🔧','task-menu',t.id,'room-task-menu',`aria-label="Edit and actions for ${esc(t.title)}"`)}</div></div>${button(t.done?'Undo':t.children.length?'Done em all':'✓ I did a thing!','complete',t.id,'complete room-complete')}</div>${detailed?`<div class="task-meta">${esc(room(t.room)?.name||'Homeless')} · Priority ${t.priority}${t.estimate?' · '+TIME.formatMinutes(t.estimate):''}${t.assigned?' · '+esc(t.assigned):''}${(t.occasionKind||t.section==='Seasonal')&&t.dueDate?' · '+esc(t.dueDate):''}</div>`:''}${expanded?childrenHtml(t):''}</article>`;}
 function focusTaskCard(t,pos=0){const expanded=openTasks.has(t.id),count=t.children.filter(c=>c.done).length;return `<article class="task focus-active-card compact-task-card position-colour-${D.palette(pos)} ${t.children.length?'has-subtasks':''} ${t.done?'done':''}" data-focus-task-id="${esc(t.id)}"><div class="row room-task-main ${t.done?'compact-focus-done':''}">${t.done?'':`<button type="button" class="quest-focus-grip" data-focus-reorder="${esc(t.id)}" aria-label="Drag to reorder ${esc(t.title)}; hold and use Alt plus arrow keys">⠿</button>`}<div class="compact-task-center">${button(`${esc(t.title)}${t.children.length?` <span class="small room-subtask-count">${count}/${t.children.length}</span> <span class="room-expand-indicator" aria-hidden="true">${expanded?'▾':'▸'}</span>`:''}`,'expand',t.id,'ghost grow task-title',`aria-expanded="${expanded}"`)}<div class="actions compact-task-actions">${t.id==='tidy-care:cat'?'':button(addSubtaskArtwork,'add-child',t.id,'ghost add-subtask','aria-label="Add subtask to '+esc(t.title)+'"')}${seasonalGiftButton(t,'icon-button')||button(stopwatch,'timer',t.id,'icon-button',`aria-label="Stopwatch for ${esc(t.title)}"`)}${button('🔧','task-menu',t.id,'room-task-menu',`aria-label="Edit and actions for ${esc(t.title)}"`)}${button('Remove','quest-remove-focus',t.id,'ghost focus-remove',`aria-label="Remove ${esc(t.title)} from Focus"`)}</div></div>${button(t.done?'Undo':t.children.length?'Done em all':'✓ I did a thing!','complete',t.id,'complete room-complete')}</div>${detailed?`<div class="task-meta">${esc(room(t.room)?.name||'Homeless')} · Priority ${t.priority}${t.estimate?' · '+TIME.formatMinutes(t.estimate):''}${t.assigned?' · '+esc(t.assigned):''}${(t.occasionKind||t.section==='Seasonal')&&t.dueDate?' · '+esc(t.dueDate):''}</div>`:''}${expanded?childrenHtml(t,'',0,true):''}</article>`;}
 function safeImage(src){return /^(data:image\/(png|jpeg|webp|gif);base64,|blob:)/.test(src)?esc(src):'';}
+function giftRecipientChildButton(t,c){
+ const match=typeof SW!=='undefined'&&SW?.buyGiftChildPerson?.(board,t,c);
+ return match&&match.person.tracker!==false?button('🎁','christmas-child-tracker',t.id,'icon-button christmas-child-tracker','data-child="'+esc(c.id)+'" aria-label="Open Gift Tracker for '+esc(match.person.name)+'"'):'';
+}
+function giftRecipientChildOrder(t,rows){return typeof SW!=='undefined'&&SW?.buyGiftChildOrder?SW.buyGiftChildOrder(board,t,rows):rows;}
+function openChristmasChildTracker(el){
+ const t=task(el.dataset.id),c=t?.children.find(c=>c.id===el.dataset.child),match=c&&SW.buyGiftChildPerson(board,t,c);
+ if(!match||match.person.tracker===false){notice('This Gift Tracker is no longer available.');return;}
+ navigate('christmas-gifts',match.occurrenceId,match.person.id);
+}
 function childrenHtml(t,parent='',depth=0,compactFocus=false){
- return M.orderChildList(board,t,parent,Date.now()).map(c=>{
+ return giftRecipientChildOrder(t,M.orderChildList(board,t,parent,Date.now())).map(c=>{
   const hasChildren=t.children.some(x=>x.parentId===c.id);
   const actions=compactFocus
    ?button('⋯','child-menu',t.id,'icon-button',`data-child="${esc(c.id)}" aria-label="More actions for ${esc(c.title)}"`)
    :detail('Options',`<div class="row">${button('First','child-first',t.id,'ghost',`data-child="${esc(c.id)}"`)}${button('Last','child-last',t.id,'ghost',`data-child="${esc(c.id)}"`)}${button('Task Data','data-open-task',t.id,'ghost',`data-child="${esc(c.id)}"`)}${button('Edit','edit-child',t.id,'ghost',`data-child="${esc(c.id)}"`)}${button('+ Subtask','add-child',t.id,'ghost',`data-child="${esc(c.id)}"`)}</div>`);
-  return `<div class="child room-child ${depth?'nested-child':''}" data-child-id="${esc(c.id)}" data-root-id="${esc(t.id)}" data-parent-id="${esc(parent)}"><div class="row"><button type="button" class="child-grip" aria-label="Drag ${esc(c.title)} out or reorder" title="Drag out to main tasks or rearrange subtasks; Alt + arrow keys to reorder">⠿</button><span class="grow ${c.done?'muted':''}">${c.done?'✓ ':''}${esc(c.title)}</span>${button(stopwatch,'timer',t.id,'icon-button subtask-timer',`data-child="${esc(c.id)}" aria-label="Stopwatch for ${esc(c.title)}"`)}${button(c.done?'Undo':hasChildren?'Done em all':'Done it!','child-complete',t.id,'ghost',`data-child="${esc(c.id)}"`)}${actions}</div>${childrenHtml(t,c.id,depth+1,compactFocus)}</div>`;
+  return `<div class="child room-child ${depth?'nested-child':''}" data-child-id="${esc(c.id)}" data-root-id="${esc(t.id)}" data-parent-id="${esc(parent)}"><div class="row"><button type="button" class="child-grip" aria-label="Drag ${esc(c.title)} out or reorder" title="Drag out to main tasks or rearrange subtasks; Alt + arrow keys to reorder">⠿</button><span class="grow ${c.done?'muted':''}">${c.done?'✓ ':''}${esc(c.title)}</span>${giftRecipientChildButton(t,c)}${button(stopwatch,'timer',t.id,'icon-button subtask-timer',`data-child="${esc(c.id)}" aria-label="Stopwatch for ${esc(c.title)}"`)}${button(c.done?'Undo':hasChildren?'Done em all':'Done it!','child-complete',t.id,'ghost',`data-child="${esc(c.id)}"`)}${actions}</div>${childrenHtml(t,c.id,depth+1,compactFocus)}</div>`;
  }).join('');
 }
 function roomSavedTasks(r){
@@ -819,11 +829,11 @@ function doingTaskCard(t,pos=0){
  </article>`;
 }
 function doingChildren(t,parent='',depth=0){
- return M.orderChildList(board,t,parent,Date.now()).map(c=>`
+ return giftRecipientChildOrder(t,M.orderChildList(board,t,parent,Date.now())).map(c=>`
  <div class="child doing-child ${c.done?'child-finished':''} ${depth?'nested-child':''}" data-child-id="${esc(c.id)}" data-root-id="${esc(t.id)}" data-parent-id="${esc(parent)}">
  <button type="button" class="child-grip" draggable="false" aria-label="Drag to reorder ${esc(c.title)}" title="Drag to reorder; Alt + arrow keys also work">⠿</button>
  <span class="doing-child-title ${c.done?'muted':''}">${c.done?'✓ ':''}${esc(c.title)}</span>
- ${button(stopwatch,'timer',t.id,'icon-button subtask-timer',`data-child="${esc(c.id)}" aria-label="Stopwatch for ${esc(c.title)}"`)}
+ ${giftRecipientChildButton(t,c)}${button(stopwatch,'timer',t.id,'icon-button subtask-timer',`data-child="${esc(c.id)}" aria-label="Stopwatch for ${esc(c.title)}"`)}
  ${button(c.done?'Undo':t.children.some(x=>x.parentId===c.id)?'Done em all':'✓ Done it!','child-complete',t.id,c.done?'child-undo':'child-done',`data-child="${esc(c.id)}"`)}
  </div>${doingChildren(t,c.id,depth+1)}`).join('');
 }
@@ -1782,7 +1792,12 @@ function seasonalHomeSection(){
  const renderEvent=g=>{
   const days=window.TidySeasonal.daysBetween(today,g.eventDate),ordered=[...g.tasks.filter(t=>!t.done),...g.tasks.filter(t=>t.done)];
   const christmas=!!SW.christmasContext?.(board,g.id),festive=christmas&&(theme?selectedTheme?.id===g.id&&selectedTheme?.key==='christmas':today<=g.eventDate.slice(0,4)+'-12-30'&&SW.inspect(board,g.id)?.settings?.decorationsEnabled!==false);
-  const taskRow=t=>`<div class="row spread seasonal-home-task-row">${t.done?`<s>${esc(t.title)}</s><span class="small">Completed</span>`:`<span>${esc(t.title)}</span>${button('Done','seasonal-home-complete',t.id,'ghost seasonal-home-task-complete',`aria-label="Complete ${esc(t.title)}"`)}`}</div>`;
+  const recipientRows=t=>{
+  if(!christmas||!SW.buyGiftRole?.(board,t,today)||!t.children.length)return '';
+  const rows=SW.buyGiftChildOrder(board,t,t.children.filter(c=>!c.parentId||c.parentId===t.id),today);
+  return '<details class="christmas-home-recipients"><summary>People · '+t.children.filter(c=>c.done).length+'/'+t.children.length+'</summary>'+rows.map(c=>{const match=SW.buyGiftChildPerson(board,t,c,today);return '<div class="row christmas-home-recipient"><span class="grow '+(c.done?'muted':'')+'">'+(c.done?'✓ ':'')+esc(c.title)+'</span>'+(match&&match.person.tracker!==false?button('🎁','christmas-child-tracker',t.id,'icon-button christmas-child-tracker','data-child="'+esc(c.id)+'" aria-label="Open Gift Tracker for '+esc(match.person.name)+'"'):'')+(!t.done&&!c.done?button('Done','child-complete',t.id,'ghost','data-child="'+esc(c.id)+'" aria-label="Complete '+esc(c.title)+'"'):'')+'</div>';}).join('')+'</details>';
+ };
+ const taskRow=t=>`<div class="row spread seasonal-home-task-row">${t.done?`<s>${esc(t.title)}</s><span class="small">Completed</span>`:`<span>${esc(t.title)}</span>${button('Done','seasonal-home-complete',t.id,'ghost seasonal-home-task-complete',`aria-label="Complete ${esc(t.title)}"`)}`}</div>${recipientRows(t)}`;
   if(!christmas)return `<div class="seasonal-home-event">${button(esc(g.name),'seasonal-open',g.id,'wide ghost')}${g.countdown?`<p class="small">${days>0?`${days} days to go`:days===0?'Today!':'Celebration passed'}</p>`:''}${ordered.map(taskRow).join('')||'<p class="small">No pending Seasonal tasks today.</p>'}</div>`;
   const countdown=days>0?`<p class="seasonal-christmas-countdown" aria-label="${days} ${days===1?'day':'days'} until Christmas"><strong class="seasonal-christmas-number">${days}</strong><span class="seasonal-christmas-unit">${days===1?'day to go':'days to go'}</span></p>`:days===0?'<p class="seasonal-christmas-celebration">It’s Christmas!</p>':'<p class="seasonal-christmas-after">Christmas has passed</p>';
   const tasks=ordered.length?`<ul class="seasonal-christmas-tasks">${ordered.map(t=>`<li>${taskRow(t)}</li>`).join('')}</ul>`:'<p class="seasonal-christmas-empty">No pending Christmas tasks today.</p>';
@@ -2482,6 +2497,7 @@ const actions={
  'calendar-month-prev':()=>{calendarOffset--;render()},'calendar-month-next':()=>{calendarOffset++;render()},
  'calendar-day':el=>calendarDay(el.dataset.id),'calendar-move-planned':el=>calendarMovePlanned(el.dataset.id),'calendar-move-completed':el=>calendarMoveCompleted(el.dataset.id),'review-task-cleanup':()=>reviewTaskCleanup(),'data-review-duplicates':()=>reviewTaskCleanup(true),'data-manual-merge':el=>manualTaskMerge(el.dataset.id),'calendar-exclude-task':el=>{const id=el.dataset.id;confirmDialog('Remove from Calendar?','The task and completion history will stay. Its maintenance reminders will stop.',()=>change(b=>{const t=b.tasks.find(x=>x.id===id);if(!t||!OCAL.eligible(t)||OCC.isSeasonal(t))throw Error('Choose the occasion editor for Seasonal tasks.');t.calendarExcluded=true;}),'Remove from Calendar');},'calendar-day-symbol':el=>calendarSymbolEditor(el.dataset.id),'calendar-add-completions':el=>calendarAddCompletions(el.dataset.id),'calendar-import-diary':()=>confirmDialog('Import local diary?','These notes will become visible to your household. Existing shared notes take priority.',()=>change(b=>{b.features.activityDiary=window.TidyActivityHost.legacyNotes(b).merged;}),'Import notes'),'daily-log-open':el=>{daybookDate=el.dataset.id;dailyLogViewState={...(dailyLogViewState||{}),selectedDate:daybookDate};route='data';dataView='daybook';dataTaskId='';closeDialog(true);render();window.scrollTo(0,0)},
  'christmas-gift-open':el=>navigate('christmas-gifts',el.dataset.id),
+ 'christmas-child-tracker':openChristmasChildTracker,
  'christmas-wrap-open':el=>navigate('christmas-wrap',el.dataset.id),
  'christmas-person':el=>{christmasPerson=el.dataset.id;rememberBackState();render()},
  'christmas-gift-add':()=>christmasGiftEditor(),
