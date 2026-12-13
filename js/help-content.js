@@ -144,7 +144,7 @@ const topics=Object.freeze({
   ],
   "grind-care": [
     "Pet & plant care",
-    "Edit care tasks and reminders. Care preferences are stored in this browser; completion history can sync.",
+    "Choose a care category, edit a task or move it to another category. Custom reminders have separate days until due and days between urgency levels. Care preferences are stored in this browser; completion history can sync.",
     "Edit care tasks or add your own reminders. Settings are saved in this browser; completion history can sync."
   ],
   "grind-often": [
@@ -240,7 +240,7 @@ function topicFor(s={}){
  if(route==='data')return resolve('data-'+(dataTaskId?'task-times':dataView||'overview'));
  if(route==='calendar')return 'calendar-plan';
  if(route==='organiser')return resolve('organiser-'+(organiserTab||'shopping'));
- if(route==='grind')return resolve('grind-'+(grindSection||'cat'));
+ if(route==='grind')return resolve('grind-'+(['fish','isopods','plants','custom'].includes(grindSection)?'care':grindSection||'cat'));
  if(route==='schedule')return 'library-occasional';
  if(route==='backup')return 'settings-backup';
  if(route==='manage')return 'settings-rooms';

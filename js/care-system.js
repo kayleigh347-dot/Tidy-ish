@@ -2,16 +2,28 @@
 (function(root,factory){const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;if(root)root.TidyCare=api;})(typeof globalThis!=='undefined'?globalThis:this,function(){'use strict';
 const RULES=Object.freeze([
  {id:'cat',title:'Cat Tray',group:'cat',warning:'',type:'daily'},
- {id:'fish-topup',title:'Top up fish tank water',group:'aquatic',warning:'Aquatic life needs water.',type:'weekly'},
- {id:'fish-outside',title:'Clean fish tank glass (outside)',group:'aquatic',warning:'',type:'every-two'},
- {id:'fish-inside',title:'Clean fish tank glass (inside)',group:'aquatic',warning:'',type:'monthly'},
- {id:'isopods',title:'Feed and water isopods',group:'aquatic',warning:'The isopods are hungry.',type:'monthly'},
- {id:'plants',title:'Water plants',group:'aquatic',warning:'',type:'plants'}
+ {id:'fish-topup',title:'Top up fish tank water',group:'fish',warning:'Aquatic life needs water.',type:'weekly'},
+ {id:'fish-outside',title:'Clean fish tank glass (outside)',group:'fish',warning:'',type:'every-two'},
+ {id:'fish-inside',title:'Clean fish tank glass (inside)',group:'fish',warning:'',type:'monthly'},
+ {id:'isopods',title:'Feed and water isopods',group:'isopods',warning:'The isopods are hungry.',type:'monthly'},
+ {id:'plants',title:'Water plants',group:'plants',warning:'',type:'plants'}
 ]);
 // Definitions are browser-local; completion records use the existing shared win format.
-function rules(board){const saved=board?.features?.careDefinitions||[],overrides=new Map(saved.map(r=>[r.id,r]));return RULES.map(r=>({...r,...overrides.get(r.id),id:r.id,group:r.group,...(r.id==='cat'&&catTask(board)?{title:catTask(board).title}:{})})).concat(saved.filter(r=>!RULES.some(x=>x.id===r.id)&&['custom','cat','aquatic'].includes(r.group)));}
+const GROUPS=Object.freeze([['cat','Cat Tray'],['fish','Fish'],['isopods','Isopods'],['plants','Plants'],['custom','Other care']]);
+const validGroup=g=>g==='aquatic'||GROUPS.some(([id])=>id===g);
+function rules(board){
+ const saved=board?.features?.careDefinitions||[],overrides=new Map(saved.map(r=>[r.id,r]));
+ return RULES.map(r=>{const old=overrides.get(r.id);return {...r,...old,id:r.id,group:old?.group&&old.group!=='aquatic'?old.group:r.group,...(r.id==='cat'&&catTask(board)?{title:catTask(board).title}:{})};}).concat(saved.filter(r=>!RULES.some(x=>x.id===r.id)&&validGroup(r.group)).map(r=>({...r,group:r.group==='aquatic'?'custom':r.group})));
+}
+function inGroup(r,group){return group==='care'||r.group===group||group==='aquatic'&&r.group!=='cat';}
 const rule=(id,board)=>rules(board).find(x=>x.id===id);
-function saveRule(board,id,values,makeId){const old=id?rule(id,board):null;if(id&&!old)throw Error('Care task no longer exists.');const title=String(values.title??'').trim(),warning=String(values.warning??'').trim(),type=String(values.type),intervalDays=Number(values.intervalDays),requestedGroup=old?.group||String(values.group??'custom');if(!title||title.length>140||warning.length>200||!['daily','weekly','every-two','monthly','plants','interval'].includes(type)||type==='interval'&&(!Number.isInteger(intervalDays)||intervalDays<1||intervalDays>365)||!['custom','cat','aquatic'].includes(requestedGroup))throw Error('Enter a care task name, category and valid reminder interval.');const def={id:old?.id||'custom:'+makeId(),group:requestedGroup,title,warning,type,...(type==='interval'?{intervalDays}:{})};const saved=board.features.careDefinitions;const existing=saved.findIndex(x=>x.id===def.id);if(existing>=0)saved[existing]=def;else saved.push(def);if(def.id==='cat'&&catTask(board))catTask(board).title=def.title;return def;}
+function saveRule(board,id,values,makeId){
+ const old=id?rule(id,board):null;if(id&&!old)throw Error('Care task no longer exists.');
+ const title=String(values.title??'').trim(),warning=String(values.warning??'').trim(),type=String(values.type),intervalDays=Number(values.intervalDays),escalationDays=Number(values.escalationDays??old?.escalationDays??1),group=String(values.group??old?.group??'custom');
+ if(!title||title.length>140||warning.length>200||!['daily','weekly','every-two','monthly','plants','interval'].includes(type)||!validGroup(group)||type==='interval'&&(!Number.isInteger(intervalDays)||intervalDays<1||intervalDays>365||!Number.isInteger(escalationDays)||escalationDays<1||escalationDays>365))throw Error('Enter a care task name, category and valid reminder days (1–365).');
+ const def={id:old?.id||'custom:'+makeId(),group,title,warning,type,...(type==='interval'?{intervalDays,escalationDays}:{})};
+ const saved=board.features.careDefinitions,existing=saved.findIndex(x=>x.id===def.id);if(existing>=0)saved[existing]=def;else saved.push(def);if(def.id==='cat'&&catTask(board))catTask(board).title=def.title;return def;
+}
 const CARE_ID=id=>'tidy-care:'+id;
 const CAT_TASK_ID=CARE_ID('cat');
 function catTask(board){return (board?.tasks||[]).find(t=>t.id===CAT_TASK_ID||t._sharedId===CAT_TASK_ID);}
@@ -49,7 +61,7 @@ function status(board,id,now=new Date()){
  let state='green',escalation=0;
  if(r.type==='daily')state=days>=4?'flashing':days>=3?'red':days>=2?'orange':days>=1?'blue':'green';
  else if(r.type==='plants')state=days>=11?'flashing':days>=9?'red':days>=7?'orange':days>=6?'blue':'green';
- else if(r.type==='interval'){const lag=days-r.intervalDays;if(lag>=3){state='flashing';escalation=3;}else if(lag>=2){state='red';escalation=2;}else if(lag>=1){state='orange';escalation=1;}else if(lag>=0)state='blue';}
+ else if(r.type==='interval'){const lag=days-r.intervalDays,step=r.escalationDays??1;if(lag>=0){escalation=Math.min(3,Math.floor(lag/step));state=['blue','orange','red','flashing'][escalation];}}
  else if(r.type==='weekly'){
   if(days>=10){state='flashing';escalation=3;}else if(days>=9){state='red';escalation=2;}else if(days>=8){state='orange';escalation=1;}else if(days>=7)state='blue';
  }
@@ -71,5 +83,5 @@ function littleOften(board,id,makeId,now=new Date()){
 }
 function littleWins(board,id){return (board.features.wins||[]).filter(w=>w.taskId===id&&w._kind==='little-often').reverse().sort((a,b)=>Date.parse(b.at)-Date.parse(a.at));}
 function littleUndo(board,id,completionId){const records=littleWins(board,id),target=completionId===undefined?records[0]:records.find(w=>w.id===completionId);if(!target)return false;board.features.wins=board.features.wins.filter(w=>w.id!==target.id);return true;}
-return Object.freeze({RULES,rules,rule,saveRule,wins,status,complete,undo,littleOften,littleWins,littleUndo,colour,addMonths,CAT_TASK_ID,catTask,legacyCatPending,prepareCatTask,assertCatTaskTransition});
+return Object.freeze({RULES,GROUPS,rules,inGroup,rule,saveRule,wins,status,complete,undo,littleOften,littleWins,littleUndo,colour,addMonths,CAT_TASK_ID,catTask,legacyCatPending,prepareCatTask,assertCatTaskTransition});
 });
