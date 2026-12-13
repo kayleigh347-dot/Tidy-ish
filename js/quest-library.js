@@ -125,6 +125,11 @@ function autocompleteSavedTasks(board,query,room='',limit=6,M=null){
  const later=M?(board.tasks||[]).filter(t=>isDoLaterTask(t,M)).map(t=>({...t,sourceType:'do-later',room:String(t.room||''),roomName:(board.rooms||[]).find(r=>r.id===t.room)?.name||'General'})):[];
  const laterIds=new Set(later.map(t=>t.id));
  const candidates=[...later,...savedTaskCandidates(board).filter(t=>t.sourceType!=='task'||!laterIds.has(t.id))];
+ return rankedTitleMatches(candidates,value,room).slice(0,max);
+}
+function rankedTitleMatches(candidates,value,room){
+ const normalized=fold(value),terms=matchWords(value);
+ if(!normalized||!terms.length||value.length>160)return [];
  return candidates.map(item=>{
   const title=fold(item.title),sameRoom=!!room&&item.room===room;
   let rank=0;
@@ -139,9 +144,25 @@ function autocompleteSavedTasks(board,query,room='',limit=6,M=null){
   }
   return {...item,autocompleteRank:rank?rank+(sameRoom?15:0):0,sameRoom};
  }).filter(item=>item.autocompleteRank>0)
-  .sort((a,b)=>Number(b.sameRoom)-Number(a.sameRoom)||b.autocompleteRank-a.autocompleteRank||Number(b.sourceType==='do-later')-Number(a.sourceType==='do-later')||a.title.localeCompare(b.title)||a.roomName.localeCompare(b.roomName))
-  .slice(0,max);
+  .sort((a,b)=>Number(b.sameRoom)-Number(a.sameRoom)||b.autocompleteRank-a.autocompleteRank||Number(b.sourceType==='do-later')-Number(a.sourceType==='do-later')||a.title.localeCompare(b.title)||a.roomName.localeCompare(b.roomName));
 }
+
+// The room library and Add Task use the same title matcher.
+function librarySearchMatches(board,query,room,{allRooms=false,now=Date.now()}={}){
+ const value=String(query||'').trim();
+ if(!value)return {saved:[],recent:[]};
+ const names=new Map((board.rooms||[]).map(r=>[r.id,r.name]));
+ const scope=t=>(allRooms||t.room===room)&&(!t.room||board.rooms.some(r=>r.id===t.room&&!r.archived))&&kindAllowed(t)&&!t.householdDeleted&&!t.mergedInto&&!t.occasionKind&&!t.occasionSourceId&&!t.seasonMonth;
+ const decorate=(t,sourceType)=>({...t,sourceType,roomName:names.get(t.room)||'General'});
+ const hidden=new Set(board.features?.hiddenTemplates||[]);
+ const saved=rankedTitleMatches((board.features?.templates||[]).filter(t=>scope(t)&&!hidden.has(t.id)).map(t=>decorate(t,'template')),value,room);
+ if(saved.length)return {saved,recent:[]};
+ const candidates=(board.tasks||[]).filter(t=>scope(t)&&t.done&&!linkedTemplate(board,t)&&!duplicateSaved(board,t)&&!t.templateId&&!t.generatedFrom&&!hasActiveDuplicate(board,t.title,t.room,t.side,t.id)).map(t=>({...decorate(t,'recent-completed'),lastCompleted:wholeTaskLast(board,t,now)})).filter(t=>{const at=Date.parse(t.lastCompleted);return Number.isFinite(at)&&at<=now&&now-at<=CUSTOM_VISIBLE_MS;});
+ const seen=new Set();
+ const recent=rankedTitleMatches(candidates.sort((a,b)=>b.lastCompleted.localeCompare(a.lastCompleted)),value,room).filter(t=>{const key=savedKey(t);if(seen.has(key))return false;seen.add(key);return true;});
+ return {saved,recent};
+}
+
 function draftFromSavedTask(item){
  if(!item)return null;
  return {
@@ -302,7 +323,9 @@ function libraryRows(board,options={}){
  const decorate=(t,kind)=>({...t,kind,roomName:names.get(t.room)||'General',tags:tags(t),hidden:kind==='template'&&hiddenTemplates.has(t.id)});
  const sort=(a,b)=>scoring(b,opts.query)-scoring(a,opts.query)||a.title.localeCompare(b.title)||a.id.localeCompare(b.id);
  const custom=(board.tasks||[]).filter(t=>isCustomTask(t)&&!linkedTemplate(board,t)&&!hidden.has(t.id)).filter(t=>{const created=Date.parse(t.createdAt);return t.libraryCreationUnknown===true||!Number.isFinite(created)||created>now||now-created<CUSTOM_VISIBLE_MS;}).map(t=>decorate(t,'custom')).filter(t=>matchesLibrary(t,opts)).sort(sort);
- const saved=(board.features?.templates||[]).map(t=>decorate(t,'template')).filter(t=>matchesLibrary(t,opts)).sort(sort);
+ const savedCandidates=(board.features?.templates||[]).map(t=>decorate(t,'template')).filter(t=>matchesLibrary(t,{...opts,query:''}));
+ const titleMatches=new Set(rankedTitleMatches(savedCandidates,String(opts.query||'').trim(),opts.room).map(t=>t.id));
+ const saved=savedCandidates.filter(t=>scoring(t,opts.query)>0||titleMatches.has(t.id)).sort(sort);
  return {custom,saved};
 }
 // Room Quick Add: rank only attributable whole-task events, never matching titles or counting leaves as task completions.
@@ -439,6 +462,19 @@ function saveFromTask(board,id,M){
  const saved=M.task({...fields,sourceTaskId:original.id,children:(original.children||[]).map(c=>M.child({id:ids.get(c.id),parentId:ids.get(c.parentId)||'',title:c.title,tools:c.tools||'',notes:c.notes||'',estimate:Number(c.estimate)||0,followupTitle:c.followupTitle||'',oneOff:!!c.oneOff}))});
  board.features.templates.unshift(saved);return saved;
 }
+
+function saveAddedToLibrary(board,id,recentId,M){
+ const added=(board.tasks||[]).find(t=>t.id===id);
+ if(!added)throw Error('New task unavailable.');
+ if(added.templateId)return null;
+ const recent=recentId&&(board.tasks||[]).find(t=>t.id===recentId);
+ const link=recent&&recent.done&&!recent.archived&&!recent.householdDeleted&&!recent.mergedInto&&!linkedTemplate(board,recent)&&savedKey(recent)===savedKey(added)&&recent.taskType===added.taskType;
+ const saved=saveFromTask(board,id,M);
+ if(link)saved.sourceTaskId=recent.id;
+ added.templateId=saved.id;
+ return saved;
+}
+
 function hideSaved(board,id){
  if(!(board.features.templates||[]).some(t=>t.id===id))throw Error('Saved task not found.');
  board.features.hiddenTemplates=[...new Set([...(board.features.hiddenTemplates||[]),id])];
@@ -490,5 +526,5 @@ function activateSavedBatch(board,ids,room,M){
  for(const id of selected)if(!board.features.templates.some(t=>t.id===id&&t.room===room)||board.features.hiddenTemplates.includes(id))throw Error('A selected saved task is no longer available. Nothing was added.');
  return selected.map(id=>applySavedActivation(board,savedActivationPlan(board,id,room,M),room,false,M));
 }
-return Object.freeze({catalogue,availableTags,suggestion,addSuggestion,kindAllowed,scoring,matchSavedTask,autocompleteSavedTasks,isDoLaterTask,selectDoLaterTask,draftFromSavedTask,findDuplicateTask,hasActiveDuplicate,prepareNewTask,isCustomTask,duplicateSaved,savedDuplicateGroups,recommendedSavedSurvivor,reviewDuplicateGroups,savedLineage,savedHistory,previewSavedMerge,mergeSaved,undoSavedMerge,linkedTemplate,libraryRows,roomSavedRows,attentionStatus,savedAttention,roomAttention,wholeTaskLast,sortSavedAttention,savedSubsectionGroups,savedSubsectionNames,setSavedSubsection,hideCustom,hideSaved,saveCustom,saveFromTask,removeSaved,activateSaved,savedActivationPlan,activateSavedBatch,SUGGESTIONS});
+return Object.freeze({catalogue,availableTags,suggestion,addSuggestion,kindAllowed,scoring,matchSavedTask,autocompleteSavedTasks,librarySearchMatches,isDoLaterTask,selectDoLaterTask,draftFromSavedTask,findDuplicateTask,hasActiveDuplicate,prepareNewTask,isCustomTask,duplicateSaved,savedDuplicateGroups,recommendedSavedSurvivor,reviewDuplicateGroups,savedLineage,savedHistory,previewSavedMerge,mergeSaved,undoSavedMerge,linkedTemplate,libraryRows,roomSavedRows,attentionStatus,savedAttention,roomAttention,wholeTaskLast,sortSavedAttention,savedSubsectionGroups,savedSubsectionNames,setSavedSubsection,hideCustom,hideSaved,saveCustom,saveFromTask,saveAddedToLibrary,removeSaved,activateSaved,savedActivationPlan,activateSavedBatch,SUGGESTIONS});
 });
