@@ -38,15 +38,18 @@ test('isolated partial overlap chooses exactly the newest requested group, not a
   for(const [x,y] of [[l,r],[r,l]])check(S.merge(raw,x,y).payload,raw,...(localWins?left:right));
  }
 });
-test('third connected merge, extra ordinary edit, and untrusted chronology still stop',()=>{
+test('connected merges and stamped edits resolve; untrusted chronology still stops',()=>{
  const {raw,connect}=fixture(),one=connect('owner'),two=connect('andy');
  const l=mergeTasks(one,'a','b',10),r=mergeTasks(two,'b','c',20);
  const extra=M.clone(r);row(extra,'a').notes='Unrelated edit';row(extra,'a').androidTask.syncUpdatedAt=time(30);
- a.throws(()=>S.merge(raw,l,extra),/merge destinations|cleanup overlaps/);
+ const edited=S.merge(raw,l,extra).payload;
+ a.equal(row(edited,'a').notes,'Unrelated edit');
+ a.deepEqual(row(edited,'b').androidTask.mergedTaskIds,['c']);
+ a.deepEqual(edited.wins,raw.wins);
  const invalid=M.clone(r);row(invalid,'b').androidTask.syncUpdatedAt='invalid';
  a.throws(()=>S.merge(raw,l,invalid),/merge destinations|cleanup overlaps/);
  const three=mergeTasks(one,'c','d',10);
- a.throws(()=>S.merge(raw,three,r),/merge destinations|cleanup overlaps/);
+ check(S.merge(raw,three,r).payload,raw,'b','c');
 });
 test('both offline save orders converge on newer partial group without replaying losing merge',async()=>{
  for(const first of ['owner','andy'])for(const newer of ['owner','andy']){

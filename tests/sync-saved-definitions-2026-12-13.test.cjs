@@ -71,10 +71,11 @@ test('saved template edits receive timestamps without changing untouched definit
  a.equal(get(next,'b').syncUpdatedAt,get(board,'b').syncUpdatedAt);
  a.deepEqual(next.tasks,M.clone(board.tasks));a.deepEqual(next.features.wins,board.features.wins);
 });
-test('conflicting schedules and missing timestamp conflicts are not guessed',()=>{
+test('newest coherent schedule wins, unknown edit chronology remains protected',()=>{
  const {raw,connect}=fixture(),local=connect('owner'),remote=connect('andy');
  edit(local,'a',{repeatDays:7},10);edit(remote,'a',{repeatMonths:2},20);
- a.throws(()=>S.merge(raw,S.outgoing(local,local.features.browserSync),S.outgoing(remote,remote.features.browserSync)),/schedules or identity/);
+ const saved=row(S.merge(raw,S.outgoing(local,local.features.browserSync),S.outgoing(remote,remote.features.browserSync)).payload,'a');
+ a.equal(saved.repeatMonths,2);a.equal(saved.repeatDays,get(remote,'a').repeatDays);
  const x=connect('owner'),y=connect('andy');delete get(x,'a').syncUpdatedAt;delete get(y,'a').syncUpdatedAt;get(x,'a').notes='one';get(y,'a').notes='two';
  a.throws(()=>S.merge(raw,S.outgoing(x,x.features.browserSync),S.outgoing(y,y.features.browserSync)),/edit order is unknown/);
 });

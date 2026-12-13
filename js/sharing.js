@@ -495,8 +495,25 @@ async function sync({fromRetry=false,fromQueue=false}={}){
   }
   const currentSnapshot=localSnapshot(current);
   if(!S.equal(localSnapshot(snapshot),currentSnapshot)){
-   S.assertSeasonalMerge(S.outgoing(snapshot,state),S.outgoing(current,state),result.payload);
-   const rebased=reconcile(localSnapshot(snapshot),currentSnapshot,localSnapshot(accepted));
+   const sent=S.outgoing(snapshot,state),pending=S.outgoing(current,state);
+   S.assertSeasonalMerge(sent,pending,result.payload);
+   const taskView=p=>[p.tasks||[],p.side||[],p.settings?.find(r=>r.id==='tidy-html-quest-definitions-v1')?.data?.templates||[]];
+   const retryTaskChanges=()=>{
+    // Keep the real, unacknowledged local changes and their baseline.
+    // A fresh CAS attempt uses the same shared conflict policy.
+    statusChanged('Saved locally. Syncing newest task changes…');
+    if(remoteSave)announceSavedHousehold(state.house);
+    queue();
+   };
+   if(!S.equal(taskView(sent),taskView(pending))&&!S.equal(taskView(sent),taskView(result.payload))){
+    retryTaskChanges();return;
+   }
+   let rebased;
+   try{rebased=reconcile(localSnapshot(snapshot),currentSnapshot,localSnapshot(accepted));}
+   catch(error){
+    if(!/^(Different task merge destinations changed while syncing|Shared deletion changed while syncing|Task photo changed while syncing|Saved task merge conflicts with another device edit|Saved task schedules or identity changed on both devices|Saved subtasks changed on both devices)/.test(String(error?.message||'')))throw error;
+    retryTaskChanges();return;
+   }
    rebased.features.browserSync=accepted.features.browserSync;accepted=rebased;
   }
   if(repairReadback){

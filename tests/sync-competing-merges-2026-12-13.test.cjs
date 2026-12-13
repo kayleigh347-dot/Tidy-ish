@@ -32,7 +32,7 @@ test('same original pair with competing survivors chooses newer complete merge i
  const l=mergeTasks(one,'a','b',10),r=mergeTasks(two,'b','a',20);
  for(const [x,y] of [[l,r],[r,l]]){const {payload,conflicts}=S.merge(raw,x,y);a.deepEqual(conflicts,[]);check(payload,raw,'b','a');}
 });
-test('extra edits cannot masquerade as a competing merge',()=>{
+test('unstamped extra edits stop; stamped newer coherent edits are accepted',()=>{
  const {raw,connect}=fixture(),one=connect('owner'),two=connect('andy');
  const l=mergeTasks(one,'a','b',10),r=mergeTasks(two,'b','c',20);
  const result=S.merge(raw,l,r).payload;
@@ -43,7 +43,10 @@ test('extra edits cannot masquerade as a competing merge',()=>{
  a.throws(()=>S.merge(raw,l,modified),/merge destinations|cleanup overlaps/);
  const x=connect('andy'),z=mergeTasks(x,'b','a',20);
  z.tasks.find(t=>t.id==='b').notes='Unexpected change';
- a.throws(()=>S.merge(raw,l,z),/merge destinations/);
+ const edited=S.merge(raw,l,z).payload;
+ a.equal(edited.tasks.find(t=>t.id==='b').notes,'Unexpected change');
+ a.deepEqual(edited.tasks.find(t=>t.id==='b').androidTask.mergedTaskIds,['a']);
+ a.deepEqual(edited.wins,raw.wins);
 });
 test('two simulated devices converge in both save orders with no replay or extra awards',async()=>{
  for(const first of ['owner','andy']){

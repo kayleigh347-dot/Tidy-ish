@@ -192,3 +192,60 @@ test('a second sync request while one is in flight never overlaps the remote rea
  await app.api.sync();assert.equal(client.maxConcurrentReads,1);
  finishRead();await first;assert.equal(client.maxConcurrentReads,1);
 });
+
+test('a competing merge made during a save is retried against one shared baseline without a conflict popup',async()=>{
+ const Cleanup=require('../js/task-cleanup.js');
+ const date=n=>'2026-12-13T10:'+String(n).padStart(2,'0')+':00Z';
+ const seed=M.board();
+ for(const id of ['a','b','c','unrelated']){
+  M.add(seed,M.task({id,title:'Clean sink',room:'bathroom',syncUpdatedAt:date(0)}));M.finish(seed,id,true);seed.tasks.find(t=>t.id===id).syncUpdatedAt=date(0);
+ }
+ const base=S.project(seed,{},'owner');
+ const connect=account=>{const b=S.importRaw(M.clone(base));b.features.browserSync={account,house:'house',kind:'legacy',base:M.clone(base),native:S.snapshot(b),initial:false,hidden:[],choices:{},conflicts:[],retired:[]};return b;};
+ const merge=(b,keep,source,n)=>{const p=Cleanup.manualPlan(b,keep,source);assert.equal(p.reason,'');Cleanup.applyManual(b,keep,source,p.signature);for(const id of [keep,source])b.tasks.find(t=>t.id===id).syncUpdatedAt=date(n);};
+ const local=connect('owner'),other=connect('andy');merge(other,'a','b',10);
+ let remote=S.outgoing(other,other.features.browserSync),revision=1;
+ local.tasks.find(t=>t.id==='unrelated').notes='Separate local edit';local.tasks.find(t=>t.id==='unrelated').syncUpdatedAt=date(5);
+ const app=fixture(local),client=mockClient({getPayload:()=>M.clone(remote),getRevision:()=>revision,onSave:(payload,count)=>{
+  remote=M.clone(payload);revision++;
+  if(count===1){const current=M.clone(app.getBoard());merge(current,'b','c',20);app.setBoard(current);}
+  return {data:true,error:null};
+ }});
+ app.setSession({id:'owner'},client);
+ await app.api.sync();
+ assert.match(app.status(),/Saved in this browser. Waiting to sync|Syncing newest task changes/);
+ assert.equal(app.getBoard().features.browserSync.base.tasks.find(t=>t.id==='b').archived,undefined);
+ await app.advance(2000);
+ assert.match(app.status(),/Synced at/);
+ assert.deepEqual(app.getBoard().tasks.filter(t=>!t.archived).map(t=>t.id).sort(),['a','b','unrelated']);
+ assert.deepEqual(remote.tasks.find(t=>t.id==='b').androidTask.mergedTaskIds,['c']);
+ assert.equal(remote.tasks.find(t=>t.id==='c').archived,true);
+ assert.equal(remote.tasks.find(t=>t.id==='unrelated').notes,'Separate local edit');
+ assert.deepEqual(remote.wins,base.wins);
+ assert.equal(app.hasPending(),false);
+ const saves=client.saveCount;await app.api.sync();assert.equal(client.saveCount,saves);
+});
+
+test('a newer subtask added during an overlapping merge save is replayed through the shared task policy',async()=>{
+ const Cleanup=require('../js/task-cleanup.js'),stamp=n=>'2026-12-13T11:'+String(n).padStart(2,'0')+':00Z',seed=M.board();
+ for(const id of ['a','b','other'])M.add(seed,M.task({id,title:'Wipe shelf',room:'bathroom',syncUpdatedAt:stamp(0)}));
+ const base=S.project(seed,{},'owner');
+ const connect=account=>{const b=S.importRaw(M.clone(base));b.features.browserSync={account,house:'house',kind:'legacy',base:M.clone(base),native:S.snapshot(b),initial:false,hidden:[],choices:{},conflicts:[],retired:[]};return b;};
+ const local=connect('owner'),other=connect('andy'),p=Cleanup.manualPlan(other,'a','b');Cleanup.applyManual(other,'a','b',p.signature);
+ for(const id of ['a','b'])other.tasks.find(t=>t.id===id).syncUpdatedAt=stamp(10);
+ local.tasks.find(t=>t.id==='other').notes='Independent edit';local.tasks.find(t=>t.id==='other').syncUpdatedAt=stamp(5);
+ let remote=S.outgoing(other,other.features.browserSync),revision=1;
+ const app=fixture(local),client=mockClient({getPayload:()=>M.clone(remote),getRevision:()=>revision,onSave:(payload,count)=>{
+  remote=M.clone(payload);revision++;
+  if(count===1){const current=M.clone(app.getBoard()),t=current.tasks.find(t=>t.id==='b');t.children.push(M.child({id:'new-child',title:'Wipe underside',syncUpdatedAt:stamp(20)}));t.syncUpdatedAt=stamp(20);app.setBoard(current);}
+  return {data:true,error:null};
+ }});
+ app.setSession({id:'owner'},client);
+ await app.api.sync();await app.advance(2000);
+ assert.match(app.status(),/Synced at/);
+ assert.ok(!remote.tasks.find(t=>t.id==='b').archived);
+ assert.equal(remote.tasks.find(t=>t.id==='new-child').parentId,'b');
+ assert.ok(app.getBoard().tasks.find(t=>t.id==='b').children.some(t=>t.id==='new-child'));
+ assert.equal(app.hasPending(),false);
+ assert.deepEqual(remote.wins,base.wins);
+});

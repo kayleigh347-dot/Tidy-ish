@@ -28,7 +28,7 @@ function assertTaskPhotoMerge(base,local,remote){
   const [b,l,r]=maps;
   for(const id of new Set([...b.keys(),...l.keys(),...r.keys()])){
    const before=b.get(id)?.[PHOTO],mine=l.get(id)?.[PHOTO],theirs=r.get(id)?.[PHOTO];
-   if(mine!==theirs&&mine!==before&&theirs!==before)throw Error('Task photo changed on both devices. Both saved copies are preserved. Review the photos before syncing.');
+   if(mine!==theirs&&mine!==before&&theirs!==before&&!(validTaskImage(mine)&&validTaskImage(theirs)&&editedAt(l.get(id))>editedAt(b.get(id))&&editedAt(r.get(id))>editedAt(b.get(id))))throw Error('Task photo changed on both devices. Both saved copies are preserved. Review the photos before syncing.');
   }
  }
 }
@@ -263,11 +263,57 @@ function savedMergeConflict(before,mine,theirs){
  }
  return false;
 }
+// Saved merges remove active definitions but retain their complete retired
+// identities. A timestamped competing merge/edit chooses one coherent
+// definition group; never manufacture an alias or discard its history.
+function savedStructuralDecisions(before,mine,theirs){
+ const lists=[before,mine,theirs],active=lists.map(savedRows),holders=[],adj=new Map();
+ const node=id=>{if(!adj.has(id))adj.set(id,new Set());return adj.get(id);};
+ for(const rows of active){
+  const map=new Map();holders.push(map);
+  for(const t of rows.values()){
+   for(const alias of [t,...(t.mergedSavedDefinitions||[])]){
+    if(!alias?.id||map.has(alias.id)||alias.room!==t.room||!!alias.side!==!!t.side||alias.taskType!==t.taskType)throw Error('Saved task merge conflicts with another device edit. Original records are preserved.');
+    map.set(alias.id,{root:t,definition:alias});node(alias.id);node(t.id).add(alias.id);node(alias.id).add(t.id);
+   }
+  }
+ }
+ const [b,l,r]=holders,resolved=new Set(),rows=[];
+ const content=t=>{if(!t)return t;const copy=C(t);delete copy.syncUpdatedAt;return copy;};
+ const seen=new Set();
+ for(const id of adj.keys()){
+  if(seen.has(id))continue;
+  const ids=[id];seen.add(id);
+  for(let i=0;i<ids.length;i++)for(const x of adj.get(ids[i])||[])if(!seen.has(x)){ids.push(x);seen.add(x);}
+  const members=lists.map(arr=>arr.filter(t=>ids.includes(t.id)));
+  if(!savedMergeConflict(...members))continue;
+  const fail=()=>{throw Error('Saved task merge conflicts with another device edit. Original records are preserved.');};
+  if(ids.some(x=>holders.some(map=>!map.has(x))))fail();
+  const stamp=map=>{
+   let latest=0;
+   for(const x of ids){
+    const old=b.get(x),next=map.get(x);
+    if(old.root.id===next.root.id&&equal(content(old.root),content(next.root)))continue;
+    const at=editedAt(next.root);
+    if(!at||at<=editedAt(old.root))return 0;
+    latest=Math.max(latest,at);
+   }
+   return latest;
+  };
+  const at=stamp(l),zt=stamp(r);if(!at||!zt)fail();
+  for(const x of ids)resolved.add(x);
+  rows.push(...C(at>zt?members[1]:members[2]));
+ }
+ return {resolved,rows};
+}
 function mergeSavedRows(before=[],mine=[],theirs=[]){
  if(equal(before,mine)||equal(mine,theirs))return C(theirs);
- if(savedMergeConflict(before,mine,theirs))throw Error('Saved task merge conflicts with another device edit. Original records are preserved.');
+ const structuralResolution=savedMergeConflict(before,mine,theirs)?savedStructuralDecisions(before,mine,theirs):{resolved:new Set(),rows:[]};
  const [b,l,r]=[before,mine,theirs].map(savedRows),out=new Map(theirs.map(t=>[t.id,C(t)]));
+ for(const id of structuralResolution.resolved)out.delete(id);
+ for(const t of structuralResolution.rows)out.set(t.id,t);
  for(const id of new Set([...b.keys(),...l.keys(),...r.keys()])){
+  if(structuralResolution.resolved.has(id))continue;
   const old=b.get(id),a=l.get(id),z=r.get(id);
   if(equal(old,a)||equal(a,z))continue;
   if(equal(old,z)){if(a)out.set(id,C(a));else out.delete(id);continue;}
@@ -275,14 +321,19 @@ function mergeSavedRows(before=[],mine=[],theirs=[]){
   // saved definition, its schedule, or the only copy of a historical alias.
   if(!a||!z||!old)throw Error('Saved task identity changed on both devices. Original records are preserved.');
   const target=C(z);
-  const structural=['room','side','taskType','sourceTaskId','repeatDays','repeatMonths','repeatWeekdays','repeatRestDays','calendarEnabled','calendarSchedule','warningEnabled','warningFirstDue','warningRepeatDays','seasonMonth','seasonDay','occasionKind'];
+  const structural=['room','side','taskType','sideKind','sourceTaskId','repeatDays','repeatMonths','repeatWeekdays','repeatRestDays','calendarEnabled','calendarSchedule','warningEnabled','warningFirstDue','warningRepeatDays','warningAmberDays','warningRedDays','warningFlashingDays','warningNextDue','openingReminder','seasonMonth','seasonDay','occasionKind','occasionSourceId'];
   const shape=t=>structural.map(k=>t[k]??null);
-  if(!equal(shape(old),shape(a))&&!equal(shape(old),shape(z))&&!equal(shape(a),shape(z)))throw Error('Saved task schedules or identity changed on both devices. Original records are preserved.');
+  const coherent=!equal(shape(old),shape(a))&&!equal(shape(old),shape(z))&&!equal(shape(a),shape(z));
+  if(coherent){
+   if(editedAt(a)<=editedAt(old)||editedAt(z)<=editedAt(old))throw Error('Saved task schedules or identity changed on both devices. Original records are preserved.');
+   const winner=editedAt(a)>editedAt(z)?a:z;
+   for(const key of structural){if(Object.hasOwn(winner,key))target[key]=C(winner[key]);else delete target[key];}
+  }
   for(const key of new Set([...Object.keys(old),...Object.keys(a)])){
-   if(equal(old[key],a[key])||equal(a[key],z[key]))continue;
+   if(coherent&&structural.includes(key)||equal(old[key],a[key])||equal(a[key],z[key]))continue;
    const conflict=!equal(old[key],z[key]);
    if(conflict&&savedLineageFields.includes(key))throw Error('Saved task merge conflicts with another device edit. Original records are preserved.');
-   if(conflict&&key==='children')throw Error('Saved subtasks changed on both devices. Original records are preserved.');
+   if(conflict&&key==='children'&&(editedAt(a)<=editedAt(old)||editedAt(z)<=editedAt(old)))throw Error('Saved subtasks changed on both devices. Original records are preserved.');
    if(conflict&&(!editedAt(a)||!editedAt(z)))throw Error('Saved task edit order is unknown. Original records are preserved.');
    if(conflict&&editedAt(a)<=editedAt(z))continue;
    if(Object.hasOwn(a,key))target[key]=C(a[key]);else delete target[key];
@@ -451,22 +502,27 @@ function competingConsolidations(base,local,remote){
   const groups=rows=>[...rows.values()].filter(t=>lineage(t).length).map(t=>{const g=group(rows,t);return g?{...g,keep:t.id}:null;}).filter(Boolean);
   const localGroups=groups(l),remoteGroups=groups(r);
   const intersects=(a,z)=>a.ids.some(id=>z.ids.includes(id));
-  for(const a of localGroups){
-   const candidates=remoteGroups.filter(z=>intersects(a,z));
-   if(candidates.length!==1)continue;
-   const z=candidates[0];
-   if(localGroups.filter(x=>intersects(x,z)).length!==1)continue;
-   if(a.keep===z.keep&&equal(a.ids,z.ids))continue;
-   const set=new Set([...a.ids,...z.ids]);
-   // Exclusive members must be unchanged on the other branch. No third
-   // merge or unrelated edit may be discarded by selecting a winner.
-   if(a.ids.some(id=>!z.ids.includes(id)&&!equal(consolidationContent(b.get(id)),consolidationContent(r.get(id))))||
-      z.ids.some(id=>!a.ids.includes(id)&&!equal(consolidationContent(b.get(id)),consolidationContent(l.get(id)))))continue;
+  const candidates=[...localGroups.map(g=>({...g,branch:'local'})),...remoteGroups.map(g=>({...g,branch:'shared'}))];
+  const visited=new Set();
+  for(const first of candidates){
+   if(visited.has(first))continue;
+   const component=[first];visited.add(first);
+   for(let i=0;i<component.length;i++)for(const g of candidates)if(!visited.has(g)&&intersects(g,component[i])){component.push(g);visited.add(g);}
+   if(new Set(component.map(g=>g.branch)).size!==2)continue;
+   const set=new Set(component.flatMap(g=>g.ids));
+   const complete=(rows,branch)=>{
+    const expected=new Map(component.filter(g=>g.branch===branch).flatMap(g=>g.after.map(t=>[t.id,t])));
+    return [...set].every(id=>equal(consolidationContent(rows.get(id)),consolidationContent(expected.get(id)||b.get(id))));
+   };
+   if(!complete(l,'local')||!complete(r,'shared'))continue;
    if([l,r].some(rows=>[...rows.values()].some(x=>!set.has(x.id)&&(set.has(x.androidTask?.mergedInto)||lineage(x).some(id=>set.has(id))))))continue;
-   // Apply only the newest explicitly requested group, not the union.
-   // Members exclusive to the losing operation remain original tasks.
-   const winner=a.stamp>z.stamp?l:r;
-   for(const id of set)decisions[collection].set(id,C(winner.get(id)));
+   const picked=[],used=new Set();
+   for(const g of component.slice().sort((a,z)=>z.stamp-a.stamp||Number(z.branch==='shared')-Number(a.branch==='shared')||a.keep.localeCompare(z.keep))){
+    if(g.ids.some(id=>used.has(id)))continue;
+    picked.push(g);for(const id of g.ids)used.add(id);
+   }
+   const chosen=new Map(picked.flatMap(g=>g.after.map(row=>[row.id,row])));
+   for(const id of set)decisions[collection].set(id,C(chosen.get(id)||b.get(id)));
   }
  }
  return decisions;
@@ -499,6 +555,118 @@ function assertTaskConsolidation(base,local,remote,decisions){
   }
  }
 }
+// A structural operation may touch several roots and their descendants.
+// Compare coherent connected families only when the narrower, lossless
+// three-way rules cannot combine the operations.
+function structuralTaskDecisions(base,local,remote){
+ const decisions=competingConsolidations(base,local,remote);
+ for(const key of ['tasks','side']){
+  const docs=[base,local,remote],maps=docs.map(d=>new Map((d[key]||[]).map(t=>[t.id,t]))),[b,l,r]=maps;
+  const adj=new Map();
+  const node=id=>{if(!adj.has(id))adj.set(id,new Set());return adj.get(id);};
+  for(const rows of maps)for(const t of rows.values()){
+   node(t.id);
+   for(const id of [t.parentId,t.androidTask?.mergedInto,...(t.androidTask?.mergedTaskIds||[])].filter(Boolean)){node(t.id).add(id);node(id).add(t.id);}
+  }
+  const structural=t=>[consolidationLink(t),t?.androidTask?.householdDeleted||''];
+  const changed=t=>consolidationContent(t);
+  const protectedRoot=t=>t?.androidTask?.section==='Seasonal'||t?.androidTask?.occasionKind||t?.androidTask?.generatedFrom||t?.androidTask?.generatedFromWinId||t?.scheduleMaker||t?.androidTask?.littleOften||t?.androidTask?.clearWayQuestId||t?.id?.startsWith('tidy-care:');
+  function rootOf(rows,t){
+   const seen=new Set();
+   while(t?.parentId){if(seen.has(t.id))return null;seen.add(t.id);t=rows.get(t.parentId);}
+   return t||null;
+  }
+  function survivorOf(rows,t){
+   const seen=new Set();
+   while(t?.androidTask?.mergedInto){
+    if(seen.has(t.id)||!t.archived||t.parentId||t.androidTask.householdDeleted)return null;
+    seen.add(t.id);t=rows.get(t.androidTask.mergedInto);
+   }
+   return t&&!t.parentId&&!t.archived?t:null;
+  }
+  function valid(rows,ids){
+   for(const id of ids){
+    const t=rows.get(id);if(!t)continue;
+    const root=rootOf(rows,t);if(!root||protectedRoot(root))return false;
+    if(b.get(id)?.done&&!t.done&&(t.completionUndo?.winId||t.completedAt))return false;
+    if(!t.archived&&(root.archived||t.parentId&&rows.get(t.parentId)?.archived))return false;
+    if(t.parentId&&(t.androidTask?.mergedInto||t.androidTask?.mergedTaskIds?.length||t.androidTask?.householdDeleted))return false;
+    if(t.androidTask?.householdDeleted&&(!t.archived||t.androidTask.mergedInto))return false;
+    if(!t.parentId&&t.androidTask?.mergedInto){
+     const keep=survivorOf(rows,t);
+     if(!keep||keep.roomId!==t.roomId||keep.androidTask?.taskType!==t.androidTask?.taskType||keep.type!==t.type||!keep.androidTask?.mergedTaskIds?.includes(id))return false;
+    }
+    const aliases=t.androidTask?.mergedTaskIds||[];
+    if(!Array.isArray(aliases)||new Set(aliases).size!==aliases.length||aliases.includes(id))return false;
+    if(aliases.length){
+     const keep=survivorOf(rows,t);if(!keep)return false;
+     for(const alias of aliases){const row=rows.get(alias);if(!row?.archived||row.parentId||survivorOf(rows,row)?.id!==keep.id)return false;}
+    }
+   }
+   return true;
+  }
+  function stamp(rows,ids){
+   let latest=0;
+   for(const id of ids){
+    const old=b.get(id),t=rows.get(id);
+    if(equal(changed(old),changed(t)))continue;
+    // Existing roots are never hard-deleted by this resolver. Child
+    // visibility and room/assignment are inherited from the stamped root.
+    if(!t&&!old?.parentId||t&&!old&&!t.parentId)return 0;
+    const oldRoot=old&&rootOf(b,old),root=t?rootOf(rows,t):rows.get(oldRoot?.id);
+    let at=editedAt(t);
+    if((t||old)?.parentId&&at<=editedAt(old)){
+     if(!old||!root||editedAt(root)<=editedAt(oldRoot))return 0;
+     const inherited=x=>{if(!x)return x;const v=changed(x);for(const k of ['archived','roomId','area','assignedTo','assignedToName'])delete v[k];return v;};
+     if(t&&old&&!equal(inherited(t),inherited(old)))return 0;
+     at=editedAt(root);
+    }
+    if(!at||at<=editedAt(old))return 0;
+    latest=Math.max(latest,at);
+   }
+   return latest;
+  }
+  const seen=new Set();
+  for(const id of adj.keys()){
+   if(seen.has(id))continue;
+   const ids=[id];seen.add(id);
+   for(let i=0;i<ids.length;i++)for(const x of adj.get(ids[i])||[])if(!seen.has(x)){seen.add(x);ids.push(x);}
+   if(!ids.some(x=>!equal(structural(b.get(x)),structural(l.get(x)))||!equal(structural(b.get(x)),structural(r.get(x)))))continue;
+   const scoped=docs.map(d=>({...d,tasks:key==='tasks'?(d.tasks||[]).filter(t=>ids.includes(t.id)):[],side:key==='side'?(d.side||[]).filter(t=>ids.includes(t.id)):[]}));
+   try{
+    const removal=taskRemovalDecisions(...scoped);
+    assertTaskConsolidation(...scoped,decisions);
+    for(const [id,row] of removal[key])decisions[key].set(id,row);
+    continue;
+   }catch(error){
+    // No fallback for malformed lineage, unknown chronology, category
+    // moves, or an already acknowledged deletion whose exact Undo changed.
+    const other=key==='tasks'?'side':'tasks';
+    if(ids.some(x=>docs.some(d=>(d[other]||[]).some(t=>t.id===x)))||
+       ids.some(x=>b.get(x)?.androidTask?.householdDeleted&&(!equal(structural(b.get(x)),structural(l.get(x)))||!equal(structural(b.get(x)),structural(r.get(x)))))||
+       !maps.every(rows=>valid(rows,ids)))throw error;
+    const at=stamp(l,ids),zt=stamp(r,ids);
+    if(!at||!zt)throw error;
+    // Don't bypass the existing recurring-completion identity rules.
+    if(ids.some(x=>{const old=b.get(x),a=l.get(x),z=r.get(x);return old&&!old.done&&a?.done&&z?.done&&!equal(a.completionUndo,z.completionUndo);}))throw error;
+    const winner=at>zt?l:r,loser=winner===l?r:l;
+    const chosen=new Map();
+    for(const x of ids){
+     let row=winner.get(x);
+     const old=b.get(x),otherRow=loser.get(x);
+     if(!row){
+      if(!otherRow?.parentId)throw error;
+      row={...C(otherRow),archived:true};
+     }else if(equal(changed(old),changed(row))&&ordinaryConcurrentEdit(old,otherRow))row=otherRow;
+     chosen.set(x,C(row));
+    }
+    if(!valid(chosen,ids))throw error;
+    for(const [x,row] of chosen)decisions[key].set(x,row);
+   }
+  }
+ }
+ return decisions;
+}
 // androidTask contains both archive links and ordinary editable properties.
 // Merge individual keys rather than allowing a newer priority or note edit
 // to overwrite the whole metadata object and resurrect an archived identity.
@@ -511,14 +679,22 @@ function mergeTaskMeta(before,mine,theirs,preferLocal){
  }
  return out;
 }
-function merge(base,local,remote,choices={},initial=false,pendingUndos=[]){validateRaw(remote);assertTaskPhotoMerge(base,local,remote);const removalDecisions=taskRemovalDecisions(base,local,remote);const consolidationDecisions=competingConsolidations(base,local,remote);assertTaskConsolidation(base,local,remote,consolidationDecisions);const skippedHistoricalUndoIds=skippedHistoricalUndos(base,local,remote),skippedHistoricalUndoSet=new Set(skippedHistoricalUndoIds);assertSeasonalMerge(base,local,remote);remote=applyPendingUndos(base,remote,pendingUndos);const seasonalBefore=seasonalScope(base,[local,remote]),seasonalChoice=seasonalDecision(base,local,remote);const customRows=mergeCustomLaundryRows(base,local,remote);if(customRows.conflicts.length)return {payload:C(remote),conflicts:customRows.conflicts};const branches=completionBranches(base,local,remote,choices);if(branches.conflicts.length)return {payload:C(remote),conflicts:branches.conflicts};local=branches.mine;remote=branches.theirs;base={...base,settings:(base.settings||[]).filter(row=>!isCustomLaundryRow(row))};local={...local,settings:(local.settings||[]).filter(row=>!isCustomLaundryRow(row))};remote={...remote,settings:(remote.settings||[]).filter(row=>!isCustomLaundryRow(row))};const out=C(remote),conflicts=[];for(const key of collections){const b=new Map((base[key]||[]).map(x=>[x.id,x])),l=new Map((local[key]||[]).map(x=>[x.id,x])),r=new Map((remote[key]||[]).map(x=>[x.id,x])),result=new Map((remote[key]||[]).map(x=>[x.id,C(x)]));for(const id of new Set([...b.keys(),...l.keys(),...r.keys()])){const before=b.get(id),mine=l.get(id),theirs=r.get(id);function choose(field,a,z){const path=key+'/'+id+'/'+field; // Legacy manual choices are ignored; the most recent edit is authoritative.
+function merge(base,local,remote,choices={},initial=false,pendingUndos=[]){validateRaw(remote);assertTaskPhotoMerge(base,local,remote);const consolidationDecisions=structuralTaskDecisions(base,local,remote);const skippedHistoricalUndoIds=skippedHistoricalUndos(base,local,remote),skippedHistoricalUndoSet=new Set(skippedHistoricalUndoIds);assertSeasonalMerge(base,local,remote);remote=applyPendingUndos(base,remote,pendingUndos);const seasonalBefore=seasonalScope(base,[local,remote]),seasonalChoice=seasonalDecision(base,local,remote);const customRows=mergeCustomLaundryRows(base,local,remote);if(customRows.conflicts.length)return {payload:C(remote),conflicts:customRows.conflicts};const branches=completionBranches(base,local,remote,choices);if(branches.conflicts.length)return {payload:C(remote),conflicts:branches.conflicts};local=branches.mine;remote=branches.theirs;base={...base,settings:(base.settings||[]).filter(row=>!isCustomLaundryRow(row))};local={...local,settings:(local.settings||[]).filter(row=>!isCustomLaundryRow(row))};remote={...remote,settings:(remote.settings||[]).filter(row=>!isCustomLaundryRow(row))};const out=C(remote),conflicts=[];for(const key of collections){const b=new Map((base[key]||[]).map(x=>[x.id,x])),l=new Map((local[key]||[]).map(x=>[x.id,x])),r=new Map((remote[key]||[]).map(x=>[x.id,x])),result=new Map((remote[key]||[]).map(x=>[x.id,C(x)]));for(const id of new Set([...b.keys(),...l.keys(),...r.keys()])){const before=b.get(id),mine=l.get(id),theirs=r.get(id);function choose(field,a,z){const path=key+'/'+id+'/'+field; // Legacy manual choices are ignored; the most recent edit is authoritative.
  if(field==='record'){// A deleted record has no own timestamp: keep a newer saved remote edit; otherwise honour the explicit deletion.
  return !mine?'shared':(editedAt(mine)>editedAt(theirs)?'local':'shared');}
  return editedAt(mine)>editedAt(theirs)?'local':'shared';}
  if(before&&!mine){if(key==='wins'&&skippedHistoricalUndoSet.has(id))continue;if(!theirs||equal(before,theirs))result.delete(id);else if(choose('record',undefined,theirs)==='local')result.delete(id);continue;}if(!mine)continue;if(before&&!theirs){if(equal(before,mine)&&(key==='wins'&&seasonalBefore.wins.some(w=>w.id===id)||key==='settings'&&seasonalBefore.gifts.some(g=>g.id===id)))continue;if(choose('record',mine,undefined)==='local')result.set(id,C(mine));continue;}if(!before&&!theirs){result.set(id,C(mine));continue;}if(key==='settings'&&id===SAVED_DEFINITIONS&&before&&mine&&theirs){const combined=mergeSavedSettings(before,mine,theirs);if(combined){result.set(id,combined);continue;}}const target=result.get(id)||{id},ignoreStaleUndo=(key==='tasks'||key==='side')&&staleUndo(before,mine,theirs);for(const field of new Set([...Object.keys(before||{}),...Object.keys(mine)])){if(ignoreStaleUndo&&completionFields.has(field))continue;if(equal(mine[field],before?.[field]))continue;if(field==='androidTask'&&['tasks','side'].includes(key)&&before&&mine[field]&&theirs?.[field]&&(ordinaryConcurrentEdit(before,mine)||ordinaryConcurrentEdit(before,theirs))){target[field]=mergeTaskMeta(before[field],mine[field],theirs[field],editedAt(mine)>editedAt(theirs));continue;}const conflict=!equal(mine[field],theirs?.[field])&&(!equal(theirs?.[field],before?.[field])||initial&&before);if(field==='done'&&before&&!before.done){target.done=!!(mine.done||theirs?.done);continue;}if(!conflict||choose(field,mine[field],theirs?.[field])==='local'){if(field in mine)target[field]=C(mine[field]);else delete target[field];}}if(before&&!before.done&&(mine.done||theirs?.done)){const completed=mine.done?mine:theirs;for(const field of ['completedAt','completionUndo','lastDone','nextDue','elapsedMs','htmlCompletionIds','htmlUndoChildren'])if(completed&&field in completed)target[field]=C(completed[field]);target.done=true;}result.set(id,target);}out[key]=[...result.values()];}
  // Apply the chosen family atomically. Wins and timing records continue
  // through the independent event merge above, with their original identities.
- for(const key of ['tasks','side'])out[key]=out[key].map(row=>removalDecisions[key].get(row.id)||consolidationDecisions[key].get(row.id)||row);
+ for(const key of ['tasks','side']){
+  const rows=new Map((out[key]||[]).map(row=>[row.id,row]));
+  for(const [id,row] of consolidationDecisions[key]){
+   const resolved=C(row),events=rows.get(id);
+   if(events)for(const field of completionFields){if(Object.hasOwn(events,field))resolved[field]=C(events[field]);else delete resolved[field];}
+   rows.set(id,resolved);
+  }
+  out[key]=[...rows.values()];
+ }
  out.settings=[...(out.settings||[]),...customRows.rows];
  if(seasonalChoice){
   // Pick one coherent occasion definition, not a mix of two independent
@@ -603,7 +779,7 @@ function reconcile(base,current,incoming){
    const lineage=t=>[t?.mergedInto||'',t?.mergedTaskIds||[]];
    if(a&&z&&!equal(lineage(a),lineage(old))&&!equal(lineage(z),lineage(old))&&!equal(lineage(a),lineage(z)))throw Error('Different task merge destinations changed while syncing. Original records are preserved.');
 
-   if(a&&z&&a.image!==z.image&&a.image!==old.image&&z.image!==old.image)throw Error('Task photo changed while syncing. Both saved copies are preserved.');
+   if(a&&z&&a.image!==z.image&&a.image!==old.image&&z.image!==old.image&&!(a.imageShared===true&&z.imageShared===true&&validTaskImage(a.image)&&validTaskImage(z.image)&&editedAt(a)>editedAt(old)&&editedAt(z)>editedAt(old)))throw Error('Task photo changed while syncing. Both saved copies are preserved.');
    const deletion=old.householdDeleted||a?.householdDeleted||z?.householdDeleted||remote?.androidTask?.householdDeleted;
    if(deletion&&!equal(a,old)&&!equal(z,old)&&!equal(a,z))throw Error('Shared deletion changed while syncing. Both copies are preserved.');
   }
@@ -615,7 +791,7 @@ function reconcile(base,current,incoming){
   for(const key of new Set([...Object.keys(base),...Object.keys(current)])){
    if(equal(base[key],current[key]))continue;
    if(preserveCompletion&&COMPLETION_STATE_FIELDS.has(key))continue;
-   const ordinaryNative=['title','notes','tools','estimate','priority','messImpact','effort','tags','showInSuggestions','rankPriorityWeight','rankRecencyWeight','rankMessWeight','syncUpdatedAt'];
+   const ordinaryNative=['title','notes','tools','estimate','priority','messImpact','effort','tags','showInSuggestions','rankPriorityWeight','rankRecencyWeight','rankMessWeight','syncUpdatedAt','image'];
    if(base.id&&base.id===current.id&&base.id===incoming.id&&typeof base.title==='string'&&typeof base.done==='boolean'&&ordinaryNative.includes(key)&&!equal(base[key],incoming[key])&&editedAt(incoming)>0&&editedAt(incoming)>=editedAt(current))continue;
 
    if(key==='templates'&&[base[key],current[key],incoming[key]].every(Array.isArray)){out[key]=mergeSavedRows(base[key],current[key],incoming[key]);continue;}
