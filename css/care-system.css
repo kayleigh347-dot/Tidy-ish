@@ -56,3 +56,6 @@
 .little-often-cell .little-often-tile.recorded{background:#326b47;color:#fff;border-color:#a2dfb0}
 .little-often-options{display:flex;gap:3px}.little-often-options button{flex:1 1 0;min-width:0;min-height:44px;font-size:.72rem;padding:4px;white-space:normal}
 .custom-laundry-load{padding:8px 0}.custom-cycle-definition{border-bottom:1px solid #ffffff25;padding:4px 0;flex-wrap:wrap}.custom-cycle-definition strong{overflow-wrap:anywhere}.custom-cycle-definition button{min-height:44px}
+
+.global .uniform-warning{width:44px;min-width:44px}
+.global .uniform-warning img{width:30px;height:30px;object-fit:contain;pointer-events:none}
