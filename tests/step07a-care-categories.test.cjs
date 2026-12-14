@@ -31,7 +31,7 @@ function context(board=M.board()){
   assert.ok(start>=0&&end>start,`could extract ${name}`);
   ctx[name]=vm.runInNewContext(`(${source.slice(start,end).trim()})`,ctx);
  }
- extract('careEditor','careHistoryRows');
+ extract('careEditor','quickHistory');
  extract('careHistoryRows','careLibrarySection');
  extract('careLibrarySection','dailyGrindPage');
  extract('dailyGrindPage','voiceCapture');

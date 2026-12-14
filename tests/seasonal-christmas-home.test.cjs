@@ -7,6 +7,7 @@ const htmlEscape=s=>String(s??'').replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;'
 const chunk=source.slice(source.indexOf('function seasonalHomeSection(){'),source.indexOf('\nfunction seasonalWorkflowChooser(){'));
 function render(board,today='2026-11-25'){
  const context={M:{date:()=>today},SW,board,window:{TidySeasonal:S,TidySeasonalTheme:Theme},asset:p=>'assets/'+p,esc:htmlEscape,button:(title,action,id,cls='',extra='')=>`<button class="${cls}" data-action="${action}" data-id="${htmlEscape(id)}" ${extra}>${title}</button>`};
+ const shortcut=source.slice(source.indexOf('function seasonalGiftButton('),source.indexOf('\nfunction seasonalReminders('));context.seasonalGiftButton=vm.runInNewContext(`(${shortcut})`,context);
  return vm.runInNewContext(`(${chunk})`,context)();
 }
 function event(preset,eventDate,overrides={}){
@@ -18,7 +19,7 @@ test('Christmas Home gives a large accessible countdown, festive styling, active
  const html=render(board);assert.match(html,/class="seasonal-home-event seasonal-home-christmas is-decorated"/);
  assert.match(html,/<strong class="seasonal-christmas-number">30<\/strong>/);
  assert.match(html,/aria-label="30 days until Christmas"/);
- assert.match(html,/days to go/);assert.match(html,/Christmas to-dos/);assert.match(html,/Buy gifts/);assert.match(html,/data-action="seasonal-home-complete"/);assert.match(html,/aria-label="Complete Buy gifts"/);
+ assert.match(html,/days to go/);assert.match(html,/Christmas to-dos/);assert.match(html,/Buy gifts/);assert.match(html,/data-action="seasonal-home-complete"/);assert.match(html,/aria-label="Complete Buy gifts"/);assert.match(html,/data-action="seasonal-gift-shortcut"/);
  assert.match(html,/data-action="seasonal-open"/);assert.match(html,/class="seasonal-christmas-icon" aria-hidden="true"/);
  assert.match(html,/class="seasonal-christmas-ornaments" src="assets\/seasonal\/christmas\/home-ornaments\.svg" alt="" aria-hidden="true"/);
  assert.equal(JSON.stringify(board),prior,'Home render is read-only');

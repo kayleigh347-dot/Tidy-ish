@@ -966,32 +966,58 @@
     if(!Array.isArray(values)||values.length<1||values.length>20||values.some(x=>typeof x!=='string'||!x.trim()||x.trim().length>140))throw Error('Enter 1–20 steps, each 1–140 characters.');
     return values.map(x=>x.trim());
   }
+  const customStandardMarkers=['[WASH]','[DRY]','[FINISH]'];
+  function customStandardPositions(steps){
+    const indices=customStandardMarkers.map(marker=>steps.indexOf(marker));
+    if(indices.some((i,n)=>i<0||steps.lastIndexOf(customStandardMarkers[n])!==i)||!(indices[0]<indices[1]&&indices[1]<indices[2]))throw Error('Include [WASH], [DRY] and [FINISH] once each, in that order.');
+    return indices;
+  }
+  function customLaundryStepKind(l){return l.embeddedStandard===true?({'[WASH]':'wash','[DRY]':'dry','[FINISH]':'finish'}[l.steps[l.step]]||'custom'):'custom';}
+  function customLaundryStepTitle(l,route=l.route){
+    const kind=customLaundryStepKind(l);
+    if(kind==='wash')return l.standardLabels.wash;
+    if(kind==='dry')return route==='dryer'?l.standardLabels.dryerTransfer:route==='rail'?l.standardLabels.railTransfer:'Choose dryer or rail';
+    if(kind==='finish')return route==='dryer'?l.standardLabels.dryerFinish:l.standardLabels.railFinish;
+    return l.steps[l.step]||'';
+  }
+  function customLaundryCanSkip(l){return !!l&&l.step>0&&l.step<l.steps.length&&(l.embeddedStandard===true?customLaundryStepKind(l)==='finish':l.step===l.steps.length-1);}
+  function validateCustomStandard(x,load=false){
+    if(x.embeddedStandard!==true)return;
+    const [,dry]=customStandardPositions(x.steps);
+    if(load&&(!isObject(x.standardLabels)||['wash','railTransfer','dryerTransfer','railFinish','dryerFinish'].some(k=>typeof x.standardLabels[k]!=='string'||!x.standardLabels[k].trim())||x.step>dry&&!['rail','dryer'].includes(x.route)||x.step<=dry&&x.route))throw Error('Invalid embedded standard laundry snapshot.');
+  }
   function cycleName(value){const name=String(value??'').trim();if(!name||name.length>80)throw Error('Enter a cycle name of 1–80 characters.');return name;}
   function validateLaundryPause(load){const hasUntil=load.pauseUntil!==undefined,hasStep=load.pauseStep!==undefined;if(hasUntil!==hasStep||hasUntil&&(!Number.isSafeInteger(load.pauseUntil)||load.pauseUntil<=0||!Number.isInteger(load.pauseStep)||load.pauseStep<0))throw Error('Invalid saved laundry reminder pause.');}
   function validateRoutineDefinitions(f){
     const unique=(rows,validate)=>{const ids=new Set();for(const row of rows){if(!isObject(row)||typeof row.id!=='string'||!row.id||ids.has(row.id))throw Error('Invalid saved routine identity; original saved data preserved.');validate(row);ids.add(row.id);}};
-    unique(f.customLaundryCycles,x=>{cycleName(x.name);cycleSteps(x.steps);if(typeof x.reminderAfterFirst!=='boolean')throw Error('Invalid saved custom cycle reminder.');});
-    unique(f.customLaundryLoads,x=>{cycleName(x.name);cycleSteps(x.steps);if(typeof x.cycleId!=='string'||!x.cycleId||!Number.isInteger(x.step)||x.step<0||x.step>x.steps.length||typeof x.reminderAfterFirst!=='boolean'||!Number.isFinite(x.startedAt)||x.startedAt<0||!Number.isFinite(x.lastReminderAt)||x.lastReminderAt<0)throw Error('Invalid saved custom laundry progress.');validateLaundryPause(x);if(x.undo&&(!isObject(x.undo)||typeof x.undo.winId!=='string'||!x.undo.winId||x.undo.step!==x.step-1||!Number.isFinite(x.undo.startedAt)||x.undo.startedAt<0||!Number.isFinite(x.undo.lastReminderAt)||x.undo.lastReminderAt<0))throw Error('Invalid saved custom laundry undo.');if(x.undo){validateLaundryPause(x.undo);if(x.undo.skipped===true&&(!x.undo.winId.startsWith('skip:')||x.step!==x.steps.length||x.undo.step===0))throw Error('Invalid saved skipped laundry step.');}});
+    unique(f.customLaundryCycles,x=>{cycleName(x.name);cycleSteps(x.steps);validateCustomStandard(x);if(typeof x.reminderAfterFirst!=='boolean')throw Error('Invalid saved custom cycle reminder.');});
+    unique(f.customLaundryLoads,x=>{cycleName(x.name);cycleSteps(x.steps);validateCustomStandard(x,true);if(typeof x.cycleId!=='string'||!x.cycleId||!Number.isInteger(x.step)||x.step<0||x.step>x.steps.length||typeof x.reminderAfterFirst!=='boolean'||!Number.isFinite(x.startedAt)||x.startedAt<0||!Number.isFinite(x.lastReminderAt)||x.lastReminderAt<0)throw Error('Invalid saved custom laundry progress.');validateLaundryPause(x);if(x.undo&&(!isObject(x.undo)||typeof x.undo.winId!=='string'||!x.undo.winId||x.undo.step!==x.step-1||!Number.isFinite(x.undo.startedAt)||x.undo.startedAt<0||!Number.isFinite(x.undo.lastReminderAt)||x.undo.lastReminderAt<0))throw Error('Invalid saved custom laundry undo.');if(x.undo){validateLaundryPause(x.undo);if(x.undo.skipped===true&&(!x.undo.winId.startsWith('skip:')||!customLaundryCanSkip({...x,step:x.undo.step})))throw Error('Invalid saved skipped laundry step.');}});
     for(const load of f.laundry)validateLaundryPause(load);
     unique(f.careDefinitions,x=>{if(typeof x.title!=='string'||!x.title.trim()||x.title.length>140||typeof x.warning!=='string'||x.warning.length>200||!['cat','aquatic','fish','isopods','plants','custom'].includes(x.group)||!['daily','weekly','every-two','monthly','plants','interval'].includes(x.type)||x.type==='interval'&&(!Number.isInteger(x.intervalDays)||x.intervalDays<1||x.intervalDays>365||x.escalationDays!==undefined&&(!Number.isInteger(x.escalationDays)||x.escalationDays<1||x.escalationDays>365)))throw Error('Invalid saved care definition.');});
   }
-  function saveCustomCycle(b,id,values){const f=b.features,prior=id?f.customLaundryCycles.find(x=>x.id===id):null;if(id&&!prior)throw Error('Cycle no longer exists.');const def={id:prior?.id||'custom-cycle:'+uid(),name:cycleName(values.name),steps:cycleSteps(values.steps),reminderAfterFirst:values.reminderAfterFirst===true};if(prior)Object.assign(prior,def);else f.customLaundryCycles.push(def);return def;}
+  function saveCustomCycle(b,id,values){const f=b.features,prior=id?f.customLaundryCycles.find(x=>x.id===id):null;if(id&&!prior)throw Error('Cycle no longer exists.');const def={id:prior?.id||'custom-cycle:'+uid(),name:cycleName(values.name),steps:cycleSteps(values.steps),reminderAfterFirst:values.reminderAfterFirst===true,...(values.embeddedStandard===true?{embeddedStandard:true}:{}),...(values.showMain===true?{showMain:true}:{})};validateCustomStandard(def);if(prior){delete prior.embeddedStandard;delete prior.showMain;Object.assign(prior,def);}else f.customLaundryCycles.push(def);return def;}
   function removeCustomCycle(b,id){b.features.customLaundryCycles=b.features.customLaundryCycles.filter(x=>x.id!==id);}
-  function startCustomLoad(b,cycleId){const f=b.features,definition=f.customLaundryCycles.find(x=>x.id===cycleId);if(!definition)throw Error('Cycle no longer exists.');const load={id:'custom-load:'+uid(),cycleId:definition.id,name:cycleName(definition.name),steps:cycleSteps(definition.steps),reminderAfterFirst:definition.reminderAfterFirst,step:0,startedAt:0,lastReminderAt:0};f.customLaundryLoads.push(load);return load;}
-  function customLaundryNeedsAttention(l,now=Date.now()){return l?.reminderAfterFirst===true&&l.step===1&&l.step<l.steps.length&&l.startedAt>0&&now-l.startedAt>=7200000;}
+  function startCustomLoad(b,cycleId){const f=b.features,definition=f.customLaundryCycles.find(x=>x.id===cycleId);if(!definition)throw Error('Cycle no longer exists.');const load={id:'custom-load:'+uid(),cycleId:definition.id,name:cycleName(definition.name),steps:cycleSteps(definition.steps),reminderAfterFirst:definition.reminderAfterFirst,step:0,startedAt:0,lastReminderAt:0,...(definition.embeddedStandard===true?{embeddedStandard:true,route:'',standardLabels:Object.fromEntries(['wash','railTransfer','dryerTransfer','railFinish','dryerFinish'].map(k=>[k,f[k]]))}:{})};validateCustomStandard(load,true);f.customLaundryLoads.push(load);return load;}
+  function customLaundryNeedsAttention(l,now=Date.now()){return !!l&&l.reminderAfterFirst===true&&l.step<l.steps.length&&l.startedAt>0&&now-l.startedAt>=7200000&&(l.embeddedStandard===true?l.step>l.steps.indexOf('[WASH]')&&l.step<=l.steps.indexOf('[DRY]'):l.step===1);}
   function laundryReminderPaused(l,now=Date.now()){return Number.isSafeInteger(l?.pauseUntil)&&l.pauseUntil>now&&l.pauseStep===l.step&&Number.isSafeInteger(l.pauseCycleStartedAt)&&l.pauseCycleStartedAt>0&&l.pauseCycleStartedAt===l.startedAt;}
-  function pauseLaundryReminder(l,minutes,now=Date.now()){if(!l||![30,60,120].includes(Number(minutes))||!Number.isSafeInteger(now)||now<=0||!Number.isInteger(l.step)||!Number.isSafeInteger(l.startedAt)||l.startedAt<=0||!laundryNeedsAttention(l,now))throw Error('This laundry reminder cannot be paused right now.');l.pauseUntil=now+Number(minutes)*60000;l.pauseStep=l.step;l.pauseCycleStartedAt=l.startedAt;return l.pauseUntil;}
+  function pauseLaundryReminder(l,minutes,now=Date.now()){if(!l||!(minutes==='until'||Number.isInteger(Number(minutes))&&Number(minutes)>=30&&Number(minutes)<=525600)||!Number.isSafeInteger(now)||now<=0||!Number.isInteger(l.step)||!Number.isSafeInteger(l.startedAt)||l.startedAt<=0||!(Array.isArray(l.steps)?customLaundryNeedsAttention(l,now):laundryNeedsAttention(l,now)))throw Error('This laundry reminder cannot be paused right now.');l.pauseUntil=minutes==='until'?Number.MAX_SAFE_INTEGER:now+Number(minutes)*60000;l.pauseStep=l.step;l.pauseCycleStartedAt=l.startedAt;return l.pauseUntil;}
+  function resumeLaundryReminder(l,now=Date.now()){if(!laundryReminderPaused(l,now))throw Error('This reminder is no longer paused.');delete l.pauseUntil;delete l.pauseStep;delete l.pauseCycleStartedAt;}
   function customLaundryReminderDue(l,now=Date.now()){return customLaundryNeedsAttention(l,now)&&!laundryReminderPaused(l,now)&&now-l.lastReminderAt>=3600000;}
-  function completeCustomStep(b,id,now=Date.now(),skip=false){
+  function completeCustomStep(b,id,now=Date.now(),skip=false,route=''){
     const f=b.features,l=f.customLaundryLoads.find(x=>x.id===id);if(!l||l.step>=l.steps.length)throw Error('No pending custom laundry step.');
     if(!Number.isFinite(now)||now<=0)throw Error('Invalid completion time.');
-    if(skip&&(l.step===0||l.step!==l.steps.length-1))throw Error('Only the final laundry step can be skipped.');
-    const win={id:uid(),taskId:'laundry-custom:'+l.id+':'+l.step,rootId:'',title:l.steps[l.step],room:'laundry',at:new Date(now).toISOString(),minutes:0,measured:false,points:1,person:f.displayName||'Me',_kind:'laundry',_laundry:true};
-    l.undo={step:l.step,startedAt:l.startedAt,lastReminderAt:l.lastReminderAt,...(l.pauseUntil?{pauseUntil:l.pauseUntil,pauseStep:l.pauseStep,pauseCycleStartedAt:l.pauseCycleStartedAt}:{}),winId:skip?'skip:'+uid():win.id,...(skip?{skipped:true}:{})};if(!skip)f.wins.push(win);l.step++;delete l.pauseUntil;delete l.pauseStep;delete l.pauseCycleStartedAt;
-    if(l.step===1&&l.step<l.steps.length&&l.reminderAfterFirst){l.startedAt=now;l.lastReminderAt=0;}else{l.startedAt=0;l.lastReminderAt=0;}
+    if(skip&&!customLaundryCanSkip(l))throw Error('Only the final standard laundry step can be skipped.');const kind=customLaundryStepKind(l);if(kind==='dry'&&!['dryer','rail'].includes(route))throw Error('Choose dryer or rail.');if(kind!=='dry'&&route)throw Error('A drying choice is not available at this step.');
+    const win={id:uid(),taskId:'laundry-custom:'+l.id+':'+l.step,rootId:'',title:customLaundryStepTitle(l,route||l.route),room:'laundry',at:new Date(now).toISOString(),minutes:0,measured:false,points:1,person:f.displayName||'Me',_kind:'laundry',_laundry:true};
+    l.undo={step:l.step,startedAt:l.startedAt,lastReminderAt:l.lastReminderAt,...(l.embeddedStandard===true?{route:l.route}:{}),...(l.pauseUntil?{pauseUntil:l.pauseUntil,pauseStep:l.pauseStep,pauseCycleStartedAt:l.pauseCycleStartedAt}:{}),winId:skip?'skip:'+uid():win.id,...(skip?{skipped:true}:{})};if(!skip)f.wins.push(win);l.step++;delete l.pauseUntil;delete l.pauseStep;delete l.pauseCycleStartedAt;
+    if(l.embeddedStandard===true){
+      if(kind==='wash'){l.startedAt=now;l.lastReminderAt=0;}
+      else if(kind==='dry'){l.route=route;l.startedAt=0;l.lastReminderAt=0;}
+      else if(l.startedAt&&l.step<=l.steps.indexOf('[DRY]')){if(l.undo.pauseUntil){l.pauseUntil=l.undo.pauseUntil;l.pauseStep=l.step;l.pauseCycleStartedAt=l.startedAt;}}
+      else{l.startedAt=0;l.lastReminderAt=0;}
+    }else if(l.step===1&&l.step<l.steps.length&&l.reminderAfterFirst){l.startedAt=now;l.lastReminderAt=0;}else{l.startedAt=0;l.lastReminderAt=0;}
     return skip?null:win;
   }
-  function undoCustomStep(b,id,winId){const f=b.features,l=f.customLaundryLoads.find(x=>x.id===id),u=l?.undo;if(!u||u.winId!==winId||l.step!==u.step+1||(u.skipped===true?(!winId.startsWith('skip:')||l.step!==l.steps.length||f.wins.some(w=>w.id===winId)):!f.wins.some(w=>w.id===winId&&w.taskId==='laundry-custom:'+l.id+':'+u.step)))throw Error('That completion is no longer available. No other completion was removed.');if(!u.skipped)f.wins=f.wins.filter(w=>w.id!==winId);l.step=u.step;l.startedAt=u.startedAt;l.lastReminderAt=u.lastReminderAt;if(u.pauseUntil){l.pauseUntil=u.pauseUntil;l.pauseStep=u.pauseStep;l.pauseCycleStartedAt=u.pauseCycleStartedAt;}else{delete l.pauseUntil;delete l.pauseStep;delete l.pauseCycleStartedAt;}delete l.undo;}
+  function undoCustomStep(b,id,winId){const f=b.features,l=f.customLaundryLoads.find(x=>x.id===id),u=l?.undo;if(!u||u.winId!==winId||l.step!==u.step+1||(u.skipped===true?(!winId.startsWith('skip:')||!customLaundryCanSkip({...l,step:u.step})||f.wins.some(w=>w.id===winId)):!f.wins.some(w=>w.id===winId&&w.taskId==='laundry-custom:'+l.id+':'+u.step)))throw Error('That completion is no longer available. No other completion was removed.');if(!u.skipped)f.wins=f.wins.filter(w=>w.id!==winId);l.step=u.step;l.startedAt=u.startedAt;l.lastReminderAt=u.lastReminderAt;if(l.embeddedStandard===true)l.route=u.route||'';if(u.pauseUntil){l.pauseUntil=u.pauseUntil;l.pauseStep=u.pauseStep;l.pauseCycleStartedAt=u.pauseCycleStartedAt;}else{delete l.pauseUntil;delete l.pauseStep;delete l.pauseCycleStartedAt;}delete l.undo;}
   function laundryText(f,l){return l.step===0?f.wash:l.step===1?(l.route==='dryer'?f.dryerTransfer:f.railTransfer):(l.route==='dryer'?f.dryerFinish:f.railFinish);}
   function laundryNeedsAttention(l,now=Date.now()){const started=Number(l?.startedAt);return Number(l?.step)===1&&Number.isFinite(started)&&started>0&&now-started>=7200000;}
   function laundryReminderDue(l,now=Date.now()){return laundryNeedsAttention(l,now)&&!laundryReminderPaused(l,now)&&now-(Number(l?.lastReminderAt)||0)>=3600000;}
@@ -1023,6 +1049,6 @@
     taskRemovalScope,taskRemovalPlan,applyTaskRemoval,undoTaskRemoval,taskCompletionTime,taskCompletionExpiresAt,isTaskCompletionVisible,orderTaskList,orderChildList,nextTaskCompletionExpiry,
     validateOrganiser,organiserRows,organiserSave,organiserMark,organiserRemove,organiserMove,organiserOpening,
     add,select,finish,reactivate,completeChild,undoCompletion,refresh,messLeaves,messBreakdown,mess,householdMess,cleanPercent,phrase,calibrate,occurrences,
-    saveCustomCycle,removeCustomCycle,startCustomLoad,completeCustomStep,undoCustomStep,customLaundryNeedsAttention,customLaundryReminderDue,
+    saveCustomCycle,removeCustomCycle,startCustomLoad,completeCustomStep,undoCustomStep,customLaundryStepKind,customLaundryStepTitle,customLaundryCanSkip,customLaundryNeedsAttention,customLaundryReminderDue,resumeLaundryReminder,
     laundryReminderPaused,pauseLaundryReminder,laundryText,laundryNeedsAttention,laundryReminderDue,laundry,undoLaundry,uniform,undoUniform,templateCopy,merge,occasionLinkStatus,setOccasionLinks,createOccasion,editOccasion,focus,doing,move,sideTabs,uniformSteps:[...STANDARD_UNIFORM]};
 });

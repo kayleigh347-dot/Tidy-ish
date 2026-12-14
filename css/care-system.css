@@ -65,3 +65,13 @@
 
 [data-care-custom-days]{min-width:0;border:1px solid #705686;border-radius:8px;padding:8px}
 [data-care-custom-days][hidden]{display:none!important}
+
+/* Single compact counter row: title, information and spanner. */
+.little-often-cell{grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto;align-items:center;gap:3px;padding:3px;background:var(--quick-colour,#431149)}
+.little-often-cell .little-often-tile{background:transparent;border:0;padding:6px 8px}
+.little-often-cell .little-often-options{display:flex;gap:2px}
+.little-often-cell .little-often-options button{width:44px;min-width:44px;min-height:44px;padding:4px;font-size:1rem;color:#fff;background:#21182c}
+.quick-history-row{gap:6px;padding:4px 0;border-bottom:1px solid #ffffff25}
+.quick-history-row button,.seasonal-home-gift{min-height:44px;min-width:44px}
+
+.custom-laundry-load .laundry-card:not(:has(img)){grid-template-columns:minmax(0,1fr)}
