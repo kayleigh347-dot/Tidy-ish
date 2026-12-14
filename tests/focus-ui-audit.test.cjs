@@ -197,17 +197,14 @@ test('each Returned control targets one item and Return Later keeps unfinished i
  assert.match(app,/clear-return-later':\(\)=>\{const current=Q\?\.get\(\),destination=current\?\.scope==='doing'\?'doing':'room';closeDialog\(true\);navigate\(destination,current\?\.room\|\|roomId\);notice\('Return and sorting Tasks remain active for later\.'\);\}/);
 });
 
-test('collected return Quest links stay optional and never complete the collection or linked task',()=>{
+test('collected return cards retain legacy link status but do not offer link buttons after creation',()=>{
  const collected={id:'collected-link',title:'Put ornaments away',generatedFrom:'clear-way-session:one',clearWayQuestId:'quest-shared'},missing={id:'collected-missing',title:'Sort keepsakes',generatedFrom:'clear-way-session:two',clearWayQuestId:'deleted-quest'},unlinked={id:'collected-unlinked',title:'Sort decorations',generatedFrom:'clear-way-session:three'},completedTarget={id:'local-completed',_sharedId:'quest-shared',title:'Organise ornaments',done:true,available:false},activeTarget={id:'quest-active',title:'Organise Christmas storage'},
   {board,UI,dialogs,completedReturns,returnLinks,selectReturnQuest}=setup(Date.now(),{returnTasks:[collected,missing,unlinked],returnTargets:[completedTarget,activeTarget],linkableQuests:[activeTarget]});
  board.tasks.push(M.task({...collected}),M.task({...missing}),M.task({...unlinked}),M.task({...completedTarget}),M.task({id:'focus-link',title:'Focus task',room:'kitchen'}));
  UI.enter(board,'kitchen','focus');UI.pick('focus-link');click(UI,'quest-go');click(UI,'quest-accepted');
- let html=UI.content(board);assert.match(html,/Linked Task completed: Organise ornaments/);assert.match(html,/Linked Task unavailable/);assert.match(html,/No linked Task/);assert.match(html,/data-action="quest-return-link" data-id="collected-link"/);assert.match(html,/data-action="quest-return-link" data-id="collected-unlinked"/);
- click(UI,'quest-return-link','collected-link');assert.equal(dialogs.at(-1).title,'Link an organising Task');assert.match(dialogs.at(-1).body,/No linked Task/);assert.match(dialogs.at(-1).body,/Current link: Organise ornaments · completed/);assert.match(dialogs.at(-1).body,/Organise Christmas storage/);
- selectReturnQuest('quest-active');click(UI,'quest-return-link-save','collected-link');assert.deepEqual(returnLinks,[['collected-link','quest-active']]);
- click(UI,'quest-return-unlink','collected-link');click(UI,'quest-return-link','collected-link');selectReturnQuest('quest-active');click(UI,'quest-return-link-save','collected-link');
- assert.deepEqual(returnLinks,[['collected-link','quest-active'],['collected-link',''],['collected-link','quest-active']]);
- click(UI,'quest-return-unlink','collected-missing');assert.deepEqual(returnLinks,[['collected-link','quest-active'],['collected-link',''],['collected-link','quest-active'],['collected-missing','']]);
+ let html=UI.content(board);assert.match(html,/Linked Task completed: Organise ornaments/);assert.match(html,/Linked Task unavailable/);assert.match(html,/No linked Task/);assert.doesNotMatch(html,/data-action="quest-return-link"/);assert.doesNotMatch(html,/data-action="quest-return-unlink"/);
+ assert.match(html,/data-action="quest-return-complete" data-id="collected-link"/);
+ assert.deepEqual(returnLinks,[]);
  assert.deepEqual(completedReturns,[]);assert.equal(board.tasks.find(t=>t.id==='collected-link').done,false);assert.equal(board.tasks.find(t=>t.id==='local-completed').done,true);
 });
 

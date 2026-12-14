@@ -117,9 +117,9 @@
       credits.push({id:`timing:${row.id}`,source:'attempt',taskId:row.taskId,day,durationMs:duration,minutes:duration/60000,measured:true,owner:row.owner||'',kind:row.kind||'valid',record:row});
     }
     for(const win of wins){
-      const duration=Number(win?.minutes)*60000;if(!win?.id||linkedWins.has(win.id)||!Number.isFinite(duration)||duration<=0||!inTask(win.taskId)||!isOwnerWin(win,owner))continue;
+      const manual=win?.dailyManualTime,assigned=manual&&sameOwner(manual.owner,owner)&&Number.isSafeInteger(manual.durationMs)&&manual.durationMs>0&&manual.durationMs<=86400000,duration=assigned?manual.durationMs:Number(win?.minutes)*60000;if(!win?.id||linkedWins.has(win.id)||!Number.isFinite(duration)||duration<=0||!inTask(win.taskId)||!isOwnerWin(win,owner))continue;
       const day=completionDay(win);if(!inRange(day)||!inRoom(win,null))continue;
-      credits.push({id:`completion:${win.id}`,source:'completion',taskId:win.taskId,day,durationMs:duration,minutes:duration/60000,measured:win.measured===true,owner:owner||'',kind:win.measured?'measured':'recorded',record:win});
+      credits.push({id:`completion:${win.id}`,source:'completion',taskId:win.taskId,day,durationMs:duration,minutes:duration/60000,measured:win.measured===true,owner:owner||'',kind:assigned?'manual':win.measured?'measured':'recorded',record:win});
     }
     return credits.sort((a,b)=>String(b.day).localeCompare(String(a.day))||a.id.localeCompare(b.id));
   }
@@ -548,6 +548,58 @@
     return {winsRemoved:removedWins.length,attemptsRemoved:removedAttempts.length,pointsPreserved:removedWins.reduce((n,w)=>n+(Number.isFinite(Number(w.points))?Number(w.points):1),0)};
   }
 
+  // A combined duration belongs to the selected completion set, not to each task.
+  // Store exactly one group on its deterministic anchor win. Never rewrite the
+  // individual attempts or original completion evidence. Incomplete/overlapping
+  // groups are not credited; users can review/reset them rather than lose data.
+  const validDailyMs=n=>Number.isSafeInteger(n)&&n>=0&&n<=86400000;
+  function dailyGroupShape(g,anchor){
+    return !!g&&validDay(g.day)&&validDailyMs(g.durationMs)&&Array.isArray(g.winIds)&&g.winIds.length>=2&&g.winIds.length<=100&&g.winIds.every(id=>typeof id==='string'&&id)&&new Set(g.winIds).size===g.winIds.length&&g.winIds.slice().sort()[0]===anchor;
+  }
+  function groupableWin(w,linked){return !!w&&Number(w.points)!==0&&!w.calendarAdded&&!w.clearTheWay&&!w._laundry&&(!w._kind||['task','side'].includes(w._kind))&&w.measured!==true&&!w.dailyManualTime&&!linked.has(w.id);}
+  function dailyGroupPlan(board,ids,day,core){
+    const f=board.features,selected=[...new Set(ids)].sort();
+    if(!validDay(day)||selected.length<2||selected.length>100)throw Error('Choose 2–100 recorded untimed tasks on the same day.');
+    const linked=new Set((f.questTimings||[]).flatMap(a=>a.completionWinIds||[]));
+    const datePlan=completionDateSelection(board,selected,core),rows=datePlan.rows;
+    if(rows.some(r=>r.date!==day||!groupableWin(r.win,linked)))throw Error('Choose untimed ordinary completions on this day; saved timers and manually recorded work stay separate.');
+    const actor=w=>w._actor?'account:'+w._actor:'name:'+creditedPerson(w);
+    if(new Set(rows.map(r=>actor(r.win))).size!==1||rows.some(r=>creditedPerson(r.win)==='Unattributed'))throw Error('Choose completions belonging to the same recorded person.');
+    if(f.wins.some(w=>w.dailyCombinedTime&&Array.isArray(w.dailyCombinedTime.winIds)&&w.dailyCombinedTime.winIds.some(id=>selected.includes(id))))throw Error('Clear the existing combined time before regrouping these tasks.');
+    const state=f.browserSync||{},scope=[state.account||'',state.house||'',state.project||'',state.restoreEpoch??0,timing()?.ownerOf(board)||''];
+    return {ids:selected,signature:JSON.stringify([scope,day,datePlan.signature,rows.map(r=>dailyTimeEditSnapshot(board,'win:'+r.id,core).signature)])};
+  }
+  function assignDailyGroup(board,ids,day,ms,signature,core){
+    if(!validDailyMs(ms))throw Error('Enter a duration from 0 to 1440 minutes.');
+    const plan=dailyGroupPlan(board,ids,day,core);
+    if(plan.signature!==signature)throw Error('Selected completions changed. Reopen the combined time editor.');
+    board.features.wins.find(w=>w.id===plan.ids[0]).dailyCombinedTime={day,durationMs:ms,winIds:plan.ids};
+  }
+  function clearDailyGroup(board,anchor,signature,core){
+    const snap=dailyTimeEditSnapshot(board,'win:'+anchor,core);
+    if(snap.signature!==signature||!snap.row.dailyCombinedTime)throw Error('Combined time changed. Reopen the editor.');
+    delete snap.row.dailyCombinedTime;
+  }
+  function dailyGroupAvailable(board,id){
+    const f=board.features||{},w=(f.wins||[]).find(x=>x.id===id),linked=new Set((f.questTimings||[]).flatMap(a=>a.completionWinIds||[]));
+    return groupableWin(w,linked)&&!(f.wins||[]).some(x=>Array.isArray(x.dailyCombinedTime?.winIds)&&x.dailyCombinedTime.winIds.includes(id));
+  }
+  function manualTimePlan(board,id,core){
+    const snap=dailyTimeEditSnapshot(board,'win:'+id,core),w=snap.row,f=board.features,owner=timing()?.ownerOf(board),account=ownerAccount(owner);
+    const own=isOwnerWin(w,owner)||account!=='local'&&!w._actor&&w.person===String(owner).split('|member:')[1]&&!(f.browserSync?.base?.wins||[]).some(v=>v.id===id);
+    const root=(board.tasks||[]).find(t=>t.id===w.taskId);
+    const linked=new Set((f.questTimings||[]).flatMap(a=>a.completionWinIds||[]));
+    if(!own||!root||root.archived||root.mergedInto||root.generatedFrom||root.occasionKind||root.littleOften||root.id.startsWith('tidy-care:')||!groupableWin({...w,dailyManualTime:undefined},linked)||f.wins.some(x=>Array.isArray(x.dailyCombinedTime?.winIds)&&x.dailyCombinedTime.winIds.includes(id)))throw Error('Actual time can only be assigned to your own untimed ordinary task completion, outside a combined group.');
+    return {...snap,owner};
+  }
+  function assignManualDailyTime(board,id,ms,signature,core){
+    const plan=manualTimePlan(board,id,core);
+    if(plan.signature!==signature)throw Error('Completion changed. Reopen the actual time editor.');
+    if(ms===null){delete plan.row.dailyManualTime;return;}
+    if(!validDailyMs(ms)||ms===0)throw Error('Enter a positive duration up to 1440 minutes.');
+    plan.row.dailyManualTime={durationMs:ms,owner:plan.owner};delete plan.row.dailyChartMs;
+  }
+
   // Daily allocation is a separate presentation credit. Never rewrite elapsed attempts,
   // completion timestamps, points or the samples used by personal estimates.
   function dailyTime(board,{day,owner='',now=Date.now()}={}){
@@ -639,6 +691,7 @@
     }
     for(const r of rows){
       if(r.winId&&validMs(r.record.dailyChartMs)){r.durationMs=r.record.dailyChartMs;r.kind='Corrected';}
+      else if(r.winId&&!linked.has(r.winId)&&validDailyMs(r.record.dailyManualTime?.durationMs)&&r.record.dailyManualTime.durationMs>0){r.durationMs=r.record.dailyManualTime.durationMs;r.kind='Manually recorded work';}
       else if(r.winId&&r.durationMs===null&&!linked.has(r.winId)&&Number(r.record.points)!==0){
         const ms=Math.round(Number(r.record.minutes)*60000);
         if(Number.isSafeInteger(ms)&&ms>0){r.durationMs=ms;r.kind='Recorded estimate';}
@@ -665,13 +718,27 @@
       if(id&&(!r.winId||(attemptsByWin.get(r.winId)||[]).every(a=>attemptSession(a)===id)))r.sessionId=id;
     }
     const clockSessions=sessions.filter(s=>s.id&&s.intervals.length).map(s=>({id:s.id,startedAt:s.startedAt,finishedAt:s.finishedAt,state:s.state,from:s.intervals[0][0],to:s.intervals.at(-1)[1],activeMs:s.intervals.reduce((n,[a,b])=>n+b-a,0)})).sort((a,b)=>a.startedAt-b.startedAt||a.id.localeCompare(b.id));
-    return {rows,clockSessions,totalMs:rows.reduce((n,r)=>n+(r.durationMs||0),0),unknown:rows.filter(r=>r.durationMs===null).length};
+    const groupWarnings=[],groups=wins.filter(w=>w.dailyCombinedTime),claims=new Map();
+    for(const w of groups)for(const id of Array.isArray(w.dailyCombinedTime.winIds)?w.dailyCombinedTime.winIds:[]){claims.set(id,(claims.get(id)||0)+1);}
+    for(const anchor of groups){
+      const g=anchor.dailyCombinedTime;
+      if(g.day!==day&&completionDay(anchor)!==day)continue;
+      const members=dailyGroupShape(g,anchor.id)?g.winIds.map(id=>byWin.get(id)):[];
+      const actor=w=>w._actor?'account:'+w._actor:'name:'+creditedPerson(w);
+      if(g.day!==day||!members.length||members.some(r=>!r||!groupableWin(r.record,linked)||claims.get(r.winId)!==1)||new Set(members.map(r=>actor(r.record))).size!==1){
+        groupWarnings.push({anchorId:anchor.id,title:anchor.title||'Combined time'});continue;
+      }
+      const sessionId=members[0].sessionId&&members.every(r=>r.sessionId===members[0].sessionId)?members[0].sessionId:'';
+      for(const r of members){r.durationMs=null;r.kind='Included in combined time';r.groupAnchor=anchor.id;}
+      rows.push({id:'group:'+anchor.id,groupAnchor:anchor.id,groupMembers:members.map(r=>({id:r.winId,title:r.title})),title:'Combined time · '+members.length+' tasks',person:members[0].person,room:'Multiple tasks',durationMs:g.durationMs,kind:'Manually assigned combined time',at:anchor.at,...(sessionId?{sessionId}:{})});
+    }
+    return {rows,clockSessions,groupWarnings,totalMs:rows.reduce((n,r)=>n+(r.durationMs||0),0),unknown:rows.filter(r=>r.durationMs===null&&!r.groupAnchor).length};
   }
   function dailySessionView(data,id=''){
     const session=(data.clockSessions||[]).find(s=>s.id===id)||null;
     if(!session)return {...data,session:null};
     const rows=data.rows.filter(r=>r.sessionId===session.id);
-    return {...data,session,rows,totalMs:rows.reduce((n,r)=>n+(r.durationMs||0),0),unknown:rows.filter(r=>r.durationMs===null).length};
+    return {...data,session,rows,totalMs:rows.reduce((n,r)=>n+(r.durationMs||0),0),unknown:rows.filter(r=>r.durationMs===null&&!r.groupAnchor).length};
   }
   function dailyTimeEditSnapshot(board,recordId,core){
     const parts=String(recordId).split(':'),type=parts.shift(),id=parts.join(':');
@@ -692,6 +759,7 @@
     const matches=(records||[]).filter(r=>r?.id===id);
     if(matches.length!==1)throw Error('This time record is unavailable or ambiguous. Nothing changed.');
     const row=matches[0];
+    if(type==='win'&&board.features.wins.some(w=>Array.isArray(w.dailyCombinedTime?.winIds)&&w.dailyCombinedTime.winIds.includes(id)))throw Error('Clear the combined time before editing an individual time.');
     if(signature!==undefined&&dailyTimeEditSnapshot(board,recordId,core).signature!==signature)throw Error('This time record changed. Reopen the editor. Nothing changed.');
     if(ms===null){delete row.dailyChartMs;return;}
     if(typeof ms!=='number'||!Number.isSafeInteger(ms)||ms<0||ms>86400000)throw Error('Enter a duration from 0 to 1440 minutes.');
@@ -737,5 +805,5 @@
     return {...latest,days,elapsedMs,progress:Math.min(100,Math.max(0,(elapsedMs===null?days:elapsedMs/86400000)*100/7))};
   }
 
-  return Object.freeze({roomLastCleaning,dailyTime,dailySessionView,dailyTimeEditSnapshot,editDailyTime,summarize,summarizeDay,validDay,completionDay,eventDay,todayDay,plusDay,plusMonths,selectCompletionRows,completionArchiveView,selectTimeCredits,creditedPerson,ownerAccount,sameOwner,taskDataCategory,isOlderOneOff,olderOneOffStats,sortTaskDataEntries,editCompletion,clockOutRoomOrder,finishClockOut,addCalendarCompletions,completionUndoPlan,applyCompletionUndo,sharedHistoricalAward,sharedHistoricalReferences,completionTitleSnapshot,editCompletionTitle,completionDateSelection,bulkCompletionDate,perQuest,attemptTitle,planArchive,applyArchive});
+  return Object.freeze({roomLastCleaning,dailyTime,dailySessionView,dailyTimeEditSnapshot,editDailyTime,dailyGroupPlan,assignDailyGroup,clearDailyGroup,dailyGroupAvailable,manualTimePlan,assignManualDailyTime,summarize,summarizeDay,validDay,completionDay,eventDay,todayDay,plusDay,plusMonths,selectCompletionRows,completionArchiveView,selectTimeCredits,creditedPerson,ownerAccount,sameOwner,taskDataCategory,isOlderOneOff,olderOneOffStats,sortTaskDataEntries,editCompletion,clockOutRoomOrder,finishClockOut,addCalendarCompletions,completionUndoPlan,applyCompletionUndo,sharedHistoricalAward,sharedHistoricalReferences,completionTitleSnapshot,editCompletionTitle,completionDateSelection,bulkCompletionDate,perQuest,attemptTitle,planArchive,applyArchive});
 });

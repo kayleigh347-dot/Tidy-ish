@@ -50,8 +50,32 @@
   if(definitions.length!==1||root.templateId&&root.templateId!==definitions[0].id||!!root.side!==!!definitions[0].side)return '';
   return definitions[0].id;
  }
+ function oneOffSampleEligible(board,r){
+  const root=(board?.tasks||[]).find(t=>t.id===r.taskId||(t.children||[]).some(c=>c.id===r.taskId));
+  const item=root&&(root.id===r.taskId?root:root.children.find(c=>c.id===r.taskId));
+  if(!root||!item||!(root.oneOff||item.oneOff))return true;
+  // A child flagged one-off is not a reusable root, even in a saved family.
+  if(root.id!==item.id)return false;
+  const template=learningTemplateId(board,root),definition=(board.features?.templates||[]).find(t=>t.id===template);
+  if(!definition||definition.libraryCreationUnknown)return false;
+  const saved=Date.parse(definition.createdAt||''),at=Date.parse(r.at||'');
+  return Number.isFinite(saved)&&Number.isFinite(at)&&saved<=at+14*86400000;
+ }
+ function manualSamples(board,owner){
+  const f=board?.features||{},linked=new Set((f.questTimings||[]).flatMap(r=>r.completionWinIds||[]));
+  return (f.wins||[]).flatMap(w=>{
+   const m=w.dailyManualTime;
+   if(!m||m.owner!==owner||!Number.isSafeInteger(m.durationMs)||m.durationMs<=0||m.durationMs>86400000||!w.id||!w.taskId||linked.has(w.id)||w.measured===true||Number(w.points)===0)return [];
+   const root=(board.tasks||[]).find(t=>t.id===w.taskId),template=root?learningTemplateId(board,root):'';
+   // The saved definition must be attributable to the original occurrence.
+   // Never invent a date or a reusable match for an unsaved one-off.
+   const d=(f.templates||[]).find(t=>t.id===template),at=Date.parse(w.at||''),saved=Date.parse(d?.createdAt||'');
+   if(!root||!d||d.libraryCreationUnknown||!Number.isFinite(at)||!Number.isFinite(saved)||saved>at+14*86400000)return [];
+   return [{id:'manual-work:'+w.id,taskId:w.taskId,taskTitle:w.title,owner,kind:'valid',durationMs:m.durationMs,at:w.at,room:w.room,manualAssigned:true,measured:false,learningTemplateId:template}];
+  });
+ }
  function learningSamples(board,item){
-  const records=board?.features?.questTimings||[],owner=ownerOf(board),id=item?.id,template=learningTemplateId(board,item);
+  const owner=ownerOf(board),records=[...(board?.features?.questTimings||[]),...manualSamples(board,owner)].filter(r=>oneOffSampleEligible(board,r)),id=item?.id,template=learningTemplateId(board,item);
   if(!id)return [];
   const exactIds=new Set([id,...(item.mergedTaskIds||[])]);
   if(!template)return records.filter(r=>exactIds.has(r.taskId)&&r.owner===owner);
@@ -114,5 +138,5 @@
   return h?h+'h '+m+'m':m+' min';
  }
  function format(ms){const seconds=Math.floor(Math.max(0,Number(ms)||0)/1000),hours=Math.floor(seconds/3600),minutes=Math.floor(seconds/60)%60;return (hours?String(hours)+':':'')+String(minutes).padStart(2,'0')+':'+String(seconds%60).padStart(2,'0');}
- return Object.freeze({BUFFER_MS,REPEAT_MS,SNOOZE_MS,RECENT_LIMIT,DECAY,average,weightedAverageMs,learningTemplateId,learningSamples,learnedFor,ownerOf,suggested,hasAttempt,focusQuestCompleted,focusQuestCompletionId,status,format,formatMinutes,durationMinutes,estimateInputMs,valid,distraction,elapsedMinutesToMs,learningDuration});
+ return Object.freeze({BUFFER_MS,REPEAT_MS,SNOOZE_MS,RECENT_LIMIT,DECAY,average,weightedAverageMs,learningTemplateId,learningSamples,oneOffSampleEligible,learnedFor,ownerOf,suggested,hasAttempt,focusQuestCompleted,focusQuestCompletionId,status,format,formatMinutes,durationMinutes,estimateInputMs,valid,distraction,elapsedMinutesToMs,learningDuration});
 });

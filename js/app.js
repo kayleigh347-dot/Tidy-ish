@@ -1305,7 +1305,7 @@ function dailyClockPicker(data){
 function dailyTimeLabel(ms){return ms===null?'Unknown':TIME.format(ms);}
 function dailyTimeColour(i){return ['#9c7ab0','#6faab0','#8999d1','#d38da8','#83b9a1','#b7a3d5'][i%6];}
 function dailyTimeCard(r,i){
- const time=dailyTimeLabel(r.durationMs),spanner=button('🔧','data-daily-menu',r.id,'ghost data-daily-spanner',`aria-label="Edit or undo: ${esc(r.title)}"`);
+ const time=r.groupAnchor&&!r.groupMembers?'Combined':dailyTimeLabel(r.durationMs),spanner=button('🔧','data-daily-menu',r.id,'ghost data-daily-spanner',`aria-label="Edit or undo: ${esc(r.title)}"`);
  return `<article class="task data-daily-record position-colour-${i%6}"><div class="data-daily-record-main"><strong>${esc(r.title)}</strong><span>${esc(r.person)} · ${esc(room(r.room)?.name||r.room)} </span><small>${esc(r.kind)}</small></div><strong class="data-daily-duration">${esc(time)}</strong>${spanner}</article>`;
 }
 function dailyTimePie(data){
@@ -1317,17 +1317,50 @@ function dailyTimePie(data){
 }
 function dailyTimeView(nav,TD){
  const data=dailyTaskData(TD),cleaning=data.session?data.session.activeMs:M.cleaningDailyMs(board,dataDay),rows=data.rows.map(dailyTimeCard).join('');
- return `<section class="task-data-page task-data-rebuild task-data-daily-view">${nav}<header class="task-data-daily-heading"><h2>Daily Task Data</h2></header><div class="data-daily-nav">${button('‹','data-day-prev','','ghost','aria-label="Previous day"')}<label class="field" aria-label="Select day"><input id="data-day-picker" type="date" value="${esc(dataDay)}" aria-label="Select day"></label>${button('›','data-day-next','','ghost','aria-label="Next day"')}${button('Today','data-day-today','','ghost')}</div>${dailyClockPicker(data)}<div class="data-metrics">${card(`<strong>${data.rows.some(r=>r.durationMs!==null)?esc(dailyTimeLabel(data.totalMs)):'Unknown'}</strong><span>Task time</span>`)}${card(`<strong>${cleaning?esc(dailyTimeLabel(cleaning)):'Not recorded'}</strong><span>${data.session?'Session active time':'Clocked cleaning'} · separate</span>`)}</div>${card(`<h3>${data.session?'Session task time':'Time by task'}</h3>${dailyTimePie(data)}${data.unknown?`<p class="small">${data.unknown} records have unknown or separately saved time.</p>`:''}`,'data-visual-card')}${card(`<h3>Tasks and saved time</h3>${data.rows.some(r=>r.winId)?button('Change multiple dates','data-bulk-date','','wide ghost'):''}${rows||'<p>No records for this date.</p>'}`)}</section>`;
+ return `<section class="task-data-page task-data-rebuild task-data-daily-view">${nav}<header class="task-data-daily-heading"><h2>Daily Task Data</h2></header><div class="data-daily-nav">${button('‹','data-day-prev','','ghost','aria-label="Previous day"')}<label class="field" aria-label="Select day"><input id="data-day-picker" type="date" value="${esc(dataDay)}" aria-label="Select day"></label>${button('›','data-day-next','','ghost','aria-label="Next day"')}${button('Today','data-day-today','','ghost')}</div>${dailyClockPicker(data)}<div class="data-metrics">${card(`<strong>${data.rows.some(r=>r.durationMs!==null)?esc(dailyTimeLabel(data.totalMs)):'Unknown'}</strong><span>Task time</span>`)}${card(`<strong>${cleaning?esc(dailyTimeLabel(cleaning)):'Not recorded'}</strong><span>${data.session?'Session active time':'Clocked cleaning'} · separate</span>`)}</div>${card(`<h3>${data.session?'Session task time':'Time by task'}</h3>${dailyTimePie(data)}${data.unknown?`<p class="small">${data.unknown} records have unknown or separately saved time.</p>`:''}`,'data-visual-card')}${card(`<h3>Tasks and saved time</h3>${data.rows.some(r=>r.winId)?button('Change multiple dates','data-bulk-date','','wide ghost'):''}${data.rows.filter(r=>r.winId&&TD.dailyGroupAvailable(board,r.winId)).length>=2?button('Assign combined time','data-daily-group','','wide ghost'):''}${(data.groupWarnings||[]).map(g=>'<div class="card"><p class="small">Combined time needs review: '+esc(g.title)+'. Original individual time is shown.</p>'+button('Clear combined time','data-daily-group-clear',g.anchorId,'ghost')+'</div>').join('')}${rows||'<p>No records for this date.</p>'}`)}</section>`;
 }
 function dailyTimeRecord(id){const r=dailyTaskData(window.TidyTaskData).rows.find(x=>x.id===id);if(!r)throw Error('Time record unavailable.');return r;}
 function dailyTimeDetail(id,menu=false){
+ if(String(id).startsWith('group:')&&dataClockSession&&!dailyTaskData(window.TidyTaskData).rows.some(x=>x.id===id)){dataClockSession='';render();}
  const r=dailyTimeRecord(id),win=r.winId?F().wins.find(w=>w.id===r.winId):null;
- const canEditTime=!(r.kind==='Time saved separately or no time recorded');
- const buttons=(canEditTime?button('Edit time','data-daily-edit-time',r.id,'wide'):'')+(menu&&win?button('Edit completion','data-edit-completion',win.id,'wide ghost'):'')+(menu&&win?(taskDataUndoAllowed(win)?button('Undo completion','data-undo-completion',win.id,'wide ghost'):'<p class="small">Undo unavailable: '+esc(window.TidyTaskData.completionUndoPlan(board,win.id).reason)+'</p>'):'');
+ if(r.groupMembers){dialog(r.title,'<p><strong>'+esc(dailyTimeLabel(r.durationMs))+'</strong> · one combined session</p><ul>'+r.groupMembers.map(m=>'<li>'+esc(m.title)+'</li>').join('')+'</ul>'+button('Clear combined time','data-daily-group-clear',r.groupAnchor,'wide ghost'));return;}
+ const canEditTime=!r.groupAnchor&&!(r.kind==='Time saved separately or no time recorded');
+ let canManual=false;if(win&&!r.groupAnchor)try{window.TidyTaskData.manualTimePlan(board,win.id,window.TidyDailyLogCore);canManual=true;}catch{}
+ const buttons=(r.groupAnchor?button('View combined time','data-daily-detail','group:'+r.groupAnchor,'wide ghost'):'')+(canEditTime?button('Edit time','data-daily-edit-time',r.id,'wide'):'')+(canManual?button('Record actual worked time','data-daily-manual',win.id,'wide ghost'):'')+(menu&&win?button('Edit completion','data-edit-completion',win.id,'wide ghost'):'')+(menu&&win?(taskDataUndoAllowed(win)?button('Undo completion','data-undo-completion',win.id,'wide ghost'):'<p class="small">Undo unavailable: '+esc(window.TidyTaskData.completionUndoPlan(board,win.id).reason)+'</p>'):'');
  dialog(r.title,`<div class="data-daily-detail"><strong>${esc(dailyTimeLabel(r.durationMs))}</strong><span>${esc(r.kind)}</span><p>${esc(r.person)} · ${esc(taskDataDayLabel(dataDay))}</p></div>${buttons}`);
+}
+function openDailyCombinedTime(){
+ const TD=window.TidyTaskData,core=window.TidyDailyLogCore,day=dataDay,session=dataClockSession,data=dailyTaskData(TD),snap=new Map(),rows=[];
+ for(const r of data.rows){if(!r.winId||!TD.dailyGroupAvailable(board,r.winId))continue;try{snap.set(r.winId,TD.dailyTimeEditSnapshot(board,r.id,core).signature);rows.push(check(r.title+' · '+r.person+' · '+dailyTimeLabel(r.durationMs),'combinedWin',false,'value="'+esc(r.winId)+'"'));}catch{}}
+ if(snap.size<2){notice('Choose a day with at least two untimed task completions.');return;}
+ dialog('Assign combined time','<p>Select tasks from one person. Enter their total worked time once, not a duration per task. Individual estimates and original completion records are kept; this will not teach individual task estimates.</p><div class="data-bulk-date-picker">'+rows.join('')+'</div>'+field('Combined time (minutes)','combinedMinutes','','number','required min="0" max="1440" step="0.01"'),fd=>{
+  if(pendingExternal||dataDay!==day||dataClockSession!==session)throw Error('The selected day or session changed. Reopen the editor.');
+  const ids=[...new Set(fd.getAll('combinedWin'))];if(ids.length<2||ids.some(id=>!snap.has(id)))throw Error('Select at least two offered completions.');
+  for(const id of ids)if(TD.dailyTimeEditSnapshot(board,'win:'+id,core).signature!==snap.get(id))throw Error('A selected completion changed. Reopen the editor.');
+  const value=TIME.durationMinutes('',fd.get('combinedMinutes'),1440);if(value===null)throw Error('Enter a combined duration.');
+  const plan=TD.dailyGroupPlan(board,ids,day,core);
+  if(change(b=>TD.assignDailyGroup(b,ids,day,Math.round(value*60000),plan.signature,core))){closeDialog(true);notice('Combined time recorded once.');}
+ },{saveLabel:'Save combined time'});
+}
+function clearDailyCombinedTime(anchor){
+ const TD=window.TidyTaskData,core=window.TidyDailyLogCore,snap=TD.dailyTimeEditSnapshot(board,'win:'+anchor,core);
+ confirmDialog('Clear combined time?','Restore the original individual time credits. Completion records and timers are unchanged.',()=>{
+  if(pendingExternal)throw Error('Data changed. Reopen the editor.');
+  if(change(b=>TD.clearDailyGroup(b,anchor,snap.signature,core))){closeDialog(true);return true;}return false;
+ },'Clear combined time');
+}
+function recordDailyManualTime(id){
+ const TD=window.TidyTaskData,core=window.TidyDailyLogCore,plan=TD.manualTimePlan(board,id,core),day=dataDay,session=dataClockSession;
+ const raw=plan.row.dailyManualTime?.durationMs?String(Math.round(plan.row.dailyManualTime.durationMs/600)/100):'';
+ dialog('Record actual worked time','<p><strong>'+esc(plan.row.title)+'</strong></p><p>This is the time you actually worked, not a guess. It replaces any chart-only correction. It can inform your estimate when this task is saved for reuse within 14 days. Leave blank to remove the manually recorded work.</p>'+field('Actual time (minutes)','manualMinutes',raw,'number','min="0.01" max="1440" step="0.01"'),fd=>{
+  if(pendingExternal||dataDay!==day||dataClockSession!==session)throw Error('The selected day or session changed. Reopen the editor.');
+  const value=TIME.durationMinutes('',fd.get('manualMinutes'),1440);
+  if(change(b=>TD.assignManualDailyTime(b,id,value===null?null:Math.round(value*60000),plan.signature,core))){closeDialog(true);notice('Actual worked time updated.');}
+ },{saveLabel:'Save actual time'});
 }
 function editDailyTime(id){
  const TD=window.TidyTaskData,core=window.TidyDailyLogCore,r=dailyTimeRecord(id),raw=r.durationMs===null?'':String(Math.round(r.durationMs/600)/100);
+ if(r.groupAnchor)throw Error('Clear combined time before editing an individual time.');
  if(r.kind==='Time saved separately or no time recorded')throw Error('Edit the separately saved timer instead.');
  const {signature}=TD.dailyTimeEditSnapshot(board,id,core),openedDay=dataDay,openedSession=dataClockSession,shown=JSON.stringify([r.durationMs,r.kind,r.sessionId||'']);
  dialog('Edit task time',`<p><strong>${esc(r.title)}</strong></p><p class="small">Changes the chart time only, not the original timer, completion or learned estimate. Clear both fields to use recorded or estimated time again.</p>`+field('Task time','minutes',raw,'number','min="0" max="1440" step="0.01"'),fd=>{
@@ -2564,6 +2597,9 @@ const actions={
  'data-daily-detail':el=>dailyTimeDetail(el.dataset.id,true),
  'data-daily-menu':el=>dailyTimeDetail(el.dataset.id,true),
  'data-daily-edit-time':el=>editDailyTime(el.dataset.id),
+ 'data-daily-group':()=>openDailyCombinedTime(),
+ 'data-daily-group-clear':el=>clearDailyCombinedTime(el.dataset.id),
+ 'data-daily-manual':el=>recordDailyManualTime(el.dataset.id),
  'data-day-today':()=>{dataDay=window.TidyTaskData.todayDay();render()},
 
  'data-more':()=>{dataVisible+=12;render()},'data-orphan-more':()=>{dataOrphanVisible+=12;render()},
