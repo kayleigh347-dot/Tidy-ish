@@ -52,6 +52,48 @@
     if(root.id===id)return new Set([id,...(root.children||[]).map(child=>child.id),...(root.mergedTaskIds||[])]);
     return descendants(root,id);
   }
+  // Presentation only. Group by explicit historical root identity and recorded
+  // room, never by title. A heading does not create a completion or time credit.
+  function familyRows(rows,describe){
+    const groups=new Map();
+    rows.forEach((row,index)=>{
+      const d=describe(row),key=d?JSON.stringify([d.room,d.rootId]):'single:'+index;
+      if(!groups.has(key))groups.set(key,{title:d?.title||'',room:d?.room||'',rows:[],hasChildren:false});
+      const g=groups.get(key);g.hasChildren=g.hasChildren||!!d?.child;
+      g.rows.push({row,index,child:!!d?.child});
+    });
+    return [...groups.values()].map(g=>({...g,rows:g.hasChildren?[...g.rows.filter(r=>!r.child),...g.rows.filter(r=>r.child)]:g.rows}));
+  }
+  function completionFamilies(board,rows,recordOf=row=>row){
+    const roots=new Map(),children=new Map(),names=new Map();
+    const index=(map,id,root)=>{if(!id)return;if(!map.has(id))map.set(id,new Set());map.get(id).add(root);};
+    for(const root of board?.tasks||[]){
+      index(roots,root.id,root);index(roots,root._sharedId,root);
+      for(const child of root.children||[]){index(children,child.id,root);index(children,child._sharedId,root);}
+    }
+    const unique=set=>set?.size===1?[...set][0]:null;
+    for(const win of board?.features?.wins||[]){
+      if(!win.taskId||win.taskId!==win.rootId||!win.title)continue;
+      const key=JSON.stringify([win.room||'general',win.rootId]),at=Date.parse(win.at||'')||0,prior=names.get(key);
+      if(!prior||at>=prior.at)names.set(key,{title:win.title,at});
+    }
+    return familyRows(rows,row=>{
+      const record=recordOf(row),id=record?.taskId;if(!id||row.groupMembers)return null;
+      const room=record.room||row.room||'general';
+      const explicit=record.rootId;
+      // For saved timer attempts with no historical root, use only an
+      // unambiguous current child ID. Never infer a completion's parent.
+      const currentChild=!explicit&&row.attemptId?unique(children.get(id)):null;
+      const rootId=explicit||currentChild?.id||id;
+      const root=unique(roots.get(rootId));
+      const child=id!==rootId&&id!==root?.id&&id!==root?._sharedId;
+      if(explicit&&roots.has(rootId)&&!root)return null;
+      return {rootId,room,child,title:root?.title||names.get(JSON.stringify([room,rootId]))?.title||(child?'Parent task (name unavailable)':record.title||row.title||'Task')};
+    });
+  }
+  function taskTimeFamilies(entries){
+    return familyRows(entries,e=>({rootId:e.root.id,room:e.root.room||'general',title:e.root.title,child:e.item.id!==e.root.id}));
+  }
   function creditedPerson(win){return String(win?.person||'').trim()||String(win?._actor||'').trim()||'Unattributed';}
   function selectCompletionRows(board,{fromDay='',toDayExclusive='',roomId='all',memberId='all',taskId='all',includeUndated=false}={}){
     if(fromDay&&!validDay(fromDay)||toDayExclusive&&!validDay(toDayExclusive))throw Error('Choose a valid Task Data date range.');
@@ -805,5 +847,5 @@
     return {...latest,days,elapsedMs,progress:Math.min(100,Math.max(0,(elapsedMs===null?days:elapsedMs/86400000)*100/7))};
   }
 
-  return Object.freeze({roomLastCleaning,dailyTime,dailySessionView,dailyTimeEditSnapshot,editDailyTime,dailyGroupPlan,assignDailyGroup,clearDailyGroup,dailyGroupAvailable,manualTimePlan,assignManualDailyTime,summarize,summarizeDay,validDay,completionDay,eventDay,todayDay,plusDay,plusMonths,selectCompletionRows,completionArchiveView,selectTimeCredits,creditedPerson,ownerAccount,sameOwner,taskDataCategory,isOlderOneOff,olderOneOffStats,sortTaskDataEntries,editCompletion,clockOutRoomOrder,finishClockOut,addCalendarCompletions,completionUndoPlan,applyCompletionUndo,sharedHistoricalAward,sharedHistoricalReferences,completionTitleSnapshot,editCompletionTitle,completionDateSelection,bulkCompletionDate,perQuest,attemptTitle,planArchive,applyArchive});
+  return Object.freeze({completionFamilies,taskTimeFamilies,roomLastCleaning,dailyTime,dailySessionView,dailyTimeEditSnapshot,editDailyTime,dailyGroupPlan,assignDailyGroup,clearDailyGroup,dailyGroupAvailable,manualTimePlan,assignManualDailyTime,summarize,summarizeDay,validDay,completionDay,eventDay,todayDay,plusDay,plusMonths,selectCompletionRows,completionArchiveView,selectTimeCredits,creditedPerson,ownerAccount,sameOwner,taskDataCategory,isOlderOneOff,olderOneOffStats,sortTaskDataEntries,editCompletion,clockOutRoomOrder,finishClockOut,addCalendarCompletions,completionUndoPlan,applyCompletionUndo,sharedHistoricalAward,sharedHistoricalReferences,completionTitleSnapshot,editCompletionTitle,completionDateSelection,bulkCompletionDate,perQuest,attemptTitle,planArchive,applyArchive});
 });

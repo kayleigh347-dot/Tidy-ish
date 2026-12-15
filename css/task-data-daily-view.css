@@ -116,3 +116,10 @@
 
 .data-clock-session{min-width:0;max-width:100%;margin:8px 0}
 .data-clock-session select{box-sizing:border-box;width:100%;min-width:0;min-height:44px;background:#362943;color:#f7f4fc;font-size:1rem}
+
+/* Parent headings are context, not additional completion or duration rows. */
+.task-data-rebuild .data-task-family{display:grid;gap:4px;margin:8px 0 12px;min-width:0}
+.task-data-rebuild .data-family-heading{display:grid;gap:2px;padding:7px 9px;background:#352343;border-radius:8px;overflow-wrap:anywhere}
+.task-data-rebuild .data-family-heading strong{color:#f2e8fc}
+.task-data-rebuild .data-family-heading span{font-size:.78rem;color:#cbbbdc}
+.task-data-rebuild .data-task-children{min-width:0;margin-inline-start:8px;padding-inline-start:6px;border-inline-start:2px solid #73558a;gap:4px}
