@@ -2256,6 +2256,7 @@ function taskEditor(original=null,template=false,mode='task',recentMatch=null){
  const quick=creating&&mode==='task'&&['room','doing'].includes(route);
  const suggestSavedTasks=creating&&mode==='task';
  const t=M.clone(original||M.task({room:recentMatch?.room??(['room','focus','clearway','doing-focus'].includes(route)?roomId:rooms()[0]?.id||''),doing:route==='doing'&&doingTab==='doing',needsDone:route==='doing'&&doingTab==='attention',side:route==='side'||route==='room'&&tab==='side',sideKind:sideTab==='all'?'organisation':sideTab}));
+ const applyTarget=original&&!template?M.clone(L.editableLinkedTemplate(board,t)):null;
  const heading=template?(t.title?'Edit reusable task':'Add reusable task'):(t.title?'Edit task':'Add task');
  const tabBar=creating?taskEditorTabs(mode):'';
  if(creating&&mode==='saved'){
@@ -2272,7 +2273,7 @@ function taskEditor(original=null,template=false,mode='task',recentMatch=null){
  const commonTools=F().tools.map(tool=>check(tool,'tool',selectedTools.includes(tool),`value="${esc(tool)}"`)).join('');
  const warningSettings=detail('Warning indicator · optional',`${check('Show a warning for this task','warningEnabled',t.warningEnabled)}<p class="small">Green stays on Home only. Due warnings also appear in the top bar and follow the task through household sync.</p><div class="columns">${field('First due date','warningFirstDue',t.warningFirstDue,'date')}${field('Repeat after completion (days; 0 = do not repeat)','warningRepeatDays',Number(t.warningRepeatDays)||0,'number','min="0" max="3650" step="1"')}</div><p class="small">Completion clears the warning. Set a repeat interval to make it due again after that many days; 0 leaves it clear until you set a new due date.</p><div class="warning-stage-fields"><strong>Escalate after due · days overdue</strong><div class="columns">${field('Amber','warningAmberDays',Number(t.warningAmberDays)||1,'number','min="1" max="3650" step="1"')}${field('Red','warningRedDays',Number(t.warningRedDays)||2,'number','min="2" max="3650" step="1"')}${field('Flashing red','warningFlashingDays',Number(t.warningFlashingDays)||3,'number','min="3" max="3650" step="1"')}</div></div>`);
  const more=detail('More options',check('Remind me when I open the app','openingReminder',t.openingReminder===true)+'<p class="small">Reminds on opening until completed, at most every 30 minutes.</p>'+area('Tools — one per line','tools',t.tools)+field('Custom tool (optional)','customTool','')+check('Add to Tools List','saveCustomTool')+(commonTools?detail('Common Tools',`<div class="compact-tools">${commonTools}</div>`):'')+area('Notes','notes',t.notes)+`<div class="columns">${quick?'':field('Estimated time','estimate',t.estimate,'number','min="0" max="100000" step="any"')}${field('Priority (1 highest, 5 lowest)','priority',t.priority,'number','min="1" max="5"')}</div>`+field('Physical effort','effort',t.effort)+field('Check interval (days; 0 = as needed)','checkDays',Number(t.checkDays)||0,'number','min="0" max="3650" step="1"')+select('How to suggest','conditionMode', [['as-needed','As needed'],['check','Reminder to check'],['condition','Inspect condition before doing']],t.conditionMode||'as-needed')+`<div class="memory-suggestion-setting">${check('Show in “What should I do?” suggestions','showInSuggestions',t.showInSuggestions!==false)}<p class="small">Shared with everyone in this household.</p></div><div class="columns">${field('Priority ranking weight','rankPriorityWeight',t.rankPriorityWeight??1,'number','min="0" max="10" step="0.25"')}${field('Last-done ranking weight','rankRecencyWeight',t.rankRecencyWeight??1,'number','min="0" max="10" step="0.25"')}${field('Mess ranking weight','rankMessWeight',t.rankMessWeight??1,'number','min="0" max="10" step="0.25"')}</div>`+warningSettings+area('Search tags (comma or line separated)','tags',(Array.isArray(t.tags)?t.tags:[]).join(', '))+select('Task type','taskType',[['cleaning','Cleaning'],['organising','Organising'],['maintenance','Maintenance'],['other','Other'],...(!['cleaning','organising','maintenance','other'].includes(t.taskType)?[[t.taskType,t.taskType]]:[])],t.taskType||'cleaning')+(!creating||template?'<div hidden>'+field('Legacy due date','dueDate',t.dueDate,'date')+'</div>':'')+assigneeField(t)+field('Area','area',t.area)+select('Side task tab','sideKind',sideChoices().filter(([id])=>id!=='all'),t.sideKind)+`<label class="field">Attach image<input type="file" name="image" accept="image/png,image/jpeg,image/webp,image/gif"></label><p class="small">Task photos are shared with your household when connected. Maximum 2 MB per image.</p>${t.image?`<img class="attachment" src="${safeImage(t.image)}" alt="Current attachment">${check('Remove image','removeImage')}`:''}${M.repeat(t)?'<p class="small">Existing repeat frequency is preserved for recommendations.</p>':''}`);
- dialog(heading,(original?taskEditUndoButton(t.id,template):'')+core,async(fd)=>{
+ dialog(heading,(original?taskEditUndoButton(t.id,template):'')+core+libraryApplyCheckbox(applyTarget),async(fd)=>{
   const names=String(fd.get('children')||'').split('\n').map(x=>x.trim()).filter(Boolean);
   const updated=M.reconcileChildren(t.children,names);
   const ids=new Set(updated.map(c=>c.id));updated.forEach(c=>{if(c.parentId&&!ids.has(c.parentId))c.parentId=''});
@@ -2302,6 +2303,7 @@ function taskEditor(original=null,template=false,mode='task',recentMatch=null){
   }
   if(!saved.title)throw Error('Enter a task name.');
   if(board.features.browserSync&&original&&t.side!==saved.side)throw Error('Moving a shared task between Tasks and Side tasks is for a later stage. Keep its category to preserve the shared identity.');
+   const apply=fd.has('applyToLibrary');if(apply&&!confirmLibraryEdit(t,saved,applyTarget))return;
    const focusSelection=creating&&taskTitleSuggestionState?.focusSession;
    if(change(b=>{
    const editBefore=original&&(template?b.features.templates:b.tasks).find(x=>x.id===t.id),editOrder=b.doingOrder.slice();
@@ -2310,10 +2312,11 @@ function taskEditor(original=null,template=false,mode='task',recentMatch=null){
    if(template){const at=b.features.templates.findIndex(x=>x.id===t.id);const duplicate=L?.duplicateSaved(b,saved,t.id);if(duplicate&&(at<0||saved.title!==t.title||saved.room!==t.room||saved.side!==t.side))throw Error('A saved task with that name already exists in this room. Merge the existing entries instead.');if(at>=0)b.features.templates[at]=saved;else b.features.templates.unshift(saved);}
    else{const at=b.tasks.findIndex(x=>x.id===t.id);if(at<0)M.add(b,saved);else b.tasks[at]=saved;const order=b.doingOrder.filter(x=>x!==saved.id);b.doingOrder=saved.doing?(t.doing&&at>=0?b.doingOrder:[saved.id,...order]):order;}
    if(editBefore)M.recordTaskEdit(b,editBefore,saved,template,Date.now(),editOrder);
+   if(apply)L.applyLibraryEdit(b,t,saved,applyTarget,M);
    if(creating&&!template&&fd.has('addToLibrary'))L.saveAddedToLibrary(b,saved.id,taskTitleSuggestionState?.selectedRecentId||'',M);
    if(fd.has('saveCustomTool')&&!b.features.tools.some(tool=>tool.toLowerCase()===customTool.toLowerCase()))b.features.tools.push(customTool);
   })){
-   closeDialog(true);notice('Task saved');
+   closeDialog(true);notice(apply?'Task and reusable definition saved':'Task saved');
    if(focusSelection&&route==='focus'&&Q.get()===focusSelection&&saved.room===focusSelection.room)Q.selectExisting(saved.id,focusSelection);
   }
   },{saveLabel:creating?'Add task':'Save',afterSave:quick?'<div hidden>'+more+'</div>':more});
@@ -2322,6 +2325,14 @@ function taskEditor(original=null,template=false,mode='task',recentMatch=null){
  }
 }
 
+function libraryApplyCheckbox(target){
+ return target?'<div class="card">'+check('Apply changes to library task','applyToLibrary',false)+'<p class="small">Updates the reusable definition for future uses. Room, Doing Now, assignment, reminders and schedule stay separate.</p></div>':'';
+}
+function confirmLibraryEdit(before,after,expected){
+ const plan=L.planApplyLibraryEdit(board,before,after,expected,M);
+ if(!plan.fields.length)throw Error('No reusable changes to apply. Untick Apply changes to library task to save this room copy only.');
+ return window.confirm('Update saved library task “'+plan.before.title+'”?\n\nThis also changes the reusable definition for future uses, not existing room copies. Completion history, points and timers remain unchanged.\n\nChanged reusable fields: '+plan.fields.join(', ')+'.\n\nConfirm to save both, or Cancel to keep editing.');
+}
 function taskEditUndoButton(id,template=false){
  const entry=M.taskEditUndoEntry(board,id,template);return entry?button('Undo last edit','undo-task-edit',id,'ghost','data-template="'+(template?'true':'false')+'" data-edit-token="'+esc(entry.token)+'"'):'';
 }
@@ -2341,7 +2352,18 @@ function editTaskMessImpact(id){
  },{saveLabel:'Save mess impact'});
 }
 function assigneeField(t){const people=window.TidySharing?.people()||[];return people.length?select('Assigned to','assignedUserId',[['','Anyone'],...people.map(p=>[p.id,p.name]),...(t.assignedUserId&&!people.some(p=>p.id===t.assignedUserId)?[[t.assignedUserId,t.assigned||'Current assignment']]:[])],t.assignedUserId):field('Assigned to','assigned',t.assigned);}
-function childEditor(t,c=null,parent=''){if(!t)return;const opened=M.clone(t),original=c?M.clone(c):M.child({parentId:parent});dialog(c?'Edit subtask':'Add subtasks',taskEditUndoButton(t.id)+area(c?'Subtask name':'Subtask names — one per line','title',original.title)+area('Tools','tools',original.tools)+area('Notes','notes',original.notes)+field('Estimated time','estimate',original.estimate,'number','min="0" step="any"')+field('Sorting follow-up (optional)','followupTitle',original.followupTitle)+'<p class="small">When this leaf subtask is completed, add the named sorting task to its room. Leave blank for none.</p>',fd=>{const names=String(fd.get('title')).split('\n').map(x=>x.trim()).filter(Boolean);if(!names.length)throw Error('Enter a subtask name.');if(change(b=>{const root=b.tasks.find(x=>x.id===t.id);if(!root||JSON.stringify(root)!==JSON.stringify(opened)||(typeof pendingExternal!=='undefined'&&pendingExternal))throw Error('Task changed. Reopen the editor.');const before=M.clone(root);if(c){Object.assign(root.children.find(x=>x.id===c.id),{title:names[0],tools:String(fd.get('tools')),notes:String(fd.get('notes')),estimate:(TIME.durationMinutes(fd.get('estimateHours'),fd.get('estimate'),100000)??0),followupTitle:String(fd.get('followupTitle'))});}else root.children.push(...names.map(title=>M.child({title,parentId:parent,tools:String(fd.get('tools')),notes:String(fd.get('notes')),estimate:(TIME.durationMinutes(fd.get('estimateHours'),fd.get('estimate'),100000)??0),followupTitle:String(fd.get('followupTitle'))})));root.wasParent=true;M.recordTaskEdit(b,before,root); })){openTasks.add(t.id);closeDialog(true);render();}});}
+function childEditor(t,c=null,parent=''){
+ if(!t)return;const opened=M.clone(t),original=c?M.clone(c):M.child({parentId:parent}),applyTarget=M.clone(L.editableLinkedTemplate(board,opened));
+ dialog(c?'Edit subtask':'Add subtasks',taskEditUndoButton(t.id)+area(c?'Subtask name':'Subtask names — one per line','title',original.title)+area('Tools','tools',original.tools)+area('Notes','notes',original.notes)+field('Estimated time','estimate',original.estimate,'number','min="0" step="any"')+field('Sorting follow-up (optional)','followupTitle',original.followupTitle)+'<p class="small">When this leaf subtask is completed, add the named sorting task to its room. Leave blank for none.</p>'+libraryApplyCheckbox(applyTarget),fd=>{
+  const names=String(fd.get('title')).split('\n').map(x=>x.trim()).filter(Boolean);if(!names.length)throw Error('Enter a subtask name.');
+  const updated=M.clone(opened),fields={tools:String(fd.get('tools')),notes:String(fd.get('notes')),estimate:(TIME.durationMinutes(fd.get('estimateHours'),fd.get('estimate'),100000)??0),followupTitle:String(fd.get('followupTitle'))};
+  if(c){const target=updated.children.find(x=>x.id===c.id);if(!target)throw Error('Subtask is unavailable.');Object.assign(target,fields,{title:names[0]});}
+  else updated.children.push(...names.map(title=>M.child({title,parentId:parent,...fields})));
+  updated.wasParent=true;
+  const apply=fd.has('applyToLibrary');if(apply&&!confirmLibraryEdit(opened,updated,applyTarget))return;
+  if(change(b=>{const root=b.tasks.find(x=>x.id===t.id);if(!root||JSON.stringify(root)!==JSON.stringify(opened)||(typeof pendingExternal!=='undefined'&&pendingExternal))throw Error('Task changed. Reopen the editor.');const before=M.clone(root);root.children=updated.children;root.wasParent=true;M.recordTaskEdit(b,before,root);if(apply)L.applyLibraryEdit(b,opened,root,applyTarget,M);})){openTasks.add(t.id);closeDialog(true);render();}
+ });
+}
 function pageKey(){return `${route}:${roomId}:${tab}:${doingTab}`;}
 function questEstimateMs(item){const minutes=Q?.estimate?.(item,board)??TIME.suggested(board,item);return Math.round(minutes*60000);}
 function hasTimedAttempt(item){return TIME.hasAttempt(item);}

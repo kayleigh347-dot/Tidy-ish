@@ -337,6 +337,68 @@ function undoSavedMerge(board,id,M){
  board.features.hiddenTemplates=[...new Set([...(board.features.hiddenTemplates||[]),...(undo.hidden||[])])];
 }
 function linkedTemplate(board,t){return (board.features?.templates||[]).find(x=>{const lineage=savedLineage(x);return lineage.sourceIds.has(t.id)||lineage.sourceIds.has(t._sharedId)||lineage.templateIds.has(t.templateId);})||null;}
+// Only an explicit, unique, current saved-definition link authorises propagation.
+const APPLY_FIELDS=['title','tools','notes','estimate','priority','effort','messImpact','area','checkDays','conditionMode','showInSuggestions','rankPriorityWeight','rankRecencyWeight','rankMessWeight','tags','taskType','image','imageShared'];
+const APPLY_CHILD_FIELDS=['title','tools','notes','estimate','followupTitle','oneOff'];
+const applyEqual=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+const applicable=t=>t&&!t.archived&&!t.householdDeleted&&!t.mergedInto&&!t.generatedFrom&&!t.scheduleMakerManaged&&!t.tidyScheduleV3&&!t.occasionKind&&!t.littleOften&&!t.careTask&&!String(t.id).startsWith('tidy-care:');
+function editableLinkedTemplate(board,t){
+ if(!applicable(t))return null;
+ const matches=(board.features.templates||[]).filter(x=>{const l=savedLineage(x);return l.templateIds.has(t.templateId)||l.sourceIds.has(t.id)||l.sourceIds.has(t._sharedId);});
+ if(matches.length!==1)return null;
+ const def=matches[0];
+ if(!applicable(def)||def.mergedSavedDefinitions?.length||def.mergedSavedSourceIds?.length||board.features.hiddenTemplates.includes(def.id)||!!t.side!==!!def.side)return null;
+ return def;
+}
+function childPathIndex(root){
+ const rows=root.children||[],byId=new Map(rows.map(c=>[c.id,c])),byPath=new Map(),paths=new Map();
+ if(byId.size!==rows.length)throw Error('Subtask identities need review. Edit the saved task directly.');
+ function path(c,seen=new Set()){
+  if(seen.has(c.id))throw Error('Subtask nesting needs review.');
+  const parent=c.parentId&&c.parentId!==root.id?byId.get(c.parentId):null;
+  if(c.parentId&&c.parentId!==root.id&&!parent)throw Error('Subtask nesting needs review.');
+  return [...(parent?path(parent,new Set([...seen,c.id])):[]),String(c.title)];
+ }
+ for(const c of rows){const key=JSON.stringify(path(c));if(byPath.has(key))throw Error('Multiple subtasks have the same name and parent. Edit the saved task directly.');byPath.set(key,c);paths.set(c.id,key);}
+ return {byId,byPath,paths};
+}
+function planApplyLibraryEdit(board,before,after,expected,M){
+ const current=editableLinkedTemplate(board,before);
+ if(!current||!expected||!applyEqual(current,expected))throw Error('The linked saved task changed or is unavailable. Reopen the editor.');
+ const next=M.clone(current),labels=[];
+ const copyChanges=(old,edited,target,keys)=>{let changed=false;for(const k of keys){if(applyEqual(old[k],edited[k])||applyEqual(target[k],edited[k]))continue;if(edited[k]===undefined)delete target[k];else target[k]=M.clone(edited[k]);changed=true;}return changed;};
+ for(const key of APPLY_FIELDS)if(copyChanges(before,after,next,[key]))labels.push(key);
+ const oldChildren=before.children||[],newChildren=after.children||[],shape=t=>(t.children||[]).map(c=>[c.id,c.parentId||'']);
+ const structural=!applyEqual(shape(before),shape(after));
+ const childChanged=structural||oldChildren.some(c=>{const n=newChildren.find(x=>x.id===c.id);return !n||APPLY_CHILD_FIELDS.some(k=>!applyEqual(c[k],n[k]));});
+ if(childChanged){
+  const old=childPathIndex(before),saved=childPathIndex(current),edited=childPathIndex(after);
+  if(old.byPath.size!==saved.byPath.size||[...old.byPath.keys()].some(k=>!saved.byPath.has(k)))throw Error('Room and saved subtasks differ. Edit the saved task directly, or untick Apply to library task.');
+  const mapping=new Map(oldChildren.map(c=>[c.id,saved.byPath.get(old.paths.get(c.id)).id]));
+  for(const c of newChildren)if(!mapping.has(c.id))mapping.set(c.id,M.uid());
+  const savedById=new Map(next.children.map(c=>[c.id,c]));
+  const updated=newChildren.map(c=>{
+   const prev=old.byId.get(c.id),id=mapping.get(c.id);
+   const target=prev?savedById.get(id):M.child({id});
+   if(prev)copyChanges(prev,c,target,APPLY_CHILD_FIELDS);
+   else for(const k of APPLY_CHILD_FIELDS)if(c[k]!==undefined)target[k]=M.clone(c[k]);
+   if(structural)target.parentId=c.parentId&&c.parentId!==after.id?mapping.get(c.parentId)||'':'';
+   return target;
+  });
+  const candidate=structural?updated:next.children;
+  if(!applyEqual(current.children,candidate)){next.children=candidate;if(structural)next.wasParent=next.wasParent||candidate.length>0;labels.push('subtasks');}
+ }
+ if(labels.includes('title')&&duplicateSaved(board,next,next.id))throw Error('A saved task with that name already exists. Nothing was changed.');
+ return {before:M.clone(current),after:next,fields:labels};
+}
+function applyLibraryEdit(board,before,after,expected,M,now=Date.now()){
+ const plan=planApplyLibraryEdit(board,before,after,expected,M);
+ if(!plan.fields.length)return false;
+ const i=board.features.templates.findIndex(x=>x.id===plan.before.id);
+ board.features.templates[i]=plan.after;
+ M.recordTaskEdit(board,plan.before,plan.after,true,now);
+ return true;
+}
 function matchesLibrary(t,opts){return (opts.room==='all'||t.room===opts.room)&&(opts.priority==='all'||Number(t.priority)===Number(opts.priority))&&(!opts.tag||tags(t).some(tag=>fold(tag)===fold(opts.tag)))&&scoring(t,opts.query)>0;}
 function libraryRows(board,options={}){
  const opts={room:'all',priority:'all',tag:'',query:'',...options},now=new Date(opts.now??Date.now()).getTime();if(!Number.isFinite(now))throw Error('Invalid library reference date.');
@@ -549,5 +611,5 @@ function activateSavedBatch(board,ids,room,M){
  for(const id of selected)if(!board.features.templates.some(t=>t.id===id&&t.room===room)||board.features.hiddenTemplates.includes(id))throw Error('A selected saved task is no longer available. Nothing was added.');
  return selected.map(id=>applySavedActivation(board,savedActivationPlan(board,id,room,M),room,false,M));
 }
-return Object.freeze({catalogue,availableTags,suggestion,addSuggestion,kindAllowed,scoring,matchSavedTask,autocompleteSavedTasks,librarySearchMatches,isDoLaterTask,selectDoLaterTask,draftFromSavedTask,findDuplicateTask,hasActiveDuplicate,prepareNewTask,isCustomTask,duplicateSaved,savedDuplicateGroups,recommendedSavedSurvivor,reviewDuplicateGroups,savedLineage,savedHistory,previewSavedMerge,mergeSaved,undoSavedMerge,linkedTemplate,libraryRows,roomSavedRows,attentionStatus,savedAttention,roomAttention,wholeTaskLast,sortSavedAttention,savedSubsectionGroups,savedSubsectionNames,setSavedSubsection,libraryRemovedRows,undoLibraryRemoval,restoreHiddenSaved,hideCustom,hideSaved,saveCustom,saveFromTask,saveAddedToLibrary,removeSaved,activateSaved,savedActivationPlan,activateSavedBatch,SUGGESTIONS});
+return Object.freeze({catalogue,availableTags,suggestion,addSuggestion,kindAllowed,scoring,matchSavedTask,autocompleteSavedTasks,librarySearchMatches,isDoLaterTask,selectDoLaterTask,draftFromSavedTask,findDuplicateTask,hasActiveDuplicate,prepareNewTask,isCustomTask,duplicateSaved,savedDuplicateGroups,recommendedSavedSurvivor,reviewDuplicateGroups,savedLineage,savedHistory,previewSavedMerge,mergeSaved,undoSavedMerge,linkedTemplate,editableLinkedTemplate,planApplyLibraryEdit,applyLibraryEdit,libraryRows,roomSavedRows,attentionStatus,savedAttention,roomAttention,wholeTaskLast,sortSavedAttention,savedSubsectionGroups,savedSubsectionNames,setSavedSubsection,libraryRemovedRows,undoLibraryRemoval,restoreHiddenSaved,hideCustom,hideSaved,saveCustom,saveFromTask,saveAddedToLibrary,removeSaved,activateSaved,savedActivationPlan,activateSavedBatch,SUGGESTIONS});
 });
