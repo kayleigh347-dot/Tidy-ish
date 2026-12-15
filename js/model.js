@@ -155,7 +155,7 @@
   function features() {
     return {
       cleaningSessions:[],
-      items:[],wins:[],completionSummaries:[],templates:[],hiddenTemplates:[],hiddenCustomLibraryIds:[],customLibraryRemovals:[],
+      items:[],wins:[],completionSummaries:[],templates:[],hiddenTemplates:[],hiddenCustomLibraryIds:[],customLibraryRemovals:[],taskEditUndos:[],
       laundry:[{slot:1,route:'',step:0,selected:false}],laundryCycleVersion:1,customLaundryCycles:[],customLaundryLoads:[],careDefinitions:[],
       wash:'Put a load on',railTransfer:'Put out washing',dryerTransfer:'Put in dryer',
       railFinish:'Move dry clothes from rail',dryerFinish:'Empty dryer',
@@ -211,6 +211,68 @@
     }
     return result;
   }
+
+  // Device-local, household/profile-scoped inverse patches. Never replay an
+  // old task snapshot over new completions, timers, notes or shared edits.
+  const EDIT_UNDO_MS=86400000;
+  const EDIT_ROOT_FIELDS=['title','room','side','sideKind','doing','needsDone','tools','notes','estimate','priority','effort','messImpact','assigned','assignedUserId','area','image','imageShared','checkDays','conditionMode','showInSuggestions','rankPriorityWeight','rankRecencyWeight','rankMessWeight','tags','taskType','dueDate','openingReminder','warningEnabled','warningFirstDue','warningRepeatDays','warningAmberDays','warningRedDays','warningFlashingDays','warningLastCompletedAt','warningNextDue','wasParent'];
+  const EDIT_CHILD_FIELDS=['title','tools','notes','estimate','followupTitle','oneOff'];
+  const EDIT_STATE_FIELDS=['done','startedAt','elapsed','_completionIds','_finishState','_cycle','completedAt','nextDue','undoChildren','archived','mergedInto','householdDeleted','paused','pauseUntil','warningLastCompletedAt','warningNextDue'];
+  const editScope=b=>{const s=b.features.browserSync;return JSON.stringify(s?['shared',s.project||s.projectRef||'',s.account||'',s.house||'']:['local',b.features.displayName||'']);};
+  const editTime=(r,now)=>Number.isSafeInteger(r?.at)&&r.at>0&&r.at<=now&&now-r.at<EDIT_UNDO_MS;
+  const editEqual=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+  const editValue=(t,k)=>Object.hasOwn(t,k)&&t[k]!==undefined?[clone(t[k])]:[];
+  const editFields=(a,b,keys)=>keys.map(k=>({key:k,before:editValue(a,k),after:editValue(b,k)})).filter(p=>!editEqual(p.before,p.after));
+  const editChildShape=t=>(t.children||[]).map(c=>[c.id,c.parentId||'']);
+  const editChildren=t=>(t.children||[]).map(c=>{const copy=clone(c);delete copy.syncUpdatedAt;return copy;});
+  const editState=t=>EDIT_STATE_FIELDS.map(k=>editValue(t,k));
+  const editEvidence=(b,ids)=>JSON.stringify([(b.features.wins||[]).filter(w=>ids.includes(w.taskId)||ids.includes(w.rootId)).map(w=>[w.id,w.taskId,w.rootId,w.at,w.points]).sort((a,b)=>String(a[0]).localeCompare(String(b[0]))),(b.features.questTimings||[]).filter(w=>ids.includes(w.taskId)).map(w=>[w.id,w.taskId,w.at,w.durationMs,w.completionWinIds]).sort((a,b)=>String(a[0]).localeCompare(String(b[0])))]);
+  const editTarget=(b,id,template)=> (template?b.features.templates:b.tasks).find(t=>t.id===id);
+  const editableUndoTarget=t=>!!t&&!t.archived&&!t.mergedInto&&!t.householdDeleted&&!t.generatedFrom&&!t.scheduleMakerManaged&&!t.tidyScheduleV3&&!t.occasionKind&&!t.littleOften&&!String(t.id).startsWith('tidy-care:');
+  function taskEditUndoEntry(b,id,template=false,now=Date.now()){
+    const rows=b.features.taskEditUndos||[];
+    return rows.find(r=>r?.id===id&&r.template===template&&r.scope===editScope(b)&&editTime(r,now)&&editableUndoTarget(editTarget(b,id,template)))||null;
+  }
+  function recordTaskEdit(b,before,after,template=false,now=Date.now(),oldOrder=b.doingOrder){
+    if(!editableUndoTarget(before)||!editableUndoTarget(after)||before.id!==after.id)return false;
+    if(!Number.isSafeInteger(now)||now<=0)throw Error('Invalid edit time.');
+    const structural=!editEqual(editChildShape(before),editChildShape(after)),root=editFields(before,after,EDIT_ROOT_FIELDS).filter(p=>structural||p.key!=='wasParent');
+    const children=structural?[]:(before.children||[]).map(c=>({id:c.id,fields:editFields(c,after.children.find(x=>x.id===c.id),EDIT_CHILD_FIELDS)})).filter(c=>c.fields.length);
+    if(!root.length&&!children.length&&!structural)return false;
+    const ids=[...new Set([after.id,...before.children.map(c=>c.id),...after.children.map(c=>c.id)])];
+    const guarded=structural||root.some(p=>['room','side','sideKind','warningEnabled','warningFirstDue','warningRepeatDays','warningAmberDays','warningRedDays','warningFlashingDays','warningNextDue','warningLastCompletedAt','dueDate','doing','needsDone','wasParent'].includes(p.key));
+    const entry={id:after.id,template,scope:editScope(b),at:now,token:uid(),root,children,shape:editChildShape(after),...(guarded?{state:editState(after),ids,evidence:editEvidence(b,ids)}:{}),...(structural?{structure:{before:editChildren(before),after:editChildren(after)}}:{}),...(root.some(p=>p.key==='doing')?{oldOrder:oldOrder.indexOf(after.id),newDoing:b.doingOrder.includes(after.id)}:{})};
+    b.features.taskEditUndos=[...(b.features.taskEditUndos||[]).filter(r=>editTime(r,now)&&!(r.id===entry.id&&r.template===template&&r.scope===entry.scope)),entry];return true;
+  }
+  function undoTaskEdit(b,id,template,token,now=Date.now()){
+    const entry=taskEditUndoEntry(b,id,template,now),t=editTarget(b,id,template);
+    if(!entry||entry.token!==token)throw Error('This edit is no longer available to undo.');
+    if(!Array.isArray(entry.root)||!Array.isArray(entry.children)||!editEqual(editChildShape(t),entry.shape))throw Error('Subtasks changed after this edit. Nothing was undone.');
+    if(entry.state&&(!Array.isArray(entry.ids)||!editEqual(editState(t),entry.state)||editEvidence(b,entry.ids)!==entry.evidence))throw Error('This task has changed or recorded new activity. Nothing was undone.');
+    const patches=[];
+    const verify=(item,fields,allowed)=>{
+      if(!item||!Array.isArray(fields)||new Set(fields.map(p=>p.key)).size!==fields.length||fields.some(p=>!allowed.includes(p.key)||!Array.isArray(p.before)||p.before.length>1||!Array.isArray(p.after)||p.after.length>1||!editEqual(editValue(item,p.key),p.after)))throw Error('An edited field changed again. Nothing was undone.');
+      patches.push([item,fields]);
+    };
+    verify(t,entry.root,EDIT_ROOT_FIELDS);
+    for(const row of entry.children)verify(t.children.find(c=>c.id===row.id),row.fields,EDIT_CHILD_FIELDS);
+    if(entry.structure){
+      // Shared ordinary child identity retirement is not safely reversible yet.
+      if(!template&&b.features.browserSync)throw Error('Undo of shared subtask additions/removals is not available yet. No records changed.');
+      const {before,after}=entry.structure;
+      if(!Array.isArray(before)||!Array.isArray(after)||!editEqual(editChildren(t),after)||before.some(c=>c.startedAt)||t.startedAt)throw Error('Subtask state changed or a timer is running. Nothing was undone.');
+      const used=new Set((template?b.features.templates:b.tasks).filter(x=>x.id!==id).flatMap(x=>[x.id,...(x.children||[]).map(c=>c.id)]));
+      if(before.some(c=>!c.id||c.id===id||used.has(c.id))||new Set(before.map(c=>c.id)).size!==before.length)throw Error('A subtask identity is already in use. Nothing was undone.');
+    }
+    if(Object.hasOwn(entry,'oldOrder')&&(!Number.isInteger(entry.oldOrder)||b.doingOrder.includes(id)!==entry.newDoing))throw Error('Doing Now selection changed. Nothing was undone.');
+    const oldRoom=entry.root.find(p=>p.key==='room')?.before[0];if(oldRoom&&!b.rooms.some(r=>r.id===oldRoom&&!r.archived))throw Error('The original room is no longer available.');
+    for(const [item,fields] of patches)for(const p of fields){if(p.before.length)item[p.key]=clone(p.before[0]);else delete item[p.key];}
+    if(entry.structure)t.children=clone(entry.structure.before);
+    if(Object.hasOwn(entry,'oldOrder')){b.doingOrder=b.doingOrder.filter(x=>x!==id);if(entry.oldOrder>=0)b.doingOrder.splice(Math.min(entry.oldOrder,b.doingOrder.length),0,id);}
+    b.features.taskEditUndos=b.features.taskEditUndos.filter(r=>r.token!==token);
+    return true;
+  }
+
   function unique(records,used,label) {
     for (const r of records) {
       if (!isObject(r) || typeof r.id!=='string' || !r.id.trim() || used.has(r.id))
@@ -569,7 +631,7 @@
       b.features.laundryCycleVersion=1;
     }
     if(b.features.railFinish==='Put away clothes on rail')b.features.railFinish='Move dry clothes from rail';
-    for(const name of ['items','wins','completionSummaries','templates','hiddenTemplates','hiddenCustomLibraryIds','customLibraryRemovals','laundry','customLaundryCycles','customLaundryLoads','careDefinitions','routines','tools','focusSessions','sideTabs','locationTabs','locationAreas','locationEntries','locationMoves','locationTrash','uniformSteps','questTimings','taskDataArchives','dailyLogRecords','dailyLogRewashes','gifts','giftPeople'])
+    for(const name of ['items','wins','completionSummaries','templates','hiddenTemplates','hiddenCustomLibraryIds','customLibraryRemovals','taskEditUndos','laundry','customLaundryCycles','customLaundryLoads','careDefinitions','routines','tools','focusSessions','sideTabs','locationTabs','locationAreas','locationEntries','locationMoves','locationTrash','uniformSteps','questTimings','taskDataArchives','dailyLogRecords','dailyLogRewashes','gifts','giftPeople'])
       if(!Array.isArray(b.features[name]))throw Error(`Invalid saved ${name}; original saved data preserved.`);
     validateOrganiser(b.features.organiser);
     validateRoutineDefinitions(b.features);
@@ -1044,7 +1106,7 @@
   }
   function doing(b){const withheld=new Set(b.features.focusSessions.filter(s=>(s.resetIds||[]).some(id=>b.tasks.some(t=>t.id===id&&!t.done))).flatMap(s=>s.taskIds||[]));return b.doingOrder.map(id=>b.tasks.find(t=>t.id===id&&t.doing&&!t.archived&&!paused(t)&&!withheld.has(id))).filter(Boolean);}
   function move(b,id,to,doingView=false){const list=doingView?b.doingOrder:b.tasks.map(t=>t.id);const from=list.indexOf(id),target=to==='first'?0:to==='last'?list.length-1:list.indexOf(to);if(from<0||target<0)return;list.splice(from,1);list.splice(target,0,id);if(doingView)b.doingOrder=list;else b.tasks=list.map(id=>b.tasks.find(t=>t.id===id));}
-  return {id:ID,uid,clone,date,plus,months,board,features,task,child,reconcileChildren,normalize,paused,time,forgottenTaskTimer,discardForgottenTaskTimers,repeat,next,
+  return {id:ID,uid,clone,date,plus,months,board,features,task,child,reconcileChildren,recordTaskEdit,taskEditUndoEntry,undoTaskEdit,normalize,paused,time,forgottenTaskTimer,discardForgottenTaskTimers,repeat,next,
     cleaningActive,cleaningAction,cleaningExpire,cleaningDeadline,cleaningElapsed,cleaningDailyMs,
     taskRemovalScope,taskRemovalPlan,applyTaskRemoval,undoTaskRemoval,taskCompletionTime,taskCompletionExpiresAt,isTaskCompletionVisible,orderTaskList,orderChildList,nextTaskCompletionExpiry,
     validateOrganiser,organiserRows,organiserSave,organiserMark,organiserRemove,organiserMove,organiserOpening,
