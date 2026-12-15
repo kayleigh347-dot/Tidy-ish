@@ -90,3 +90,23 @@
 
 .add-to-library-highlight{border:2px solid #c7a4f7;border-radius:8px;padding:8px;background:#38244d;color:#fff;min-height:44px}
 #room-library-search{max-width:100%;min-width:0}
+
+/* Library-specific layout: keep the tab strip outside cards and on one row. */
+.quest-library .library-cutout-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin:4px 0 10px;padding:0;background:transparent;border:0;box-shadow:none;overflow:visible}
+.quest-library .library-cutout-tabs button{min-height:44px;min-width:0;white-space:normal;padding:5px 3px;border-radius:10px 10px 3px 3px;border:1px solid #88739f;border-bottom:3px solid #23182f;color:#fff;font-size:.85rem}
+.quest-library .library-cutout-tabs button:nth-child(1){background:#493059}
+.quest-library .library-cutout-tabs button:nth-child(2){background:#234f57}
+.quest-library .library-cutout-tabs button:nth-child(3){background:#303b6c}
+.quest-library .library-cutout-tabs button.active{border-bottom-color:#edc779;box-shadow:inset 0 -2px #edc779;font-weight:750}
+.quest-library .library-family{background:var(--saved-row-colour,#3b314c);min-width:0}
+.quest-library .library-child-tree{flex:1 1 100%;min-width:0;padding:2px 4px;margin:0;border:0;border-top:1px solid #ffffff30;background:transparent}
+.quest-library .library-child-tree summary{min-height:44px;display:flex;align-items:center;gap:4px;cursor:pointer;color:#f4eafa;font-size:.85rem}
+.quest-library .library-child-tree summary::before{content:'▸';font-size:.9rem}
+.quest-library .library-child-tree[open] summary::before{content:'▾'}
+.quest-library .library-child-tree ul{list-style:none;margin:0;padding:0 0 0 6px;border-left:2px solid #ffffff45;min-width:0}
+.quest-library .library-child-tree li{min-width:0;margin:2px 0}
+.quest-library .library-child-line{display:flex;align-items:center;justify-content:space-between;gap:4px;padding:4px 5px;background:#20162b55;border-radius:5px;overflow-wrap:anywhere;min-width:0}
+.quest-library .library-child-line>span{flex:1;min-width:0}
+.quest-library .library-child-line button{min-height:44px;min-width:44px;flex:none}
+.quest-library .library-bottom-add{display:flex;justify-content:flex-end;margin:8px 0}
+.quest-library .library-bottom-add button{min-height:44px;max-width:100%;white-space:normal}
