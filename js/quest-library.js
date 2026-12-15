@@ -225,7 +225,28 @@ function addSuggestion(board,id,M){
  M.add(board,created);return {id:created.id,added:true};
 }
 // Custom-library visibility is a projection, never a task deletion or history mutation.
-const CUSTOM_VISIBLE_MS=30*24*60*60*1000;
+const CUSTOM_VISIBLE_MS=30*24*60*60*1000,LIBRARY_UNDO_MS=24*60*60*1000;
+const removalStamp=now=>{const at=Number(now);if(!Number.isSafeInteger(at)||at<=0)throw Error('Invalid library removal date.');return at;};
+function recentRemoval(at,now){return Number.isSafeInteger(at)&&at>0&&at<=now&&now-at<LIBRARY_UNDO_MS;}
+function customWithinWindow(t,now){const created=Date.parse(t.createdAt);return t.libraryCreationUnknown===true||!Number.isFinite(created)||created>now||now-created<CUSTOM_VISIBLE_MS;}
+function libraryRemovedRows(board,kind,now=Date.now()){
+ const f=board.features,hidden=new Set(kind==='saved'?f.hiddenTemplates:f.hiddenCustomLibraryIds);
+ if(kind==='saved')return (f.templates||[]).filter(t=>hidden.has(t.id)).map(t=>({id:t.id,title:t.title,room:t.room,at:t.libraryRemovedAt,recent:recentRemoval(t.libraryRemovedAt,now)})).sort((a,b)=>(b.at||0)-(a.at||0));
+ if(kind!=='custom')throw Error('Invalid library section.');
+ const stamps=new Map((f.customLibraryRemovals||[]).map(r=>[r.id,r.at]));
+ return (board.tasks||[]).filter(t=>hidden.has(t.id)&&isCustomTask(t)&&!linkedTemplate(board,t)&&customWithinWindow(t,now)&&recentRemoval(stamps.get(t.id),now)).map(t=>({id:t.id,title:t.title,room:t.room,at:stamps.get(t.id),recent:true})).sort((a,b)=>b.at-a.at);
+}
+function undoLibraryRemoval(board,kind,id,at,now=Date.now()){
+ const row=libraryRemovedRows(board,kind,now).find(r=>r.id===id&&r.at===at&&r.recent);
+ if(!row)throw Error('This removal is no longer available to undo.');
+ if(kind==='saved')restoreHiddenSaved(board,id,at,now);
+ else{board.features.hiddenCustomLibraryIds=board.features.hiddenCustomLibraryIds.filter(x=>x!==id);board.features.customLibraryRemovals=(board.features.customLibraryRemovals||[]).filter(x=>x.id!==id);}
+}
+function restoreHiddenSaved(board,id,expected,now=Date.now()){
+ const t=(board.features.templates||[]).find(t=>t.id===id);
+ if(!t||!board.features.hiddenTemplates.includes(id)||t.libraryRemovedAt!==expected)throw Error('This hidden task changed. Reopen the library.');
+ board.features.hiddenTemplates=board.features.hiddenTemplates.filter(x=>x!==id);delete t.libraryRemovedAt;
+}
 function isCustomTask(t){
  if(!t||typeof t.id!=='string'||!String(t.title||'').trim())return false;
  if(t.archived||t.generatedFrom||t.templateId||t.scheduleMakerManaged||t.tidyScheduleV3||t.littleOften||t.dailyGrind||t.careTask||t.occasionKind||t.occasionSourceId||t.baseScheduleKey)return false;
@@ -430,7 +451,8 @@ function roomSavedRows(board,room,sort='name'){
 }
 function hideCustom(board,id,now=Date.now()){
  if(!libraryRows(board,{now}).custom.some(t=>t.id===id))throw Error('This custom library entry is no longer available.');
- board.features.hiddenCustomLibraryIds=[...new Set([...(board.features.hiddenCustomLibraryIds||[]),id])];
+ const at=removalStamp(now);board.features.hiddenCustomLibraryIds=[...new Set([...(board.features.hiddenCustomLibraryIds||[]),id])];
+ board.features.customLibraryRemovals=[...(board.features.customLibraryRemovals||[]).filter(r=>r.id!==id&&recentRemoval(r.at,at)),{id,at}];
 }
 function saveCustom(board,id,M,now=Date.now()){
  if(!libraryRows(board,{now}).custom.some(t=>t.id===id))throw Error('This custom library entry is no longer available.');
@@ -475,9 +497,10 @@ function saveAddedToLibrary(board,id,recentId,M){
  return saved;
 }
 
-function hideSaved(board,id){
- if(!(board.features.templates||[]).some(t=>t.id===id))throw Error('Saved task not found.');
- board.features.hiddenTemplates=[...new Set([...(board.features.hiddenTemplates||[]),id])];
+function hideSaved(board,id,now=Date.now()){
+ const t=(board.features.templates||[]).find(t=>t.id===id);if(!t)throw Error('Saved task not found.');
+ if((board.features.hiddenTemplates||[]).includes(id))throw Error('This task is already hidden.');
+ t.libraryRemovedAt=removalStamp(now);board.features.hiddenTemplates=[...new Set([...(board.features.hiddenTemplates||[]),id])];
 }
 function removeSaved(board,id){
  if(!(board.features.templates||[]).some(t=>t.id===id))throw Error('Saved task not found.');
@@ -526,5 +549,5 @@ function activateSavedBatch(board,ids,room,M){
  for(const id of selected)if(!board.features.templates.some(t=>t.id===id&&t.room===room)||board.features.hiddenTemplates.includes(id))throw Error('A selected saved task is no longer available. Nothing was added.');
  return selected.map(id=>applySavedActivation(board,savedActivationPlan(board,id,room,M),room,false,M));
 }
-return Object.freeze({catalogue,availableTags,suggestion,addSuggestion,kindAllowed,scoring,matchSavedTask,autocompleteSavedTasks,librarySearchMatches,isDoLaterTask,selectDoLaterTask,draftFromSavedTask,findDuplicateTask,hasActiveDuplicate,prepareNewTask,isCustomTask,duplicateSaved,savedDuplicateGroups,recommendedSavedSurvivor,reviewDuplicateGroups,savedLineage,savedHistory,previewSavedMerge,mergeSaved,undoSavedMerge,linkedTemplate,libraryRows,roomSavedRows,attentionStatus,savedAttention,roomAttention,wholeTaskLast,sortSavedAttention,savedSubsectionGroups,savedSubsectionNames,setSavedSubsection,hideCustom,hideSaved,saveCustom,saveFromTask,saveAddedToLibrary,removeSaved,activateSaved,savedActivationPlan,activateSavedBatch,SUGGESTIONS});
+return Object.freeze({catalogue,availableTags,suggestion,addSuggestion,kindAllowed,scoring,matchSavedTask,autocompleteSavedTasks,librarySearchMatches,isDoLaterTask,selectDoLaterTask,draftFromSavedTask,findDuplicateTask,hasActiveDuplicate,prepareNewTask,isCustomTask,duplicateSaved,savedDuplicateGroups,recommendedSavedSurvivor,reviewDuplicateGroups,savedLineage,savedHistory,previewSavedMerge,mergeSaved,undoSavedMerge,linkedTemplate,libraryRows,roomSavedRows,attentionStatus,savedAttention,roomAttention,wholeTaskLast,sortSavedAttention,savedSubsectionGroups,savedSubsectionNames,setSavedSubsection,libraryRemovedRows,undoLibraryRemoval,restoreHiddenSaved,hideCustom,hideSaved,saveCustom,saveFromTask,saveAddedToLibrary,removeSaved,activateSaved,savedActivationPlan,activateSavedBatch,SUGGESTIONS});
 });
