@@ -22,7 +22,7 @@ test('three short tabs outside the card, Add at top and bottom in each view, leg
 test('nested tree keeps exact parent hierarchy, escaped names, active child edit identity, no saved runtime marks',()=>{
  const c=fixture(),t=c.board.tasks[0],html=c.librarySubtaskTree(t,'custom');
  a.match(html,/First &lt;safe>.*<\/div><ul><li><div[^>]*><span>Nested child <small>Completed<\/small>/);a.match(html,/data-id="custom" data-child="custom-nested"/);a.equal((html.match(/<li>/g)||[]).length,2);
- const saved=c.librarySubtaskTree(c.board.features.templates[0],'saved');a.doesNotMatch(saved,/Completed|data-action="edit-child"/);
+ const saved=c.librarySubtaskTree(c.board.features.templates[0],'saved');a.doesNotMatch(saved,/Completed|data-action="edit-child"/);a.match(saved,/data-action="edit-saved-child"/);
  const malformed=M.task({children:[M.child({id:'a',parentId:'b',title:'A'}),M.child({id:'b',parentId:'a',title:'B'})]});a.equal((c.librarySubtaskTree(malformed,'saved').match(/<li>/g)||[]).length,2);
 });
 test('subsections, filtered rooms, and recently removed definitions stay intact',()=>{

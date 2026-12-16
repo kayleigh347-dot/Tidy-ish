@@ -399,6 +399,20 @@ function applyLibraryEdit(board,before,after,expected,M,now=Date.now()){
  M.recordTaskEdit(board,plan.before,plan.after,true,now);
  return true;
 }
+function editSavedChild(board,id,childId,expected,fields,M,now=Date.now()){
+ const root=board.features.templates.find(t=>t.id===id);
+ if(!root||!applicable(root)||board.features.hiddenTemplates.includes(id)||!expected||!applyEqual(root,expected))throw Error('The saved task changed or is unavailable. Reopen the editor.');
+ const child=root.children.find(c=>c.id===childId);
+ if(!child)throw Error('The saved subtask is no longer available.');
+ const title=String(fields.title??'').trim(),estimate=Number(fields.estimate);
+ if(!title||title.length>500||/[\r\n]/.test(title))throw Error('Enter one subtask name (up to 500 characters).');
+ if(!Number.isFinite(estimate)||estimate<0||estimate>100000)throw Error('Enter a valid estimated time.');
+ const values={title,tools:String(fields.tools??''),notes:String(fields.notes??''),estimate,followupTitle:String(fields.followupTitle??'')};
+ if(Object.keys(values).every(k=>applyEqual(child[k],values[k])))return false;
+ const before=M.clone(root);Object.assign(child,values);
+ M.recordTaskEdit(board,before,root,true,now);
+ return true;
+}
 function matchesLibrary(t,opts){return (opts.room==='all'||t.room===opts.room)&&(opts.priority==='all'||Number(t.priority)===Number(opts.priority))&&(!opts.tag||tags(t).some(tag=>fold(tag)===fold(opts.tag)))&&scoring(t,opts.query)>0;}
 function libraryRows(board,options={}){
  const opts={room:'all',priority:'all',tag:'',query:'',...options},now=new Date(opts.now??Date.now()).getTime();if(!Number.isFinite(now))throw Error('Invalid library reference date.');
@@ -611,5 +625,5 @@ function activateSavedBatch(board,ids,room,M){
  for(const id of selected)if(!board.features.templates.some(t=>t.id===id&&t.room===room)||board.features.hiddenTemplates.includes(id))throw Error('A selected saved task is no longer available. Nothing was added.');
  return selected.map(id=>applySavedActivation(board,savedActivationPlan(board,id,room,M),room,false,M));
 }
-return Object.freeze({catalogue,availableTags,suggestion,addSuggestion,kindAllowed,scoring,matchSavedTask,autocompleteSavedTasks,librarySearchMatches,isDoLaterTask,selectDoLaterTask,draftFromSavedTask,findDuplicateTask,hasActiveDuplicate,prepareNewTask,isCustomTask,duplicateSaved,savedDuplicateGroups,recommendedSavedSurvivor,reviewDuplicateGroups,savedLineage,savedHistory,previewSavedMerge,mergeSaved,undoSavedMerge,linkedTemplate,editableLinkedTemplate,planApplyLibraryEdit,applyLibraryEdit,libraryRows,roomSavedRows,attentionStatus,savedAttention,roomAttention,wholeTaskLast,sortSavedAttention,savedSubsectionGroups,savedSubsectionNames,setSavedSubsection,libraryRemovedRows,undoLibraryRemoval,restoreHiddenSaved,hideCustom,hideSaved,saveCustom,saveFromTask,saveAddedToLibrary,removeSaved,activateSaved,savedActivationPlan,activateSavedBatch,SUGGESTIONS});
+return Object.freeze({catalogue,availableTags,suggestion,addSuggestion,kindAllowed,scoring,matchSavedTask,autocompleteSavedTasks,librarySearchMatches,isDoLaterTask,selectDoLaterTask,draftFromSavedTask,findDuplicateTask,hasActiveDuplicate,prepareNewTask,isCustomTask,duplicateSaved,savedDuplicateGroups,recommendedSavedSurvivor,reviewDuplicateGroups,savedLineage,savedHistory,previewSavedMerge,mergeSaved,undoSavedMerge,linkedTemplate,editableLinkedTemplate,planApplyLibraryEdit,applyLibraryEdit,editSavedChild,libraryRows,roomSavedRows,attentionStatus,savedAttention,roomAttention,wholeTaskLast,sortSavedAttention,savedSubsectionGroups,savedSubsectionNames,setSavedSubsection,libraryRemovedRows,undoLibraryRemoval,restoreHiddenSaved,hideCustom,hideSaved,saveCustom,saveFromTask,saveAddedToLibrary,removeSaved,activateSaved,savedActivationPlan,activateSavedBatch,SUGGESTIONS});
 });

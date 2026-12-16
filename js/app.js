@@ -2015,7 +2015,7 @@ function librarySubtaskTree(t,kind){
  const row=c=>{
   if(seen.has(c.id))return '';seen.add(c.id);
   const nested=(byParent.get(c.id)||[]).map(row).join('');
-  const edit=kind==='custom'?button('Edit','edit-child',t.id,'ghost','data-child="'+esc(c.id)+'" aria-label="Edit subtask '+esc(c.title)+'"'):'';
+  const edit=['custom','saved'].includes(kind)?button('Edit',kind==='saved'?'edit-saved-child':'edit-child',t.id,'ghost','data-child="'+esc(c.id)+'" aria-label="Edit subtask '+esc(c.title)+'"'):'';
   return '<li><div class="library-child-line"><span>'+esc(c.title)+(kind!=='saved'&&c.done?' <small>Completed</small>':'')+'</span>'+edit+'</div>'+(nested?'<ul>'+nested+'</ul>':'')+'</li>';
  };
  const tree=(byParent.get('')||[]).map(row).join('')+rows.filter(c=>!seen.has(c.id)).map(row).join('');
@@ -2378,6 +2378,18 @@ function childEditor(t,c=null,parent=''){
   const apply=fd.has('applyToLibrary');if(apply&&!confirmLibraryEdit(opened,updated,applyTarget))return;
   if(change(b=>{const root=b.tasks.find(x=>x.id===t.id);if(!root||JSON.stringify(root)!==JSON.stringify(opened)||(typeof pendingExternal!=='undefined'&&pendingExternal))throw Error('Task changed. Reopen the editor.');const before=M.clone(root);root.children=updated.children;root.wasParent=true;M.recordTaskEdit(b,before,root);if(apply)L.applyLibraryEdit(b,opened,root,applyTarget,M);})){openTasks.add(t.id);closeDialog(true);render();}
  });
+}
+function savedChildEditor(id,childId){
+ const root=F().templates.find(t=>t.id===id),child=root?.children.find(c=>c.id===childId);
+ if(!root||!child||F().hiddenTemplates.includes(id))throw Error('The saved subtask is unavailable.');
+ const opened=M.clone(root);
+ dialog('Edit saved subtask',taskEditUndoButton(id,true)+field('Subtask name','title',child.title,'text','required maxlength="500"')+area('Tools','tools',child.tools||'')+area('Notes','notes',child.notes||'')+field('Estimated time','estimate',child.estimate||0,'number','min="0" max="100000" step="any"')+field('Sorting follow-up (optional)','followupTitle',child.followupTitle||'')+'<p class="small">Changes affect future uses of this saved task, not existing room copies.</p>',fd=>{
+  if(pendingExternal)throw Error('Tasks changed. Reopen the editor.');
+  const estimate=TIME.durationMinutes(fd.get('estimateHours'),fd.get('estimate'),100000);
+  if(estimate===null)throw Error('Enter a valid estimated time.');
+  const values={title:fd.get('title'),tools:fd.get('tools'),notes:fd.get('notes'),estimate,followupTitle:fd.get('followupTitle')};
+  if(change(b=>L.editSavedChild(b,id,childId,opened,values,M))){closeDialog(true);notice('Saved subtask updated.');}
+ },{saveLabel:'Save subtask'});
 }
 function pageKey(){return `${route}:${roomId}:${tab}:${doingTab}`;}
 function questEstimateMs(item){const minutes=Q?.estimate?.(item,board)??TIME.suggested(board,item);return Math.round(minutes*60000);}
@@ -2892,7 +2904,7 @@ const actions={
  'library-add-suggestion':el=>{const item=L?.suggestion(el.dataset.id);if(!item)return;confirmDialog('Add suggested Task?',`Add ${item.title} to ${room(item.room)?.name||'this room'}? Suggestions are never imported without your confirmation.`,()=>change(b=>L.addSuggestion(b,item.id,M)),'Add Task');},
  'save-template':el=>{if(change(b=>L.saveFromTask(b,el.dataset.id,M)))notice('Reusable task saved')},
  'task-editor-tab':el=>{if(dialogDirty&&!confirm('Discard unsaved changes and switch tabs?'))return;taskEditor(null,false,el.dataset.id)},
- 'new-template':()=>taskEditor(null,true),'edit-template':el=>taskEditor(F().templates.find(t=>t.id===el.dataset.id),true),
+ 'edit-saved-child':el=>savedChildEditor(el.dataset.id,el.dataset.child),'new-template':()=>taskEditor(null,true),'edit-template':el=>taskEditor(F().templates.find(t=>t.id===el.dataset.id),true),
  'hide-template':el=>{if(change(b=>L.hideSaved(b,el.dataset.id)))notice('Removed from the library. Undo is available for 24 hours.');},'restore-template':el=>{if(pendingExternal)throw Error('Library changed. Reopen the list.');const at=el.dataset.removedAt?Number(el.dataset.removedAt):undefined;return change(b=>L.restoreHiddenSaved(b,el.dataset.id,at));},
  'activate-template':el=>{const t=F().templates.find(t=>t.id===el.dataset.id);if(!t)return;const needsDone=route==='doing'&&doingTab==='attention';dialog('Add '+t.title,rooms().map(r=>check(r.name,'room',r.id===t.room,`value="${esc(r.id)}"`)).join('')+check('Add to Doing Now','doing'),fd=>{const rs=fd.getAll('room');if(!rs.length)throw Error('Choose a room.');if(change(b=>{const added=L.activateSaved(b,t.id,rs,fd.has('doing'),M);if(needsDone)for(const item of added){const task=b.tasks.find(x=>x.id===item.taskId);if(task)task.needsDone=true;}}))closeDialog(true)},{saveLabel:'Add to selected rooms'})},
  'resume-paused-task':el=>resumePausedTask(el.dataset.id),
