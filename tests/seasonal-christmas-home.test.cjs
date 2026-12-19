@@ -20,7 +20,7 @@ test('Christmas Home gives a large accessible countdown, festive styling, active
  assert.match(html,/<strong class="seasonal-christmas-number">30<\/strong>/);
  assert.match(html,/aria-label="30 days until Christmas"/);
  assert.match(html,/days to go/);assert.match(html,/Christmas to-dos/);assert.match(html,/Buy gifts/);assert.match(html,/data-action="seasonal-home-complete"/);assert.match(html,/aria-label="Complete Buy gifts"/);assert.match(html,/data-action="seasonal-gift-shortcut"/);
- assert.match(html,/data-action="seasonal-open"/);assert.match(html,/class="seasonal-christmas-icon" aria-hidden="true"/);
+ assert.match(html,/data-action="christmas-room-open"/);assert.match(html,/data-action="christmas-task-add"/);assert.match(html,/class="seasonal-christmas-icon" aria-hidden="true"/);
  assert.match(html,/class="seasonal-christmas-ornaments" src="assets\/seasonal\/christmas\/home-ornaments\.svg" alt="" aria-hidden="true"/);
  assert.equal(JSON.stringify(board),prior,'Home render is read-only');
  // Exercise the real completion state, not a separate mock display list.
@@ -88,4 +88,20 @@ test('Christmas styles have responsive and reduced-motion fallbacks, and only so
  assert.match(css,/@media\(prefers-reduced-motion:reduce\)/);
  assert.match(index,/seasonal2b1-seasonal2c1-workloada2-taskcheck1-christmashome1/);
  assert.match(index,/seasonalshare1-taskcheck1-christmashome1/);
+});
+test('Christmas task room and form use the selected occasion, default to one-off and preserve the active list',()=>{
+ const today='2026-12-19',board=SW.reconcile(event('christmas','2026-12-25'),today).board,oid=board.features.occasionOccurrences[0].id;
+ const ctx={M:{...M,date:()=>today},SW,board,window:{TidySeasonal:S},esc:htmlEscape,pendingExternal:null,taskCard:t=>'<article data-test-task="'+htmlEscape(t.id)+'">'+htmlEscape(t.title)+'</article>',notice:()=>{},closeDialog:()=>{},change:fn=>{const next=M.clone(ctx.board);fn(next);ctx.board=next;return true;}};
+ for(const name of ['button','field','check'])ctx[name]=vm.runInNewContext('('+source.match(new RegExp('^const '+name+'=(.+);$','m'))[1]+')',ctx);
+ let modal;ctx.dialog=(title,body,save)=>modal={title,body,save};
+ const from=source.indexOf('function christmasRoomPage('),to=source.indexOf('function seasonalHomeSection(',from);vm.runInNewContext(source.slice(from,to),ctx);
+ let html=ctx.christmasRoomPage(oid);assert.match(html,/data-action="christmas-task-add"/);assert.match(html,/Buy gifts/);assert.match(html,/data-action="christmas-gift-open"/);
+ ctx.christmasTaskEditor(oid);assert.match(modal.body,/name="repeat"\s+>/);assert.doesNotMatch(modal.body,/name="repeat" checked/);
+ modal.save(new Map([['title','Post cards']]));
+ const once=ctx.board.tasks.find(t=>t.title==='Post cards');assert.ok(once);assert.match(ctx.christmasRoomPage(oid),/Post cards/);assert.match(render(ctx.board,today),/Post cards/);
+ ctx.christmasTaskEditor(oid);modal.save(new Map([['title','Set table'],['repeat','on']]));
+ const recurring=ctx.board.tasks.find(t=>t.title==='Set table');assert.ok(recurring);
+ assert.equal(SW.inspect(ctx.board,oid).items.find(r=>r.taskId===once.id).repeat,false);
+ assert.equal(SW.inspect(ctx.board,oid).items.find(r=>r.taskId===recurring.id).repeat,true);
+ ctx.christmasTaskEditor(oid);ctx.pendingExternal={};assert.throws(()=>modal.save(new Map([['title','Stale']])),/changed/);assert.equal(ctx.board.tasks.some(t=>t.title==='Stale'),false);
 });

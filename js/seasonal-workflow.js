@@ -103,6 +103,36 @@ function configure(b,oid,draft,scope='this'){
  return M.normalize(dehydrate(n));
 }
 function create(b,draft){requireShare(b);const n=M.createOccasion(b,{name:draft.name,recurrence:draft.recurrence,...windowOf(draft),taskIds:[],optionalTitles:[]}),o=n.features.occasionOccurrences.at(-1);if(n.features.browserSync)n.features.seasonalSharedHouse=n.features.browserSync.house;return configure(n,o.id,draft,'every');}
+// Add one Christmas task without replacing existing occurrence or template choices.
+function addChristmasTask(input,oid,{title,repeat},today=M.date()){
+ requireShare(input);
+ const b=hydrate(input),{o,t}=get(b,oid),w=o.workflow,tw=t.workflow;
+ if(tw?.preset!=='christmas'||!festiveActive(o,t,today)||!w.settings.tasksEnabled)fail('Christmas tasks are not currently active.');
+ if(typeof title!=='string'||!title.trim()||title.trim().length>160||typeof repeat!=='boolean')fail('Enter a task name.');
+ const name=title.trim(),key=x=>String(x||'').trim().normalize('NFKC').toLocaleLowerCase();
+ if(w.items.some(r=>key(b.tasks.find(x=>x.id===r.taskId)?.title||r.title)===key(name)))fail('A task with this name is already in this Christmas plan. Use its existing entry.');
+ if(repeat&&(t.recurrence!=='annual'||!tw.annualEnabled))fail('Enable annual repetition in the occasion settings first.');
+ if(repeat&&tw.items.some(r=>key(b.tasks.find(x=>x.id===r.taskId)?.title||r.title)===key(name)))fail('A task with this name is already saved for future Christmases.');
+ const task=M.task({title:name,section:'Seasonal',taskType:'maintenance',messImpact:'small',showInSuggestions:false});
+ M.add(b,task);
+ const definitionId=id(),offset=S.daysBetween(o.eventDate,today);
+ const row={definitionId,taskId:task.id,title:name,selected:true,offset,reminderOffset:null,repeat,role:'normal',children:[]};
+ t.taskDefinitions.push({id:definitionId,title:name});
+ w.items.push(row);o.taskLinks=selectedLinks(w.items);
+ if(repeat){
+  // A changed preparation window may be shorter: keep the same relative day
+  // where possible, otherwise use the nearest valid date in that window.
+  const inWindow=window=>Math.max(S.daysBetween(window.eventDate,window.preparationStartDate),Math.min(offset,S.daysBetween(window.eventDate,window.endDate)));
+  tw.items.push({...copy(row),offset:inWindow(tw.reference)});
+  for(const other of b.features.occasionOccurrences.filter(x=>x.templateId===t.id&&x.eventDate>o.eventDate&&x.workflow&&!x.workflow.closed)){
+   other.workflow.items.push({...copy(row),offset:inWindow(other)});
+   other.taskLinks=selectedLinks(other.workflow.items);
+  }
+ }
+ if(b.features.browserSync)b.features.seasonalSharedHouse=b.features.browserSync.house;
+ b.features.seasonalEditedAt=new Date().toISOString();
+ return reconcile(M.normalize(dehydrate(b)),today).board;
+}
 function recurring(b,t,today,warnings){
  if(t.recurrence!=='annual'||!t.workflow||!t.workflow.annualEnabled)return;
  const old=b.features.occasionOccurrences.filter(o=>o.templateId===t.id),ref=t.workflow.reference,refYear=Number(ref.eventDate.slice(0,4));
@@ -347,5 +377,5 @@ function giftRole(input,taskId,today=M.date()){if(!hasPlans(input))return null;c
 function dueReminders(input,today=M.date()){const b=hydrate(input,true),out=[],seen=new Set();if(!shareReady(b))return out;for(const {o} of active(b,today)){const w=o.workflow;if(!w.settings.tasksEnabled)continue;for(const row of w.items){if(!row.selected||!row.taskId||row.role==='wrap'||row.role==='teardown'||row.reminderOffset===null||(w.reminded||[]).includes(row.definitionId)||seen.has(row.taskId))continue;const due=validItemWindow(o,{offset:row.reminderOffset??row.offset}),task=b.tasks.find(t=>t.id===row.taskId&&!t.archived&&!t.done);if(due&&due<=today&&task){out.push({occurrenceId:o.id,definitionId:row.definitionId,taskId:row.taskId,title:task.title,name:w.name});seen.add(row.taskId);}}}return out;}
 function markReminders(input,rows,today=M.date()){const b=hydrate(input),due=dueReminders(input,today);for(const r of rows){if(!due.some(x=>x.occurrenceId===r.occurrenceId&&x.definitionId===r.definitionId))continue;const {o}=get(b,r.occurrenceId);o.workflow.reminded||=[];if(!o.workflow.reminded.includes(r.definitionId))o.workflow.reminded.push(r.definitionId);}return dehydrate(b);}
 function editable(b,oid){return editableHydrated(hydrate(b,true),oid);}
-return Object.freeze({shareReady,PRESETS,preset,eventFor,phase,editable,create,configure,reconcile,activeGroups,inspect,hasPlans,birthdayMarks,giftRole,dueReminders,markReminders,christmasContext,buyGiftRole,buyGiftChildPerson,buyGiftChildOrder,christmasGiftChange,christmasPersonSettings,christmasOwn,christmasTotals,christmasReceiptDue,received,needsWrap,notesContext,noteChange});
+return Object.freeze({shareReady,PRESETS,preset,eventFor,phase,editable,create,configure,addChristmasTask,reconcile,activeGroups,inspect,hasPlans,birthdayMarks,giftRole,dueReminders,markReminders,christmasContext,buyGiftRole,buyGiftChildPerson,buyGiftChildOrder,christmasGiftChange,christmasPersonSettings,christmasOwn,christmasTotals,christmasReceiptDue,received,needsWrap,notesContext,noteChange});
 });

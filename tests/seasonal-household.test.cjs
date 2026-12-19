@@ -57,3 +57,14 @@ test('two members edit the same Christmas name: the later saved change is shared
  assert.equal(SW.editable(b,oid(b)).name,'Christmas B');
  assert.equal(a.tasks.filter(t=>t.section==='Seasonal').length,b.tasks.filter(t=>t.section==='Seasonal').length);
 });
+test('Christmas quick additions sync their task IDs and recurrence choices to a second household member',async()=>{
+ const f=fixture();let a=await f.sync(SW.reconcile(SW.create(f.member('alice'),draft),today).board),b=await f.sync(f.member('bob'));
+ a=SW.addChristmasTask(a,oid(a),{title:'One-off cards',repeat:false},today);
+ a=SW.addChristmasTask(a,oid(a),{title:'Annual cards',repeat:true},today);
+ a=await f.sync(a);b=await f.sync(b);
+ for(const title of ['One-off cards','Annual cards']){
+  const ta=a.tasks.find(t=>t.title===title),tb=b.tasks.find(t=>t.title===title);assert.ok(tb);assert.equal(tb.id,ta.id);assert.equal(tb.doing,true);
+  assert.equal(SW.inspect(b,oid(b)).items.find(r=>r.taskId===tb.id).repeat,title==='Annual cards');
+ }
+ assert.deepEqual(b.features.wins,a.features.wins);
+});
