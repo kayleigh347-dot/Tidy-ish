@@ -2,10 +2,10 @@
    Real task IDs/history remain in board.tasks. Suggestions are opt-in only. */
 (function(root,factory){
   const source=typeof module==='object'&&module.exports?require('./base-schedule-95.js'):root.TidyBase95;
-  const api=factory(source||[]);
+  const api=factory(source||[],()=>typeof module==='object'&&module.exports?require('./occasional.js'):root.TidyOccasional);
   if(typeof module==='object'&&module.exports)module.exports=api;
   if(root)root.TidyQuestLibrary=api;
-})(typeof globalThis!=='undefined'?globalThis:this,function(BASE){
+})(typeof globalThis!=='undefined'?globalThis:this,function(BASE,occasional){
 'use strict';
 const roomFor=category=>({'Bathroom':'bathroom','Master Bedroom':'master',"Penny's Bedroom":'penny','Living Room':'living','Kitchen':'kitchen','Entrance':'entrance','Upstairs Landing':'cats','Craft & Storage':'storage'})[category]||'';
 const SUGGESTIONS=Object.freeze(BASE.map(row=>Object.freeze({id:'preset:'+row.id,sourceId:row.id,room:roomFor(row.category),roomLabel:roomFor(row.category)?'':'Whole house',title:row.title,taskType:row.taskType||'cleaning',tags:[...(row.tags||[]),row.section||'Room tasks'],priority:Number(row.priority)||3,messImpact:'normal',estimate:Number(row.minutes)||0,repeatDays:Number(row.repeatDays)||0,repeatMonths:Number(row.repeatMonths)||0,seasonMonth:Number(row.seasonMonth)||0,seasonDay:Number(row.seasonDay)||15,checkDays:Number(row.checkDays)||0,conditionMode:row.conditionMode||'as-needed',subtasks:row.subtasks||[],tools:row.tools||'',notes:row.notes||'',section:row.section||'Room tasks',kind:'suggestion'})));
@@ -176,9 +176,11 @@ function findDuplicateTask(board,title,room='',side=false,excludeId=''){
  const normalized=fold(title);if(!normalized)return null;
  return (board.tasks||[]).find(item=>item.id!==excludeId&&!item.archived&&!!item.side===!!side&&String(item.room||'')===String(room||'')&&fold(item.title)===normalized)||null;
 }
+// Hidden, unchosen catalogue imports are suggestions, not active copies.
+const availableOccurrence=t=>!t.archived&&!t.mergedInto&&!t.householdDeleted&&!occasional()?.suppressedDefault(t);
 function hasActiveDuplicate(board,title,room='',side=false,excludeId=''){
  const key=savedKey({title,room,side});
- return !!fold(title)&&(board.tasks||[]).some(t=>t.id!==excludeId&&!t.archived&&!t.done&&savedKey(t)===key);
+ return !!fold(title)&&(board.tasks||[]).some(t=>t.id!==excludeId&&availableOccurrence(t)&&!t.done&&savedKey(t)===key);
 }
 // The Add Task form is a new occurrence, not a historical edit. Reuse an
 // explicitly chosen or unambiguous saved definition when the room/type match.
@@ -187,7 +189,7 @@ function prepareNewTask(board,draft,preferredId=''){
  const options=(board.features.templates||[]).filter(t=>savedKey(t)===key&&t.taskType===draft.taskType&&!(board.features.hiddenTemplates||[]).includes(t.id)&&kindAllowed({...t,side:false})&&!t.occasionKind&&!t.occasionSourceId&&!t.seasonMonth&&!t.generatedFrom);
  const selected=options.find(t=>t.id===preferredId)||(options.length===1?options[0]:null);
  const lineage=selected?savedLineage(selected):null;
- const active=(board.tasks||[]).find(t=>!t.archived&&!t.done&&t.room===draft.room&&!!t.side===!!draft.side&&(savedKey(t)===key||(lineage&&(lineage.templateIds.has(t.templateId)||lineage.sourceIds.has(t.id)||lineage.sourceIds.has(t._sharedId)))));
+ const active=(board.tasks||[]).find(t=>availableOccurrence(t)&&!t.done&&t.room===draft.room&&!!t.side===!!draft.side&&(savedKey(t)===key||(lineage&&(lineage.templateIds.has(t.templateId)||lineage.sourceIds.has(t.id)||lineage.sourceIds.has(t._sharedId)))));
  if(active)throw Error('An unfinished task with this title already exists in this room. Use or resume that task instead.');
  // No reactivation or rewriting of old task IDs, notes, timer records or wins.
  if(selected)draft.templateId=selected.id;
@@ -588,7 +590,7 @@ function savedActivationPlan(board,id,room,M){
  const t=(board.features.templates||[]).find(x=>x.id===id);
  if(!t||(board.features.hiddenTemplates||[]).includes(id))throw Error('Saved task not available.');
  if(!board.rooms.some(r=>r.id===room&&!r.archived))throw Error('Choose an available room.');
- const lineage=savedLineage(t),inRoom=board.tasks.filter(x=>x.room===room&&!x.archived&&!!x.side===!!t.side);
+ const lineage=savedLineage(t),inRoom=board.tasks.filter(x=>x.room===room&&availableOccurrence(x)&&!!x.side===!!t.side);
  const linked=x=>lineage.templateIds.has(x.templateId)||lineage.sourceIds.has(x.id)||lineage.sourceIds.has(x._sharedId);
  const same=x=>savedKey({...t,room})===savedKey(x);
  const active=inRoom.filter(x=>!x.done&&(linked(x)||same(x)));

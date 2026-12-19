@@ -41,3 +41,28 @@ test('manual repeated unsaved task can be added, but no saved definition is gues
  L.prepareNewTask(b,fresh,a.id);assert.equal(fresh.templateId,a.id);
  const changed=M.task({title:old.title,room:old.room,taskType:'organising'});L.prepareNewTask(b,changed,a.id);assert.equal(changed.templateId,'');
 });
+test('hidden legacy microwave import does not block a new saved task or alter history',()=>{
+ const b=M.board(),O=require('../js/occasional'),source='task-kitchen-clean-microwave';
+ const old=M.task({id:'tidy-occasional:'+source,occasionSourceId:source,occasionKind:'occasional',title:'Clean microwave',room:'kitchen',repeatMonths:2});
+ M.add(b,old);const saved=M.task({title:old.title,room:old.room,sourceTaskId:old.id});b.features.templates.push(saved);
+ const before=M.clone(b);
+ assert.equal(O.suppressedDefault(old),true);
+ assert.equal(L.hasActiveDuplicate(b,old.title,old.room),false);
+ const draft=M.task({title:old.title,room:old.room});
+ L.prepareNewTask(b,draft,saved.id);assert.equal(draft.templateId,saved.id);
+ assert.deepEqual(b,before);
+ const result=L.activateSavedBatch(b,[saved.id],old.room,M)[0];
+ assert.equal(result.status,'added');assert.notEqual(result.taskId,old.id);
+ assert.deepEqual(b.tasks.find(x=>x.id===old.id),before.tasks[0]);
+ assert.deepEqual(b.features,before.features);
+ assert.throws(()=>L.prepareNewTask(b,M.task({title:old.title,room:old.room}),saved.id),/unfinished/);
+ assert.equal(L.activateSavedBatch(b,[saved.id],old.room,M)[0].status,'existing');
+});
+test('chosen legacy defaults and paused tasks remain protected against duplicates',()=>{
+ const b=M.board(),old=M.task({id:'tidy-occasional:task-kitchen-clean-microwave',title:'Clean microwave',room:'kitchen',occasionKind:'occasional',baseScheduleChosen:true});
+ M.add(b,old);const saved=M.task({title:old.title,room:old.room});b.features.templates.push(saved);
+ assert.throws(()=>L.prepareNewTask(b,M.task({title:old.title,room:old.room}),saved.id),/unfinished/);
+ assert.equal(L.savedActivationPlan(b,saved.id,old.room,M).status,'review');
+ old.occasionKind='';old.paused=true;
+ assert.match(L.savedActivationPlan(b,saved.id,old.room,M).reason,/Paused/);
+});
