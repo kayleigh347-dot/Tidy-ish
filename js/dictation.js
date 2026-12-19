@@ -81,7 +81,7 @@ function start(target,control){
 }
 function scan(){
  document.querySelectorAll('input,textarea,[contenteditable]').forEach(el=>{
-  if(!eligible(el)||controls.has(el))return;
+  if(!eligible(el)||controls.has(el)||document.activeElement===el)return;
   const row=document.createElement('span');row.className='dictation-control';
   const button=document.createElement('button');button.type='button';button.className='dictation-button';button.textContent='🎤';button.setAttribute('aria-pressed','false');
   const label=el.getAttribute('aria-label')||el.labels?.[0]?.childNodes[0]?.textContent?.trim()||el.getAttribute('placeholder')||el.name||'this field';
@@ -103,6 +103,9 @@ document.addEventListener('click',e=>{if(session&&!e.target.closest('.dictation-
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&session){stop();e.preventDefault();e.stopPropagation();}},true);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stop();});
 window.addEventListener('pagehide',()=>stop(false));
+// Never reparent a focused input; initialise controls before focus where possible.
+document.addEventListener('focusout',()=>queueMicrotask(scan),true);
+window.TidyDictation=Object.freeze({scan});
 new MutationObserver(scan).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['disabled','readonly','type','contenteditable','inert']});
 scan();
 })();

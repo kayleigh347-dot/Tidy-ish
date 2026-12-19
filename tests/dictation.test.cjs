@@ -7,9 +7,9 @@ function setup(supported=true){
  class Recognition{constructor(){recognitions.push(this);}start(){}abort(){this.onend?.();}result(text,final=true){this.update([[text,final]],0);}update(parts,resultIndex=0){const results=parts.map(([transcript,isFinal])=>{const item=[{transcript}];item.isFinal=isFinal;return item;});this.onresult({results,resultIndex});}}
  const document={documentElement:{lang:'en'},body:{},hidden:false,querySelectorAll:()=>fields,createElement:tag=>new El(tag.toUpperCase()),addEventListener:(k,fn)=>listeners[k]=fn};
  vm.runInNewContext(source,{window:{SpeechRecognition:supported?Recognition:null,addEventListener(){}},HTMLElement:El,document,MutationObserver:class{constructor(fn){observer=fn;}observe(){}},Event:class{constructor(type){this.type=type;}}});
- function field(type='text',value=''){const el=new El('INPUT',type,value);fields.push(el);observer();return el;}
+ function field(type='text',value='',focused=false){const el=new El('INPUT',type,value);fields.push(el);if(focused)document.activeElement=el;observer();return el;}
  function click(el){el.row.children[0].listeners.click({preventDefault(){},stopPropagation(){}});}
- return {field,click,recognitions,observer,listeners};
+ return {field,click,recognitions,observer,listeners,document};
 }
 test('inserts at selection, preserves surrounding text, and emits save events',()=>{const x=setup(),el=x.field('text','Clean old kitchen');el.selectionStart=6;el.selectionEnd=9;x.click(el);x.recognitions[0].result('the');x.click(el);assert.equal(el.value,'Clean the kitchen');assert.deepEqual(el.events,['input','change']);});
 test('numeric/date/password and readonly controls have no microphone',()=>{const x=setup();for(const type of ['password','number','date','checkbox','file'])assert.equal(x.field(type).row,undefined);const el=x.field('password');el.type='text';el.readOnly=true;x.observer();assert.equal(el.row,undefined);});
@@ -23,3 +23,5 @@ test('interim text is not committed, avoiding duplicate transcription',()=>{cons
 test('cumulative result updates keep final phrase segments in their original slots',()=>{const x=setup(),el=x.field();x.click(el);const r=x.recognitions[0];r.update([['was',false]],0);r.update([['was',true],['cloth',false]],0);r.update([['was',true],['cloth',true]],1);x.click(el);assert.equal(el.value,'was cloth');});
 test('repeated final chunks are collapsed while a deliberate double phrase is preserved',()=>{const repeated=setup(),a=repeated.field();repeated.click(a);repeated.recognitions[0].update([['was cloth',true],['was cloth',true],['was cloth',true],['was cloth',true]],0);repeated.click(a);assert.equal(a.value,'was cloth');const twice=setup(),b=twice.field();twice.click(b);twice.recognitions[0].update([['was cloth',true],['was cloth',true]],0);twice.click(b);assert.equal(b.value,'was cloth was cloth');});
 test('focus switch completes original target without redirecting speech',()=>{const x=setup(),a=x.field(),b=x.field();x.click(a);const r=x.recognitions[0];r.result('first');x.listeners.focusin({target:b});r.result('late');assert.equal(a.value,'first');assert.equal(b.value,'');});
+
+test('focused dynamic input is not reparented by dictation observer',()=>{const x=setup(),el=x.field('search','clean',true);assert.equal(el.fieldWrapper,undefined);x.observer();assert.equal(el.fieldWrapper,undefined);x.document.activeElement=null;x.observer();assert.ok(el.fieldWrapper);assert.equal(el.value,'clean');});

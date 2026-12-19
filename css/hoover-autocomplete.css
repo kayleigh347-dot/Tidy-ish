@@ -10,3 +10,10 @@
 .task-autocomplete-name{display:block;font-weight:650}
 .task-autocomplete-room{display:block;font-size:.78rem;color:#d7d3e1;margin-top:2px}
 @media(max-width:390px){.task-autocomplete-list{max-height:min(220px,38dvh)}}
+
+/* A manual popover escapes the dialog's scroll clipping; the absolute
+   fallback is still anchored to the actual input rectangle. */
+#editor .task-title-autocomplete [data-task-title-suggestion][popover]{margin:0;padding:0;border:0;background:transparent;overflow:visible;max-width:none;max-height:none}
+#editor .task-title-autocomplete [data-task-title-suggestion]:not(:empty){z-index:1050}
+#editor .task-autocomplete-list{max-height:var(--suggestion-height,220px);max-height:min(var(--suggestion-height,220px),max(0px,calc(100dvh - var(--suggestion-top,0px) - 6px)));overflow-y:auto;overscroll-behavior:contain}
+#editor .task-autocomplete-choice{min-height:44px}

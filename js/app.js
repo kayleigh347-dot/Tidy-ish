@@ -607,6 +607,23 @@ function childrenHtml(t,parent='',depth=0,compactFocus=false){
   return `<div class="child room-child ${depth?'nested-child':''}" data-child-id="${esc(c.id)}" data-root-id="${esc(t.id)}" data-parent-id="${esc(parent)}"><div class="row"><button type="button" class="child-grip" aria-label="Drag ${esc(c.title)} out or reorder" title="Drag out to main tasks or rearrange subtasks; Alt + arrow keys to reorder">⠿</button><span class="grow ${c.done?'muted':''}">${c.done?'✓ ':''}${esc(c.title)}</span>${giftRecipientChildButton(t,c)}${button(stopwatch,'timer',t.id,'icon-button subtask-timer',`data-child="${esc(c.id)}" aria-label="Stopwatch for ${esc(c.title)}"`)}${button(c.done?'Undo':hasChildren?'Done em all':'Done it!','child-complete',t.id,'ghost',`data-child="${esc(c.id)}"`)}${actions}</div>${childrenHtml(t,c.id,depth+1,compactFocus)}</div>`;
  }).join('');
 }
+let roomLibraryRedrawDeferred=false,roomLibraryBlurTimer;
+function currentRoomLibrarySearch(){
+ if(route!=='room'||tab!=='saved')return null;
+ const input=app.querySelector('#room-library-search');
+ return input?.closest('[data-room-library-room]')?.dataset.roomLibraryRoom===roomId?input:null;
+}
+function refreshRoomLibraryResults(){
+ const input=currentRoomLibrarySearch(),r=room(roomId);
+ if(!input||!r)return false;
+ const next=document.createElement('template');next.innerHTML=roomSavedTasks(r);
+ for(const selector of ['[data-room-library-results]','[data-room-library-occasional]']){
+  const existing=app.querySelector(selector),replacement=next.content.querySelector(selector);
+  if(!existing||!replacement)return false;
+  existing.innerHTML=replacement.innerHTML;
+ }
+ return true;
+}
 function roomSavedTasks(r){
  if(roomSavedSelectionRoom!==r.id){roomSavedSelection.clear();roomSavedSelectionRoom=r.id;}
  if(!L?.roomSavedRows)return '<p class="empty">Saved tasks are unavailable. Your existing tasks are unchanged.</p>';
@@ -629,7 +646,7 @@ function roomSavedTasks(r){
 
  const recent=matches?.recent||[];
  const fallback=recent.length?'<h3>Recently completed · not in library</h3>'+recent.map(t=>'<div class="room-saved-row"><span class="room-saved-title">'+esc(t.title)+'</span>'+button('Add','room-library-use-recent',t.id,'ghost','aria-label="Add '+esc(t.title)+'"')+'</div>').join(''):'';
- return '<section class="room-saved-view" aria-label="Task Library for '+esc(r.name)+'"><h2>Task Library</h2><label class="field">Search Task Library<input id="room-library-search" type="search" maxlength="160" autocomplete="off" value="'+esc(search||'')+'" placeholder="Search saved tasks"></label>'+sortBar+button('Review duplicates','saved-review-duplicates','','ghost')+(rows.length?contents:query?'<p class="empty">No matching saved tasks.</p>'+fallback:'<p class="empty">No saved tasks for this room yet.</p>')+'</section>'+(!query?occasionalLibraryContent(r.id):'');
+ return '<section class="room-saved-view" data-room-library-room="'+esc(r.id)+'" aria-label="Task Library for '+esc(r.name)+'"><h2>Task Library</h2><label class="field">Search Task Library<input id="room-library-search" type="search" maxlength="160" autocomplete="off" value="'+esc(search||'')+'" placeholder="Search saved tasks"></label>'+sortBar+button('Review duplicates','saved-review-duplicates','','ghost')+'<div data-room-library-results>'+(rows.length?contents:query?'<p class="empty">No matching saved tasks.</p>'+fallback:'<p class="empty">No saved tasks for this room yet.</p>')+'</div></section><div data-room-library-occasional>'+(!query?occasionalLibraryContent(r.id):'')+'</div>';
 }
 
 
@@ -2064,13 +2081,19 @@ function pageHeading(title){
  const library=route==='library'&&!!L,custom=libraryTab==='custom',showAdd=library&&libraryTab!=='seasonal',occasional=libraryTab==='occasional';
  return `<div class="top-page-line${library?' library-page-line':''}">${button('‹ Back','nav-back','','page-back', 'aria-label="Go back"')}${title?`<h1>${title}</h1>`:''}${showAdd?button(occasional?'＋ Add occasional task':custom?'＋ Make new task':'＋ Add reusable task',occasional?'occasional-add':custom?'add-task':'new-template','','primary library-header-add'):''}</div>`;
 }
-function render(){if(Q&&['focus','clearway','doing-focus'].includes(route))Q.ensureView(board,roomId,route==='clearway'?'clear':'focus',route==='doing-focus'?'doing':'room');rememberClockOutFocus();seasonalMaintain();applySeasonalTheme();const y=window.scrollY,libraryDisclosureState=new Map();if(route==='library'&&!libraryQuery.trim())for(const el of app.querySelectorAll('.quest-library details[data-library-room-key],.quest-library details[data-library-family-key]'))libraryDisclosureState.set((el.dataset.libraryRoomKey!==undefined?'room:'+el.dataset.libraryRoomKey:'family:'+el.dataset.libraryFamilyKey),el.open);unmountDailyLogViews();document.body.classList.toggle('reduce-motion',F().reduceMotion);document.body.classList.toggle('kayleigh-writing-active',route!=='settings');const title={gifts:'Gift tracker','christmas-gifts':'Gift tracker','christmas-wrap':'Wrapping',seasonal:'Seasonal',doing:'Doing Now',side:'Side tasks',laundry:'Laundry','laundry-settings':'Laundry setup & editing',manage:'Settings',schedule:'Manage occasional jobs','focus-hub':'Focus',focus:'Room Focus',clearway:'Clear the Way','doing-focus':'Doing Now Focus',library:libraryTab==='seasonal'?'Seasonal tasks':'Task Library',locations:'Where Does This Live?',data:'Data',calendar:'Calendar',organiser:'Household organiser',settings:'Settings',help:'Help',backup:'Backup & custom tasks',more:'More'}[route]||'';const r=['room','focus','clearway'].includes(route)?room(roomId):null;const header=r?.header?`headers/${r.header}`:'headers/Tidy-ish.png';let content=route==='gifts'?giftTrackerPage():['christmas-gifts','christmas-wrap'].includes(route)?christmasGiftPage():route==='seasonal'?seasonalHubPage():route==='home'?home():route==='room'?roomPage():route==='doing'?doingPage():route==='side'?sidePage():route==='calendar'?calendarPage():route==='organiser'?organiserPage():route==='data'?dataPage():route==='schedule'?schedulePage():route==='grind'?dailyGrindPage():route==='focus-hub'?focusHubPage():route==='focus'||route==='clearway'||route==='doing-focus'?(Q?Q.content(board):'<p>Task Focus unavailable</p>'):route==='laundry'?laundryPage():route==='laundry-settings'?laundryPage(true):route==='locations'?locationBookPage():route==='library'?questLibraryPage():route==='settings'?settingsPage():route==='help'?helpPage():route==='more'?morePage():morePage();const cleaningTop=cleaningClockTop();app.innerHTML=`${route==='home'?(cleaningTop?`<header class="top cleaning-home-top" data-cleaning-home-top>${globals(true)}${cleaningTop}</header>`:globals(true)):`<header class="top${r?.id==='master'?' master-bedroom-header':''}"><div class="brand">${compactHeader(header,r?'Tidy-ish · '+r.name:'Tidy-ish')}${globals()}</div>${pageHeading(title)}${cleaningTop}${roomSavedBulkToolbar()}</header>`}<main class="${route==='home'?'home-main':''}">${storageError?`<p class="error">Saved data could not be opened. Do not clear browser storage or replace your backups. ${esc(storageError)}</p>${button('Download original recovery file','export-raw-recovery','','wide ghost')}`:''}${content}</main>${footer()}`;if(route==='library'&&!libraryQuery.trim())for(const el of app.querySelectorAll('.quest-library details[data-library-room-key],.quest-library details[data-library-family-key]')){const key=el.dataset.libraryRoomKey!==undefined?'room:'+el.dataset.libraryRoomKey:'family:'+el.dataset.libraryFamilyKey;if(libraryDisclosureState.has(key))el.open=libraryDisclosureState.get(key);}
+function render(){
+ // Never detach the focused search input, including during a background sync
+ // or clock redraw. Refresh its results now and finish the other redraw on blur.
+ const focusedSearch=currentRoomLibrarySearch();
+ if(focusedSearch&&document.activeElement===focusedSearch&&!editor.open&&refreshRoomLibraryResults()){roomLibraryRedrawDeferred=true;return;}
+ roomLibraryRedrawDeferred=false;
+ if(Q&&['focus','clearway','doing-focus'].includes(route))Q.ensureView(board,roomId,route==='clearway'?'clear':'focus',route==='doing-focus'?'doing':'room');rememberClockOutFocus();seasonalMaintain();applySeasonalTheme();const y=window.scrollY,libraryDisclosureState=new Map();if(route==='library'&&!libraryQuery.trim())for(const el of app.querySelectorAll('.quest-library details[data-library-room-key],.quest-library details[data-library-family-key]'))libraryDisclosureState.set((el.dataset.libraryRoomKey!==undefined?'room:'+el.dataset.libraryRoomKey:'family:'+el.dataset.libraryFamilyKey),el.open);unmountDailyLogViews();document.body.classList.toggle('reduce-motion',F().reduceMotion);document.body.classList.toggle('kayleigh-writing-active',route!=='settings');const title={gifts:'Gift tracker','christmas-gifts':'Gift tracker','christmas-wrap':'Wrapping',seasonal:'Seasonal',doing:'Doing Now',side:'Side tasks',laundry:'Laundry','laundry-settings':'Laundry setup & editing',manage:'Settings',schedule:'Manage occasional jobs','focus-hub':'Focus',focus:'Room Focus',clearway:'Clear the Way','doing-focus':'Doing Now Focus',library:libraryTab==='seasonal'?'Seasonal tasks':'Task Library',locations:'Where Does This Live?',data:'Data',calendar:'Calendar',organiser:'Household organiser',settings:'Settings',help:'Help',backup:'Backup & custom tasks',more:'More'}[route]||'';const r=['room','focus','clearway'].includes(route)?room(roomId):null;const header=r?.header?`headers/${r.header}`:'headers/Tidy-ish.png';let content=route==='gifts'?giftTrackerPage():['christmas-gifts','christmas-wrap'].includes(route)?christmasGiftPage():route==='seasonal'?seasonalHubPage():route==='home'?home():route==='room'?roomPage():route==='doing'?doingPage():route==='side'?sidePage():route==='calendar'?calendarPage():route==='organiser'?organiserPage():route==='data'?dataPage():route==='schedule'?schedulePage():route==='grind'?dailyGrindPage():route==='focus-hub'?focusHubPage():route==='focus'||route==='clearway'||route==='doing-focus'?(Q?Q.content(board):'<p>Task Focus unavailable</p>'):route==='laundry'?laundryPage():route==='laundry-settings'?laundryPage(true):route==='locations'?locationBookPage():route==='library'?questLibraryPage():route==='settings'?settingsPage():route==='help'?helpPage():route==='more'?morePage():morePage();const cleaningTop=cleaningClockTop();app.innerHTML=`${route==='home'?(cleaningTop?`<header class="top cleaning-home-top" data-cleaning-home-top>${globals(true)}${cleaningTop}</header>`:globals(true)):`<header class="top${r?.id==='master'?' master-bedroom-header':''}"><div class="brand">${compactHeader(header,r?'Tidy-ish · '+r.name:'Tidy-ish')}${globals()}</div>${pageHeading(title)}${cleaningTop}${roomSavedBulkToolbar()}</header>`}<main class="${route==='home'?'home-main':''}">${storageError?`<p class="error">Saved data could not be opened. Do not clear browser storage or replace your backups. ${esc(storageError)}</p>${button('Download original recovery file','export-raw-recovery','','wide ghost')}`:''}${content}</main>${footer()}`;globalThis.window?.TidyDictation?.scan();if(route==='library'&&!libraryQuery.trim())for(const el of app.querySelectorAll('.quest-library details[data-library-room-key],.quest-library details[data-library-family-key]')){const key=el.dataset.libraryRoomKey!==undefined?'room:'+el.dataset.libraryRoomKey:'family:'+el.dataset.libraryFamilyKey;if(libraryDisclosureState.has(key))el.open=libraryDisclosureState.get(key);}
 // If the optional picture is unavailable, keep six visible, usable text tabs.
 // Simplified SVG icons require no image-loading fallback.
 if(route==='focus'||route==='doing-focus'){const main=document.querySelector('main');if(main)main.insertAdjacentHTML('beforeend',focusBreakPanel());}
 mountDailyLogViews();const dailyLogSnapshot=editor.querySelector('[data-daily-log-calendar-snapshot]');if(dailyLogSnapshot)renderCalendarDailyLogSnapshot(dailyLogSnapshot,dailyLogSnapshot.dataset.date);window.scrollTo(0,y);lastLaundryAttention=F().laundry.filter(l=>M.laundryNeedsAttention(l)).map(l=>`${l.slot}:${M.laundryReminderPaused(l)}`).sort().join(',');lastCustomLaundryAttention=customLaundryAttentionSignature();lastCareAttention=careAttentionSignature();lastCustomAttention=customAttentionSignature();updateClocks();}
 function showDialogSaveError(message){const box=editor.querySelector('[data-dialog-save-error]');if(!box)return;box.textContent=String(message||'Could not save.');box.hidden=false;}
-function dialog(title,body,onSave=null,{saveLabel='Save',dirty=false,afterSave=''}={}){if(editor.open)closeDialog(true);dialogSave=onSave;dialogDirty=dirty;editor.innerHTML=`<form id="modal-form"><header>${onSave?'<button type="submit" aria-label="Confirm changes">✓</button>':''}<h2 id="dialog-title">${esc(title)}</h2>${button('Close','close-dialog','','ghost')}</header><div class="dialog-body">${body}${afterSave}<p class="error" role="alert" data-dialog-save-error hidden></p>${onSave?`<div class="dialog-footer"><button type="submit">${esc(saveLabel)}</button>${button('Cancel','close-dialog','','ghost')}</div>`:''}</div></form>`;editor.showModal();editor.querySelector('input:not([type=checkbox]),textarea,select')?.focus({preventScroll:true});}
+function dialog(title,body,onSave=null,{saveLabel='Save',dirty=false,afterSave=''}={}){if(editor.open)closeDialog(true);dialogSave=onSave;dialogDirty=dirty;editor.innerHTML=`<form id="modal-form"><header>${onSave?'<button type="submit" aria-label="Confirm changes">✓</button>':''}<h2 id="dialog-title">${esc(title)}</h2>${button('Close','close-dialog','','ghost')}</header><div class="dialog-body">${body}${afterSave}<p class="error" role="alert" data-dialog-save-error hidden></p>${onSave?`<div class="dialog-footer"><button type="submit">${esc(saveLabel)}</button>${button('Cancel','close-dialog','','ghost')}</div>`:''}</div></form>`;globalThis.window?.TidyDictation?.scan();editor.showModal();editor.querySelector('input:not([type=checkbox]),textarea,select')?.focus({preventScroll:true});}
 function closeDialog(force=false){if(!force&&dialogDirty&&!confirm('Discard changes? Choose Cancel to keep editing.'))return false;if(dialogCleanup)dialogCleanup();dialogCleanup=null;const privateGiftForm=!!editor.querySelector('[data-private-gift-dialog]');editor.close();if(privateGiftForm){editor.innerHTML='';window.TidySharing?.privateGifts?.clear();}dialogDirty=false;dialogSave=null;taskTitleSuggestionState=null;clearTimeout(taskTitleSuggestionTimer);if(pendingExternal){if((localStorage.getItem(KEY)||'')===pendingExternalRaw){board=pendingExternal;lastSaved=pendingExternalRaw;}pendingExternal=null;pendingExternalRaw='';render();}return true;}
 editor.addEventListener('cancel',e=>{e.preventDefault();closeDialog();});editor.addEventListener('input',e=>{if(e.target.id==='focus-sound-volume'||editor.querySelector('.phone-timer-panel')&&(e.target.closest('.phone-timer-panel')||['minutes','minutesHours'].includes(e.target.name)))return;dialogDirty=true;});editor.addEventListener('submit',async e=>{ e.preventDefault(); const box=editor.querySelector('[data-dialog-save-error]'); if(box){box.hidden=true;box.textContent='';} try { if(dialogSave)await dialogSave(new FormData(e.target),e.target); } catch(err) { showDialogSaveError(err?.message||'Could not save.'); notice(err?.message||'Could not save.'); } }); editor.addEventListener('invalid',e=>{ if(!e.target.closest('#modal-form'))return; let details=e.target.closest('details'); while(details){ details.open=true; details=details.parentElement?.closest('details')||null; } showDialogSaveError('Please check the highlighted field before saving.'); },true);
 function confirmDialog(title,text,action,label='Confirm'){dialog(title,`<p>${esc(text)}</p>`,()=>{const result=action();if(result&&typeof result.then==='function')return result.then(value=>{if(value!==false)closeDialog(true);});if(result!==false)closeDialog(true);},{saveLabel:label});}
@@ -2189,14 +2212,14 @@ function hideTaskTitleSuggestions({dismiss=false}={}){
  if(dismiss&&input)state.dismissedTitle=String(input.value||'').trim();
  state.matches=[];
  const host=editor.querySelector('[data-task-title-suggestion]');
- if(host)host.innerHTML='';
+ if(host){if(typeof host.hidePopover==='function'&&host.matches(':popover-open'))host.hidePopover();host.innerHTML='';host.removeAttribute('style');}
  if(input)input.setAttribute('aria-expanded','false');
  clearTimeout(taskTitleSuggestionTimer);
 }
 function renderTaskTitleSuggestion(){
  const state=taskTitleSuggestionState;if(!state||!editor.open||state.applying)return;
  const input=editor.querySelector('#modal-form [name="title"]'),host=editor.querySelector('[data-task-title-suggestion]');
- if(!input||!host)return;
+ if(!input||!host||!input.closest('.task-title-autocomplete')?.contains(document.activeElement))return;
  const value=String(input.value||'').trim();
  if(!value||state.dismissedTitle===value||state.appliedTitle===value){hideTaskTitleSuggestions();return;}
  const selectedRoom=editor.querySelector('#modal-form [name="room"]')?.value||'';
@@ -2218,8 +2241,36 @@ function renderTaskTitleSuggestion(){
  }
  state.matches=matches;
  input.setAttribute('aria-expanded',matches.length?'true':'false');
- if(!matches.length){host.innerHTML='';return;}
+ if(!matches.length){hideTaskTitleSuggestions();return;}
  host.innerHTML=`<ul class="task-autocomplete-list" aria-label="Matching task names">${matches.map(item=>`<li>${button(`<span class="task-autocomplete-name">${esc(item.title)}</span><span class="task-autocomplete-room">${esc(item.roomName)} · ${item.sourceType==='focus-existing'?'Existing task · Select for Focus':item.sourceType==='do-later'?'Do Later · Add to Doing Now':item.sourceType==='template'?'In library':item.sourceType==='recent-completed'?'Recently completed · not in library':'Existing task'}</span>`,'task-title-suggestion-use',item.id,'task-autocomplete-choice',`data-source-type="${esc(item.sourceType)}" aria-label="${item.sourceType==='focus-existing'?'Select for Focus:':item.sourceType==='do-later'?'Add to Doing Now:':'Use'} ${esc(item.title)} from ${esc(item.roomName)}"`)}</li>`).join('')}</ul>`;
+ positionTaskTitleSuggestions(true);
+}
+function positionTaskTitleSuggestions(reveal=false){
+ const input=editor.querySelector('#modal-form [name="title"]'),host=editor.querySelector('[data-task-title-suggestion]');
+ if(!editor.open||!input||!host?.firstElementChild)return;
+ const viewport=window.visualViewport,top=viewport?.offsetTop||0,bottom=Math.min(window.innerHeight,top+(viewport?.height||window.innerHeight));
+ let rect=input.getBoundingClientRect();
+ // With the on-screen keyboard open, move the input just enough to expose
+ // the first tappable suggestion, rather than requiring a manual scroll.
+ if(reveal&&bottom-rect.bottom<88&&document.activeElement===input){
+  editor.scrollTop+=Math.min(Math.max(0,88-(bottom-rect.bottom)),Math.max(0,rect.top-top-64));
+  rect=input.getBoundingClientRect();
+ }
+ const wrap=input.closest('.task-title-autocomplete').getBoundingClientRect();
+ const available=Math.max(0,Math.floor(bottom-rect.bottom-6));
+ const native=typeof host.showPopover==='function';
+ if(native){
+  host.setAttribute('popover','manual');
+  if(!host.matches(':popover-open'))host.showPopover();
+  Object.assign(host.style,{position:'fixed',top:rect.bottom+'px',left:rect.left+'px',width:rect.width+'px',right:'auto',bottom:'auto'});
+ }else{
+  host.removeAttribute('popover');
+  Object.assign(host.style,{position:'absolute',top:(rect.bottom-wrap.top)+'px',left:(rect.left-wrap.left)+'px',width:rect.width+'px',right:'auto',bottom:'auto'});
+ }
+ host.style.setProperty('--suggestion-height',Math.min(260,available)+'px');
+ host.style.setProperty('--suggestion-top',Math.max(0,rect.bottom)+'px');
+ if(available<44||rect.bottom<top||rect.top>=bottom){host.style.visibility='hidden';return;}
+ host.style.visibility='visible';
 }
 function focusTaskTitleInput(){editor.querySelector('#modal-form [name="title"]')?.focus({preventScroll:true});}
 // Copy reusable values into existing controls only. Never open More options
@@ -2949,11 +3000,21 @@ default:await window.TidySharing?.submit?.(e.target,fd);}}catch(err){notice(err.
    if(next)next.focus();else title?.focus();
   }
  });
- // Clicking elsewhere closes the list without changing the manual title.
- document.addEventListener('click',e=>{
+ // Dismiss immediately when the user leaves the title/suggestions, including Tab.
+ document.addEventListener('pointerdown',e=>{
   if(!taskTitleSuggestionState||!editor.open||e.target.closest('.task-title-autocomplete'))return;
   hideTaskTitleSuggestions({dismiss:true});
  });
+ document.addEventListener('focusin',e=>{
+  if(!taskTitleSuggestionState||!editor.open||e.target.closest('.task-title-autocomplete'))return;
+  hideTaskTitleSuggestions({dismiss:true});
+ });
+ window.addEventListener('resize',()=>positionTaskTitleSuggestions(true));
+ window.visualViewport?.addEventListener('resize',()=>positionTaskTitleSuggestions(true));
+ window.visualViewport?.addEventListener('scroll',()=>positionTaskTitleSuggestions(false));
+ editor.addEventListener('scroll',()=>positionTaskTitleSuggestions(false),{passive:true});
+ // Some browsers defer visual viewport resize events during keyboard animation.
+ if(typeof ResizeObserver==='function')new ResizeObserver(()=>positionTaskTitleSuggestions(true)).observe(editor);
  let librarySearchTimer;document.addEventListener('input',e=>{if(e.target.id==='quest-library-query'){libraryQuery=e.target.value;const cursor=e.target.selectionStart;clearTimeout(librarySearchTimer);librarySearchTimer=setTimeout(()=>{if(route!=='library')return;render();const input=$('#quest-library-query');input?.focus();try{input?.setSelectionRange(cursor,cursor)}catch{}},180);}});
 document.addEventListener('pointerdown',()=>{if(F().sound)void timerAlarmAudio?.prime();},{capture:true});
 document.addEventListener('keydown',()=>{if(F().sound)void timerAlarmAudio?.prime();},{capture:true});
@@ -2963,7 +3024,23 @@ editor.addEventListener('change',e=>{if(e.target.name!=='type')return;const days
 document.addEventListener('change',e=>{if(e.target.name!=='timerAlarmTone')return;if(!timerAlarmAudio?.setTone(e.target.value))return;timerAlarmTone=e.target.value;try{localStorage.setItem(TIMER_ALARM_TONE_KEY,timerAlarmTone);}catch{notice('Timer alarm tune will reset when this tab closes.');}void timerAlarmAudio.prime();});
 let locationSearchTimer;document.addEventListener('input',e=>{if(e.target.id==='place-search'){locationSearch=e.target.value;const cursor=e.target.selectionStart;clearTimeout(locationSearchTimer);locationSearchTimer=setTimeout(()=>{if(route!=='locations')return;render();const input=$('#place-search');input?.focus();try{input?.setSelectionRange(cursor,cursor)}catch{}},160);}});
 document.addEventListener('change',e=>{const key=e.target.name;if(route!=='library'||!['libraryRoom','libraryKind','libraryPriority','libraryTag'].includes(key))return;({libraryRoom:v=>libraryRoom=v,libraryKind:v=>libraryKind=v,libraryPriority:v=>libraryPriority=v,libraryTag:v=>libraryTag=v})[key](e.target.value);render();});
-let searchTimer;document.addEventListener('input',e=>{if(['task-search','room-library-search'].includes(e.target.id)){const id=e.target.id,originRoute=route,originRoom=roomId,originTab=tab;search=e.target.value;const start=e.target.selectionStart;clearTimeout(searchTimer);searchTimer=setTimeout(()=>{if(route!==originRoute||roomId!==originRoom||tab!==originTab)return;render();const input=$('#'+id);input?.focus({preventScroll:true});try{input?.setSelectionRange(start,start)}catch{}},180)}});
+let searchTimer;
+document.addEventListener('input',e=>{
+ if(!['task-search','room-library-search'].includes(e.target.id))return;
+ const input=e.target,id=input.id,originRoute=route,originRoom=roomId,originTab=tab;
+ search=input.value;clearTimeout(searchTimer);
+ if(id==='room-library-search'){
+  if(!e.isComposing&&input===currentRoomLibrarySearch())refreshRoomLibraryResults();
+  return;
+ }
+ const start=input.selectionStart;
+ searchTimer=setTimeout(()=>{if(route!==originRoute||roomId!==originRoom||tab!==originTab)return;render();const next=$('#'+id);next?.focus({preventScroll:true});try{next?.setSelectionRange(start,start)}catch{}},180);
+});
+document.addEventListener('compositionend',e=>{if(e.target===currentRoomLibrarySearch()){search=e.target.value;refreshRoomLibraryResults();}});
+document.addEventListener('focusout',e=>{
+ if(e.target.id!=='room-library-search'||!roomLibraryRedrawDeferred)return;
+ clearTimeout(roomLibraryBlurTimer);roomLibraryBlurTimer=setTimeout(()=>{if(roomLibraryRedrawDeferred&&document.activeElement!==currentRoomLibrarySearch()){roomLibraryRedrawDeferred=false;render();}},250);
+});
 // Reordering never creates/deletes tasks, changes completion, or touches history.
 function reorderChild(rootId,from,to,after=false){
  if(from===to)return;
