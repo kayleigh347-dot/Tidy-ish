@@ -105,11 +105,11 @@ test('Christmas task room and form use the selected occasion, default to one-off
  assert.equal(SW.inspect(ctx.board,oid).items.find(r=>r.taskId===recurring.id).repeat,true);
  ctx.christmasTaskEditor(oid);ctx.pendingExternal={};assert.throws(()=>modal.save(new Map([['title','Stale']])),/changed/);assert.equal(ctx.board.tasks.some(t=>t.title==='Stale'),false);
 });
-test('birthday form shows explicit unchecked review of existing local plans and saves only when accepted',()=>{
+test('birthday form safely narrows preset dates, identifies manual invalid dates and shares local plans only when accepted',()=>{
  const today='2026-12-19',SModel=require('../js/sharing-model'),Fresh=require('../js/fresh-house-core');
  const christmas=SW.reconcile(event('christmas','2026-12-25'),today).board,prepared=Fresh.prepare(christmas,'alice','all'),board=prepared.local;
  board.features.browserSync={account:'alice',house:'new-house',base:M.clone(prepared.payload),native:SModel.snapshot(prepared.imported),initial:false};
- const draft={...SW.preset('birthday','2027-01-10'),preset:'birthday',recurrence:'annual',dateRule:'fixed',leapPolicy:'reject',annualEnabled:true,tasksEnabled:true,decorationsEnabled:true,celebrated:false,name:'Andy’s birthday'};
+ const draft={...SW.preset('birthday','2026-12-20'),preset:'birthday',recurrence:'annual',dateRule:'fixed',leapPolicy:'reject',annualEnabled:true,tasksEnabled:true,decorationsEnabled:true,celebrated:false,name:'Andy’s birthday'};
  let modal,writes=0;
  const ctx={M:{...M,date:()=>today},SW,OCC:require('../js/occasional'),board,esc:htmlEscape,F:()=>ctx.board.features,editor:{querySelector:()=>({value:draft.eventDate,addEventListener(){},removeEventListener(){}}),querySelectorAll:()=>[],addEventListener(){},removeEventListener(){}},dialogCleanup:null,window:{TidySeasonal:S},dialog:(title,body,save)=>modal={title,body,save},notice(){},stampTaskEdits(){},persist:b=>{ctx.board=b;writes++},closeDialog(){},render(){}};
  for(const name of ['button','field','check','select','area'])ctx[name]=vm.runInNewContext('('+source.match(new RegExp('^const '+name+'=(.+);$','m'))[1]+')',ctx);
@@ -117,8 +117,22 @@ test('birthday form shows explicit unchecked review of existing local plans and 
  vm.runInNewContext('('+source.slice(start,end)+')',ctx)('',draft);
  assert.match(modal.body,/Share existing Seasonal plans/);assert.match(modal.body,/Christmas/);assert.match(modal.body,/name="adoptSeasonal"\s+>/);assert.doesNotMatch(modal.body,/name="adoptSeasonal" checked/);
  const fd=new Map(Object.entries({name:draft.name,eventDate:draft.eventDate,preparationStartDate:draft.preparationStartDate,endDate:draft.endDate,dateRule:draft.dateRule,leapPolicy:draft.leapPolicy,annualEnabled:'on',tasksEnabled:'on',decorationsEnabled:'on',countdown:'on',newStart:draft.preparationStartDate,...Object.fromEntries(draft.items.flatMap((r,i)=>[[`title-${i}`,r.title],[`start-${i}`,r.startDate],[`reminder-${i}`,r.startDate],[`repeat-${i}`,'on'],...(r.selected?[[`selected-${i}`,'on']]:[])]))}));
+ // Exact dates and custom task names from the reported phone screenshots.
+ fd.set('preparationStartDate','2026-12-12');fd.set('endDate','2026-12-21');
+ fd.set('newTasks','Card from penny\nGift from penny\nCard from me');fd.set('newStart','2026-12-12');
  assert.throws(()=>modal.save(fd),/Tick Share/);assert.equal(writes,0);
- fd.set('adoptSeasonal','on');modal.save(fd);assert.equal(writes,1);
+ fd.set('adoptSeasonal','on');
+ const defaultStart=fd.get('start-0');fd.set('start-0','2026-12-01');
+ assert.throws(()=>modal.save(fd),/Buy gifts start date must be between 12\/12\/2026 and 21\/12\/2026/);assert.equal(writes,0);
+ fd.set('start-0',defaultStart);modal.save(fd);assert.equal(writes,1);
+ const birthday=ctx.board.features.occasionOccurrences.find(o=>o.eventDate==='2026-12-20'),plan=SW.editable(ctx.board,birthday.id);
+ for(const row of plan.items.filter(r=>r.selected)){
+  assert.ok(row.startDate>='2026-12-12'&&row.startDate<='2026-12-21',row.title);
+  assert.ok(!row.reminderDate||row.reminderDate>='2026-12-12'&&row.reminderDate<='2026-12-21',row.title);
+ }
+ assert.equal(plan.items.find(r=>r.title==='Buy gifts').startDate,'2026-12-12');
+ assert.equal(plan.items.find(r=>r.title==='Buy gifts').reminderDate,'2026-12-12');
+ for(const title of ['Card from penny','Gift from penny','Card from me'])assert.equal(plan.items.find(r=>r.title===title).startDate,'2026-12-12');
  assert.deepEqual(ctx.board.features.occasionTemplates.map(t=>t.name),['Christmas','Andy’s birthday']);
  assert.equal(ctx.board.features.browserSync.seasonalAdoptionPending,true);
 });

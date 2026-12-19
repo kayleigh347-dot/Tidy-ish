@@ -1958,13 +1958,37 @@ function seasonalWorkflowEditor(id,draft=null){
  const existing=(OCC?.seasonalGroups(board)||[]).flatMap(g=>g.tasks.filter(t=>!t.archived));
  const choices=[['','Create a new task if selected'],...existing.map(t=>[t.id,t.title])];
  const original=base.items.slice();
+ const automaticDates=new Map(original.flatMap((r,i)=>[[`start-${i}`,r.startDate],[`reminder-${i}`,r.reminderDate??r.startDate]]));
+ automaticDates.set('newStart',base.preparationStartDate);
+ const validWindow=(start,end,event)=>/^\d{4}-\d{2}-\d{2}$/.test(start||'')&&/^\d{4}-\d{2}-\d{2}$/.test(end||'')&&start<=event&&event<=end;
+ const boundedDate=(value,start,end)=>value<start?start:value>end?end:value;
+ const revealDate=(name)=>{const input=editor.querySelector('[name="'+name+'"]'),panel=input?.closest?.('.seasonal-task-options');
+  if(panel){panel.hidden=false;const trigger=editor.querySelector('[aria-controls="'+panel.id+'"]');if(trigger){trigger.setAttribute('aria-expanded','true');trigger.textContent='Close';}}
+  input?.focus?.();input?.scrollIntoView?.({block:'center'});
+ };
+
  // Show explicit existing-task choices in each row; don't infer identity by title.
  const rows=original.map((r,i)=>`<div class="seasonal-task-choice seasonal-plan-row" role="group" aria-label="${esc(r.title)}"><div class="seasonal-task-heading"><label class="seasonal-task-selector"><input type="checkbox" name="selected-${i}" ${r.selected?'checked':''}><span data-seasonal-task-label="${i}">${esc(r.title)}</span></label><button type="button" class="ghost seasonal-task-edit" data-seasonal-options-toggle="${i}" aria-controls="seasonal-task-options-${i}" aria-expanded="false" aria-label="Edit options for ${esc(r.title)}">Edit</button></div><div class="seasonal-task-options" id="seasonal-task-options-${i}" hidden>${field('Task name',`title-${i}`,r.title,'text',r.taskId?'readonly':'required maxlength="160"')}${r.taskId?`<p class="small">${existing.some(t=>t.id===r.taskId)?'Linked task name is shared across occasions. Rename it using the task’s usual Edit action.':'Linked task unavailable (link retained).'}</p>`:select('Use an existing task or create new',`link-${i}`,choices,'')}${field('Start date',`start-${i}`,r.startDate,'date','required data-seasonal-start')}${field('Reminder date (blank for none)',`reminder-${i}`,r.reminderDate??r.startDate,'date','data-seasonal-start')}${check('Repeat every year',`repeat-${i}`,r.repeat)}${!r.taskId?area('Subtasks (one per line)',`children-${i}`,(r.children||[]).join('\n')):''}${r.role==='wrap'?`<p class="small">${base.preset==='christmas'?'Starts when a received gift needs wrapping, within the occasion window. The date field is retained for the template.':'Gift-triggered activation for this occasion is not available yet.'}</p>`:''}${r.role==='teardown'?'<p class="small">Only activates if Christmas was marked celebrated.</p>':''}</div></div>`).join('');
- const html=`<div class="seasonal-create-form">${field('Occasion name','name',base.name,'text','required maxlength="100"')}${id?select('Apply changes to','scope',[['this','This year only'],['every','Every year']],board.features.occasionPlans?.templates.some(t=>t.id===base.templateId)&&base.recurrence==='annual'?'this':'every')+select('Repeats','recurrence',[['annual','Every year'],['one-off','One-off']],base.recurrence):''}${field('Event date','eventDate',base.eventDate,'date','required')}${field('Start preparing','preparationStartDate',base.preparationStartDate,'date','required')}${field('End date','endDate',base.endDate,'date','required')}${base.recurrence==='annual'?select('Annual date rule','dateRule',[['fixed','Same day and month'],['easter','Gregorian Easter Sunday'],['uk-mothers-day','UK Mother’s Day'],['uk-fathers-day','UK Father’s Day']],base.dateRule)+select('February 29 in other years','leapPolicy',[['reject','Ask before substituting'],['feb28','28 February'],['mar1','1 March']],base.leapPolicy)+check('Keep repeating annually','annualEnabled',base.annualEnabled):''}${check('Enable tasks this year','tasksEnabled',base.tasksEnabled)}${check('Show countdown','countdown',base.countdown)}${check('Enable decorations and celebrations','decorationsEnabled',base.decorationsEnabled)}${base.preset==='christmas'?check('Christmas was celebrated','celebrated',base.celebrated):''}<h3>Tasks</h3>${base.preset==='easter'?'<p class="small">Egg hunt is not scheduled by default. Add it with a date you choose.</p>':''}<p class="small">Tick the tasks you want. Tap Edit for individual dates, reminders and subtasks. Existing saved choices are kept. Optional suggestions stay unchecked until you tick them, even if their dates fit the occasion window.</p>${rows}<h3>Add tasks</h3>${area('New selected tasks (one per line)','newTasks')}${area('New optional suggestions (one per line)','newOptional')}${select('Or add an existing Seasonal task','existingId',[['','None'],...existing.filter(t=>!original.some(r=>r.taskId===t.id)).map(t=>[t.id,t.title])],'')}${field('Start date for added tasks','newStart',base.preparationStartDate,'date','required data-seasonal-start')}${check('Repeat added tasks every year','newRepeat',false)}${reviewHtml}<p class="small">Changes are saved on this device and synced to the connected household when sharing is ready.</p></div>`;
+ const html=`<div class="seasonal-create-form">${field('Occasion name','name',base.name,'text','required maxlength="100"')}${id?select('Apply changes to','scope',[['this','This year only'],['every','Every year']],board.features.occasionPlans?.templates.some(t=>t.id===base.templateId)&&base.recurrence==='annual'?'this':'every')+select('Repeats','recurrence',[['annual','Every year'],['one-off','One-off']],base.recurrence):''}${field('Event date','eventDate',base.eventDate,'date','required')}${field('Start preparing','preparationStartDate',base.preparationStartDate,'date','required')}${field('End date','endDate',base.endDate,'date','required')}${base.recurrence==='annual'?select('Annual date rule','dateRule',[['fixed','Same day and month'],['easter','Gregorian Easter Sunday'],['uk-mothers-day','UK Mother’s Day'],['uk-fathers-day','UK Father’s Day']],base.dateRule)+select('February 29 in other years','leapPolicy',[['reject','Ask before substituting'],['feb28','28 February'],['mar1','1 March']],base.leapPolicy)+check('Keep repeating annually','annualEnabled',base.annualEnabled):''}${check('Enable tasks this year','tasksEnabled',base.tasksEnabled)}${check('Show countdown','countdown',base.countdown)}${check('Enable decorations and celebrations','decorationsEnabled',base.decorationsEnabled)}${base.preset==='christmas'?check('Christmas was celebrated','celebrated',base.celebrated):''}<h3>Tasks</h3>${base.preset==='easter'?'<p class="small">Egg hunt is not scheduled by default. Add it with a date you choose.</p>':''}<p class="small">Tick the tasks you want. Tap Edit for individual dates, reminders and subtasks. Existing saved choices are kept. Optional suggestions stay unchecked until you tick them, even if their dates fit the occasion window. ${id?'':'Preset dates adjust to fit your preparation window; dates you edit yourself are kept.'}</p>${rows}<h3>Add tasks</h3>${area('New selected tasks (one per line)','newTasks')}${area('New optional suggestions (one per line)','newOptional')}${select('Or add an existing Seasonal task','existingId',[['','None'],...existing.filter(t=>!original.some(r=>r.taskId===t.id)).map(t=>[t.id,t.title])],'')}${field('Start date for added tasks','newStart',base.preparationStartDate,'date','required data-seasonal-start')}${check('Repeat added tasks every year','newRepeat',false)}${reviewHtml}<p class="small">Changes are saved on this device and synced to the connected household when sharing is ready.</p></div>`;
  dialog(id?'Edit occasion':'Create occasion',html,fd=>{
   if(id){const o=F().occasionOccurrences.find(o=>o.id===id),t=F().occasionTemplates.find(t=>t.id===o?.templateId);if(JSON.stringify(t)+JSON.stringify(o)+JSON.stringify(F().occasionPlans)!==snapshot)throw Error('This occasion changed. Close and reopen before saving.');}
-  const items=original.map((r,i)=>({...r,title:r.taskId?r.title:String(fd.get(`title-${i}`)||'').trim(),taskId:r.taskId||String(fd.get(`link-${i}`)||''),selected:fd.has(`selected-${i}`),startDate:fd.get(`start-${i}`),reminderDate:fd.get(`reminder-${i}`),repeat:fd.has(`repeat-${i}`),children:r.taskId?r.children:String(fd.get(`children-${i}`)||'').split(/\r?\n/).map(x=>x.trim()).filter(Boolean)}));
-  const newStart=fd.get('newStart'),repeat=fd.has('newRepeat');
+  const start=fd.get('preparationStartDate'),end=fd.get('endDate'),event=fd.get('eventDate'),windowValid=validWindow(start,end,event);
+  const dateFor=(name,label,selected,optional=false)=>{
+   let value=fd.get(name);
+   if(!value&&optional)return '';
+   if(windowValid&&selected&&value&&(value<start||value>end)){
+    // Only unchanged defaults on a new occasion may be adjusted. Existing
+    // saved dates and manually edited values receive a precise field error.
+    if(!id&&automaticDates.get(name)===value)value=boundedDate(value,start,end);
+    else {revealDate(name);throw Error(label+' must be between '+start.split('-').reverse().join('/')+' and '+end.split('-').reverse().join('/')+'.');}
+   }
+   return value;
+  };
+  const items=original.map((r,i)=>{
+   const title=r.taskId?r.title:String(fd.get(`title-${i}`)||'').trim(),selected=fd.has(`selected-${i}`);
+   return {...r,title,taskId:r.taskId||String(fd.get(`link-${i}`)||''),selected,startDate:dateFor(`start-${i}`,title+' start date',selected),reminderDate:dateFor(`reminder-${i}`,title+' reminder date',selected,true),repeat:fd.has(`repeat-${i}`),children:r.taskId?r.children:String(fd.get(`children-${i}`)||'').split(/\r?\n/).map(x=>x.trim()).filter(Boolean)};
+  });
+  const addedSelected=!!String(fd.get('newTasks')||'').trim()||!!fd.get('existingId'),newStart=dateFor('newStart','Start date for added tasks',addedSelected),repeat=fd.has('newRepeat');
   for(const [key,selected] of [['newTasks',true],['newOptional',false]])for(const title of String(fd.get(key)||'').split(/\r?\n/).map(x=>x.trim()).filter(Boolean))items.push({title,selected,startDate:newStart,repeat,role:'normal',children:[]});
   const existingId=fd.get('existingId');if(existingId){const t=existing.find(t=>t.id===existingId);if(!t)throw Error('That existing task is unavailable.');items.push({title:t.title,taskId:t.id,selected:true,startDate:newStart,repeat,role:'normal',children:[]});}
   const recurrence=fd.get('recurrence')||base.recurrence,d={...base,recurrence,name:fd.get('name'),eventDate:fd.get('eventDate'),preparationStartDate:fd.get('preparationStartDate'),endDate:fd.get('endDate'),dateRule:fd.get('dateRule')||'fixed',leapPolicy:fd.get('leapPolicy')||'reject',annualEnabled:recurrence==='annual'&&(base.recurrence==='one-off'||fd.has('annualEnabled')),tasksEnabled:fd.has('tasksEnabled'),decorationsEnabled:fd.has('decorationsEnabled'),countdown:fd.has('countdown'),celebrated:fd.has('celebrated'),items};
@@ -1979,7 +2003,23 @@ function seasonalWorkflowEditor(id,draft=null){
  // Shift the current window and all suggested starts together when the event
  // date changes. The user can then adjust any date explicitly.
  const dateField=editor.querySelector('[name="eventDate"]');let previous=base.eventDate;
- const shift=()=>{const value=dateField.value;if(!value||value===previous)return;try{const delta=window.TidySeasonal.daysBetween(previous,value);for(const f of editor.querySelectorAll('[name="preparationStartDate"],[name="endDate"],[data-seasonal-start]'))if(f.value)f.value=window.TidySeasonal.shiftDays(f.value,delta);previous=value;}catch(e){showDialogSaveError(e.message);}};
+ const fitDefaults=()=>{
+  if(id)return;
+  const start=editor.querySelector('[name="preparationStartDate"]')?.value,end=editor.querySelector('[name="endDate"]')?.value;
+  if(!validWindow(start,end,dateField.value))return;
+  for(const name of automaticDates.keys()){
+   const input=editor.querySelector('[name="'+name+'"]');
+   if(!input||!input.value||input.value!==automaticDates.get(name))continue;
+   const next=name==='newStart'?start:boundedDate(input.value,start,end);
+   input.value=next;automaticDates.set(name,next);
+  }
+ };
+ const shift=()=>{const value=dateField.value;if(!value||value===previous)return;try{const delta=window.TidySeasonal.daysBetween(previous,value);for(const f of editor.querySelectorAll('[name="preparationStartDate"],[name="endDate"],[data-seasonal-start]'))if(f.value){const old=f.value;f.value=window.TidySeasonal.shiftDays(old,delta);if(automaticDates.get(f.name)===old)automaticDates.set(f.name,f.value);}previous=value;fitDefaults();}catch(e){showDialogSaveError(e.message);}};
+ const changedDate=e=>{
+  const name=e.target?.name;
+  if(name==='preparationStartDate'||name==='endDate')fitDefaults();
+  else if(automaticDates.has(name))automaticDates.delete(name);
+ };
  // Each task starts as one compact checklist row; its settings remain in the
  // same form so Save, Cancel and year-scoped edits keep their existing semantics.
  const toggleOptions=e=>{const trigger=e.target.closest?.('[data-seasonal-options-toggle]');if(!trigger)return;const panel=editor.querySelector('#'+trigger.getAttribute('aria-controls'));if(!panel)return;panel.hidden=!panel.hidden;trigger.setAttribute('aria-expanded',String(!panel.hidden));trigger.textContent=panel.hidden?'Edit':'Close';};
@@ -1988,8 +2028,9 @@ function seasonalWorkflowEditor(id,draft=null){
  dateField.addEventListener('change',shift);
  editor.addEventListener('click',toggleOptions);
  editor.addEventListener('input',updateTaskLabel);
+ editor.addEventListener('change',changedDate);
  editor.addEventListener('invalid',revealInvalid,true);
- dialogCleanup=()=>{dateField.removeEventListener('change',shift);editor.removeEventListener('click',toggleOptions);editor.removeEventListener('input',updateTaskLabel);editor.removeEventListener('invalid',revealInvalid,true);};
+ dialogCleanup=()=>{dateField.removeEventListener('change',shift);editor.removeEventListener('click',toggleOptions);editor.removeEventListener('input',updateTaskLabel);editor.removeEventListener('change',changedDate);editor.removeEventListener('invalid',revealInvalid,true);};
 }
 function seasonalGiftArchiveHtml(oid){
  // All content is escaped; only validated HTTP(S) links and raster data URLs
