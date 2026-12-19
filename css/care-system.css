@@ -20,6 +20,7 @@
 .care-home-status-list{display:grid;gap:3px}
 .care-home-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px;font-size:.67rem;line-height:1.2}
 .care-home-task{display:flex;align-items:flex-start;gap:4px;min-width:0;overflow-wrap:anywhere}
+.care-home-task>span:last-child{flex:1 1 0%;min-width:0;overflow-wrap:break-word;word-break:normal}
 .care-home-row .tidy-care-pill{font-size:.61rem;line-height:1.15;padding:3px 5px;white-space:nowrap}
 .new-grind-tile.new-grind-cat,.new-grind-tile.new-grind-aquatic{min-height:0;align-content:start}
 .new-grind-aquatic .care-home-status-list{gap:4px}
