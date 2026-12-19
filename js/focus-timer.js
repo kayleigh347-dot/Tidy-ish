@@ -16,7 +16,7 @@ function addPhoneTimer(dialogElement, form) {
   panel.innerHTML = `
     <h3>Phone alarm timer</h3>
     <p class="phone-timer-hint">Choose hours and minutes here. Your phone's Clock app sounds the alarm.</p>
-    ${form.elements?.minutes?'':`<fieldset class="duration-fields"><legend>Phone timer duration</legend><div class="columns"><label class="field">Hours<input type="number" name="minutesHours" min="0" max="24" step="1" value="0"></label><label class="field">Minutes<input type="number" name="minutes" min="0" max="1440" step="1" value="10"></label></div></fieldset>`}
+    ${form.elements?.minutes?'':`<fieldset class="duration-fields"><legend>Phone timer duration</legend><div class="columns"><label class="field">Hours<input type="number" name="minutesHours" min="0" max="24" step="1" value=""></label><label class="field">Minutes<input type="number" name="minutes" min="0" max="1440" step="1" value="10"></label></div></fieldset>`}
     <div class="phone-timer-presets" aria-label="Quick durations">
       <button type="button" data-phone-preset="5">5 min</button>
       <button type="button" data-phone-preset="10">10 min</button>

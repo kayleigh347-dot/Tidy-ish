@@ -31,5 +31,10 @@ test('actual field helper splits existing estimate and leaves unknown values emp
  const blank=ctx.field('Task time','minutes','','number','min="0" max="1440" step="0.01"');
  assert.match(blank,/name="minutesHours"[^>]*value=""/);
  assert.match(blank,/name="minutes" value=""/);
+ const zeroDuration=ctx.field('Task time','minutes',0,'number','min="0" max="1440" step="0.01"');
+ assert.match(zeroDuration,/name="minutesHours"[^>]*value=""/);
+ assert.match(zeroDuration,/name="minutes" value=""/);
+ assert.match(ctx.field('Repeat every','repeatMonths',0,'number'),/value=""/);
+ assert.match(ctx.field('Repeat every','repeatMonths',3,'number'),/value="3"/);
  assert.doesNotMatch(ctx.field('Repeat every','repeatMonths',3,'number'),/duration-fields/);
 });
