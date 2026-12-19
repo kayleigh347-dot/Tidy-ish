@@ -20,6 +20,32 @@ function hasPlans(b){return !!b.features.occasionPlans?.templates?.length;}
 // can participate. Existing local plans require an explicit migration flow.
 function shareReady(b){const f=b.features,state=f.browserSync;if(!state)return true;if(!state.account||!state.house||!Array.isArray(state.base?.tasks)||!state.native?.features)return false;if(f.seasonalSharedHouse===state.house)return true;return !f.occasionTemplates.length&&!f.occasionOccurrences.length&&!(state.base.settings||[]).some(r=>r.id==='tidy-seasonal-plans-v1');}
 function requireShare(b){if(!shareReady(b))fail('Seasonal household sharing needs a current household copy or review of existing local-only plans.');}
+// A restored or freshly transferred board can retain its local Seasonal
+// plans while the new household has none. Adoption is an explicit choice.
+function localPlanReview(b){
+ if(shareReady(b))return null;
+ const f=b.features,state=f.browserSync,blocked=reason=>({allowed:false,reason});
+ if(!state?.account||!state.house||!Array.isArray(state.base?.tasks)||!Array.isArray(state.base?.settings)||!state.native?.features||state.initial===true)return blocked('Refresh household sync before adding an occasion.');
+ if(f.seasonalSharedHouse&&f.seasonalSharedHouse!==state.house)return blocked('These plans are linked to another household. Review the household connection first.');
+ const seasonalSetting=r=>r.id==='tidy-seasonal-plans-v1'||/^tidy-(christmas-stages:|seasonal-note:|seasonal-gift-history:)/.test(r.id);
+ if(state.base.settings.some(seasonalSetting))return blocked('The household already has Seasonal records. Review both copies before sharing.');
+ if(!f.occasionTemplates.length||!f.occasionOccurrences.length)return blocked('Refresh household sync before adding an occasion.');
+ const open=f.occasionOccurrences.filter(o=>!f.occasionPlans?.occurrences.find(r=>r.id===o.id)?.plan.closed);
+ if(open.some(o=>M.occasionLinkStatus(b,o).tasks.some(r=>r.status!=='linked')||M.occasionLinkStatus(b,o).gifts.some(r=>r.status!=='linked')||M.occasionLinkStatus(b,o).recipients.some(r=>r.status!=='linked')))return blocked('Some links in the local plans are missing or conflicting. Review them before sharing.');
+ const signature=JSON.stringify([state.account,state.house,state.restoreEpoch??0,f.occasionTemplates,f.occasionOccurrences,f.occasionPlans,f.christmasGiftStages,f.seasonalNotes,f.seasonalGiftHistory]);
+ return {allowed:true,signature,names:f.occasionTemplates.map(t=>t.name),notes:(f.seasonalNotes||[]).length,history:(f.seasonalGiftHistory||[]).length};
+}
+function adoptLocalPlans(b,signature){
+ const review=localPlanReview(b);
+ if(!review?.allowed||review.signature!==signature)fail('Seasonal plans or household changed. Reopen the form to review.');
+ const n=copy(b);n.features.seasonalSharedHouse=n.features.browserSync.house;
+ // The sync engine must check the latest remote revision before the first
+ // publication, even if another member creates a plan after this review.
+ n.features.browserSync.seasonalAdoptionPending=true;
+ n.features.seasonalEditedAt=new Date().toISOString();
+ return M.normalize(n);
+}
+
 
 
 // Explicit date rule selection. Fixed-day leap handling remains explicit;
@@ -377,5 +403,5 @@ function giftRole(input,taskId,today=M.date()){if(!hasPlans(input))return null;c
 function dueReminders(input,today=M.date()){const b=hydrate(input,true),out=[],seen=new Set();if(!shareReady(b))return out;for(const {o} of active(b,today)){const w=o.workflow;if(!w.settings.tasksEnabled)continue;for(const row of w.items){if(!row.selected||!row.taskId||row.role==='wrap'||row.role==='teardown'||row.reminderOffset===null||(w.reminded||[]).includes(row.definitionId)||seen.has(row.taskId))continue;const due=validItemWindow(o,{offset:row.reminderOffset??row.offset}),task=b.tasks.find(t=>t.id===row.taskId&&!t.archived&&!t.done);if(due&&due<=today&&task){out.push({occurrenceId:o.id,definitionId:row.definitionId,taskId:row.taskId,title:task.title,name:w.name});seen.add(row.taskId);}}}return out;}
 function markReminders(input,rows,today=M.date()){const b=hydrate(input),due=dueReminders(input,today);for(const r of rows){if(!due.some(x=>x.occurrenceId===r.occurrenceId&&x.definitionId===r.definitionId))continue;const {o}=get(b,r.occurrenceId);o.workflow.reminded||=[];if(!o.workflow.reminded.includes(r.definitionId))o.workflow.reminded.push(r.definitionId);}return dehydrate(b);}
 function editable(b,oid){return editableHydrated(hydrate(b,true),oid);}
-return Object.freeze({shareReady,PRESETS,preset,eventFor,phase,editable,create,configure,addChristmasTask,reconcile,activeGroups,inspect,hasPlans,birthdayMarks,giftRole,dueReminders,markReminders,christmasContext,buyGiftRole,buyGiftChildPerson,buyGiftChildOrder,christmasGiftChange,christmasPersonSettings,christmasOwn,christmasTotals,christmasReceiptDue,received,needsWrap,notesContext,noteChange});
+return Object.freeze({shareReady,localPlanReview,adoptLocalPlans,PRESETS,preset,eventFor,phase,editable,create,configure,addChristmasTask,reconcile,activeGroups,inspect,hasPlans,birthdayMarks,giftRole,dueReminders,markReminders,christmasContext,buyGiftRole,buyGiftChildPerson,buyGiftChildOrder,christmasGiftChange,christmasPersonSettings,christmasOwn,christmasTotals,christmasReceiptDue,received,needsWrap,notesContext,noteChange});
 });

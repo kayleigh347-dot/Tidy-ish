@@ -105,3 +105,20 @@ test('Christmas task room and form use the selected occasion, default to one-off
  assert.equal(SW.inspect(ctx.board,oid).items.find(r=>r.taskId===recurring.id).repeat,true);
  ctx.christmasTaskEditor(oid);ctx.pendingExternal={};assert.throws(()=>modal.save(new Map([['title','Stale']])),/changed/);assert.equal(ctx.board.tasks.some(t=>t.title==='Stale'),false);
 });
+test('birthday form shows explicit unchecked review of existing local plans and saves only when accepted',()=>{
+ const today='2026-12-19',SModel=require('../js/sharing-model'),Fresh=require('../js/fresh-house-core');
+ const christmas=SW.reconcile(event('christmas','2026-12-25'),today).board,prepared=Fresh.prepare(christmas,'alice','all'),board=prepared.local;
+ board.features.browserSync={account:'alice',house:'new-house',base:M.clone(prepared.payload),native:SModel.snapshot(prepared.imported),initial:false};
+ const draft={...SW.preset('birthday','2027-01-10'),preset:'birthday',recurrence:'annual',dateRule:'fixed',leapPolicy:'reject',annualEnabled:true,tasksEnabled:true,decorationsEnabled:true,celebrated:false,name:'Andy’s birthday'};
+ let modal,writes=0;
+ const ctx={M:{...M,date:()=>today},SW,OCC:require('../js/occasional'),board,esc:htmlEscape,F:()=>ctx.board.features,editor:{querySelector:()=>({value:draft.eventDate,addEventListener(){},removeEventListener(){}}),querySelectorAll:()=>[],addEventListener(){},removeEventListener(){}},dialogCleanup:null,window:{TidySeasonal:S},dialog:(title,body,save)=>modal={title,body,save},notice(){},stampTaskEdits(){},persist:b=>{ctx.board=b;writes++},closeDialog(){},render(){}};
+ for(const name of ['button','field','check','select','area'])ctx[name]=vm.runInNewContext('('+source.match(new RegExp('^const '+name+'=(.+);$','m'))[1]+')',ctx);
+ const start=source.indexOf('function seasonalWorkflowEditor('),end=source.indexOf('\nfunction seasonalGiftArchiveHtml(',start);
+ vm.runInNewContext('('+source.slice(start,end)+')',ctx)('',draft);
+ assert.match(modal.body,/Share existing Seasonal plans/);assert.match(modal.body,/Christmas/);assert.match(modal.body,/name="adoptSeasonal"\s+>/);assert.doesNotMatch(modal.body,/name="adoptSeasonal" checked/);
+ const fd=new Map(Object.entries({name:draft.name,eventDate:draft.eventDate,preparationStartDate:draft.preparationStartDate,endDate:draft.endDate,dateRule:draft.dateRule,leapPolicy:draft.leapPolicy,annualEnabled:'on',tasksEnabled:'on',decorationsEnabled:'on',countdown:'on',newStart:draft.preparationStartDate,...Object.fromEntries(draft.items.flatMap((r,i)=>[[`title-${i}`,r.title],[`start-${i}`,r.startDate],[`reminder-${i}`,r.startDate],[`repeat-${i}`,'on'],...(r.selected?[[`selected-${i}`,'on']]:[])]))}));
+ assert.throws(()=>modal.save(fd),/Tick Share/);assert.equal(writes,0);
+ fd.set('adoptSeasonal','on');modal.save(fd);assert.equal(writes,1);
+ assert.deepEqual(ctx.board.features.occasionTemplates.map(t=>t.name),['Christmas','Andy’s birthday']);
+ assert.equal(ctx.board.features.browserSync.seasonalAdoptionPending,true);
+});

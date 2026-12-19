@@ -68,3 +68,48 @@ test('Christmas quick additions sync their task IDs and recurrence choices to a 
  }
  assert.deepEqual(b.features.wins,a.features.wins);
 });
+function transferredChristmas(){
+ const original=SW.reconcile(SW.create(M.board(),draft),today).board,prepared=F.prepare(original,'alice','all'),local=M.clone(prepared.local),raw=prepared.payload;
+ local.features.browserSync={account:'alice',house,base:M.clone(raw),native:S.snapshot(prepared.imported),initial:false,hidden:[],choices:{},conflicts:[],retired:[]};
+ return {original,local,raw};
+}
+const birthday={...draft,...SW.preset('birthday','2027-01-10'),preset:'birthday',name:'Andy’s birthday'};
+test('fresh household local Christmas review explicitly binds plans and allows birthday without changing prior records',async()=>{
+ const {local,raw}=transferredChristmas(),before=M.clone(local);
+ assert.equal(SW.shareReady(local),false);
+ assert.throws(()=>SW.create(local,birthday),/review/);
+ const review=SW.localPlanReview(local);assert.equal(review.allowed,true);assert.deepEqual(review.names,['Christmas']);
+ assert.throws(()=>SW.adoptLocalPlans(local,'stale'),/changed/);
+ const adopted=SW.adoptLocalPlans(local,review.signature);
+ assert.deepEqual(local,before);assert.equal(adopted.features.browserSync.seasonalAdoptionPending,true);
+ let next=SW.create(adopted,birthday);
+ assert.deepEqual(next.features.occasionOccurrences[0],before.features.occasionOccurrences[0]);
+ assert.deepEqual(SW.inspect(next,oid(next)),SW.inspect(before,oid(before)));
+ assert.deepEqual(next.features.wins,before.features.wins);
+ assert.equal(next.features.occasionTemplates.length,2);assert.equal(SW.shareReady(next),true);
+ let saved;const result=await S.synchronize(next,async()=>({account:'alice',house,revision:1,payload:raw}),async(remote,payload)=>{saved=M.clone(payload);return true;});
+ assert.ok(saved);assert.equal(result.accepted.features.browserSync.seasonalAdoptionPending,undefined);
+ const other=S.importRaw(saved);assert.deepEqual(other.features.occasionTemplates.map(t=>t.name),['Christmas','Andy’s birthday']);
+ assert.deepEqual(other.features.occasionPlans,next.features.occasionPlans);
+ assert.equal(other.tasks.length,next.tasks.length);assert.deepEqual(other.features.wins,next.features.wins);
+});
+test('local plans are blocked when links are missing or the current household already has plans',()=>{
+ const {local}=transferredChristmas(),taskId=local.features.occasionOccurrences[0].taskLinks[0].taskId;
+ const missing=M.clone(local);missing.tasks=missing.tasks.filter(t=>t.id!==taskId);
+ assert.match(SW.localPlanReview(missing).reason,/missing/);
+ const other=M.clone(local);other.features.browserSync.base.settings.push({id:'tidy-seasonal-plans-v1',data:{}});
+ assert.match(SW.localPlanReview(other).reason,/already has/);
+ assert.equal(local.features.seasonalSharedHouse,undefined);
+});
+test('a competing first household plan cannot overwrite an explicitly reviewed local adoption, including on retry',async()=>{
+ const {local,raw}=transferredChristmas(),adopted=SW.adoptLocalPlans(local,SW.localPlanReview(local).signature),next=SW.create(adopted,birthday);
+ const rival=S.importRaw(raw);rival.features.browserSync={...local.features.browserSync,native:S.snapshot(rival)};
+ const remote=S.outgoing(SW.create(rival,{...birthday,name:'Different birthday',items:[{title:'Different plan task',selected:true,startDate:birthday.preparationStartDate,repeat:false,children:[]}]}),rival.features.browserSync);
+ const before=M.clone(next);let writes=0;
+ await assert.rejects(()=>S.synchronize(next,async()=>({account:'alice',house,revision:2,payload:remote}),async()=>{writes++;return true;}),/different Seasonal plans/);
+ assert.equal(writes,0);assert.deepEqual(next,before);
+ // Identical readback after lost acknowledgement is accepted without another write.
+ const sent=S.outgoing(next,next.features.browserSync);
+ const result=await S.synchronize(next,async()=>({account:'alice',house,revision:2,payload:sent}),async()=>{writes++;return true;});
+ assert.equal(writes,0);assert.equal(result.accepted.features.browserSync.seasonalAdoptionPending,undefined);
+});
