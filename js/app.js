@@ -2428,7 +2428,7 @@ function taskEditor(original=null,template=false,mode='task',recentMatch=null){
  if(creating&&mode==='scheduled'){if(route==='library')occasionalEditor();else{closeDialog(true);navigate('library',null,'occasional');}return;}
  const quick=creating&&mode==='task'&&['room','doing'].includes(route);
  const suggestSavedTasks=creating&&mode==='task';
- const t=M.clone(original||M.task({room:recentMatch?.room??(['room','focus','clearway','doing-focus'].includes(route)?roomId:rooms()[0]?.id||''),doing:route==='doing'&&doingTab==='doing',needsDone:route==='doing'&&doingTab==='attention',side:route==='side'||route==='room'&&tab==='side',sideKind:sideTab==='all'?'organisation':sideTab}));
+ const t=M.clone(original||M.task({room:recentMatch?.room??(['room','focus','clearway','doing-focus'].includes(route)?roomId:rooms()[0]?.id||''),doing:(route==='doing'&&doingTab==='doing')||route==='doing-focus',needsDone:route==='doing'&&doingTab==='attention',side:route==='side'||route==='room'&&tab==='side',sideKind:sideTab==='all'?'organisation':sideTab}));
  const applyTarget=original&&!template?M.clone(L.editableLinkedTemplate(board,t)):null;
  const heading=template?(t.title?'Edit reusable task':'Add reusable task'):(t.title?'Edit task':'Add task');
  const tabBar=creating?taskEditorTabs(mode):'';
@@ -2490,10 +2490,11 @@ function taskEditor(original=null,template=false,mode='task',recentMatch=null){
    if(fd.has('saveCustomTool')&&!b.features.tools.some(tool=>tool.toLowerCase()===customTool.toLowerCase()))b.features.tools.push(customTool);
   })){
    closeDialog(true);notice(apply?'Task and reusable definition saved':'Task saved');
-   if(focusSelection&&route==='focus'&&Q.get()===focusSelection&&saved.room===focusSelection.room)Q.selectExisting(saved.id,focusSelection);
+   const inMatchingFocus=focusSelection&&((route==='focus'&&focusSelection.scope==='room'&&saved.room===focusSelection.room)||(route==='doing-focus'&&focusSelection.scope==='doing'&&saved.doing));
+   if(inMatchingFocus&&Q.get()===focusSelection)Q.selectExisting(saved.id,focusSelection);
   }
   },{saveLabel:creating?'Add task':'Save',afterSave:quick?'<div hidden>'+more+'</div>':more});
- if(suggestSavedTasks){taskTitleSuggestionState={matches:[],dismissedTitle:'',appliedTitle:'',applying:false,...(route==='focus'&&Q?.get()?.scope==='room'&&['pick','plan'].includes(Q.get().phase)?{focusSession:Q.get()}:{})};
+ if(suggestSavedTasks){const activeFocus=Q?.get(),focusCtx=((route==='focus'&&activeFocus?.scope==='room')||(route==='doing-focus'&&activeFocus?.scope==='doing'))&&['pick','plan'].includes(activeFocus.phase)?{focusSession:activeFocus}:{};taskTitleSuggestionState={matches:[],dismissedTitle:'',appliedTitle:'',applying:false,...focusCtx};
   if(recentMatch){taskTitleSuggestionState.matches=[recentMatch];useTaskTitleSuggestion({dataset:{id:recentMatch.id,sourceType:recentMatch.sourceType}});}
  }
 }
