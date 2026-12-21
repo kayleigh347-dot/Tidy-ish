@@ -722,7 +722,7 @@
         // Correcting one record must not silently redistribute other records.
         const available=Math.max(0,Math.floor(session?free(Math.max(previous,session.start),last):last-previous-occupied.reduce((n,[a,b])=>n+overlap(previous,last,a,b),0)));
         if(available>0){const each=Math.floor(available/untimed.length),extra=available%untimed.length;
-          untimed.forEach((r,k)=>{if(r.row&&r.row.durationMs===null&&!r.record._dailyLogCorrectedDate){r.row.durationMs=each+(k<extra?1:0);r.row.kind=session?'Estimated from cleaning clock':'Estimated between check-offs';}});
+          untimed.forEach((r,k)=>{if(r.row&&r.row.durationMs===null&&!r.record._dailyLogCorrectedDate){r.row.durationMs=each+(k<extra?1:0);r.row.kind='Estimated from cleaning clock';}});
         }
       }
       previous=last;i=j;
