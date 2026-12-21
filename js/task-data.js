@@ -399,9 +399,10 @@
     const order=[...new Set([first,...defaults,...available.map(r=>r.id)])].filter(id=>ids.has(id));
     return order.map(id=>available.find(r=>r.id===id));
   }
-  function finishClockOut(board,{sessionId,at,entries=[]},M){
+  function finishClockOut(board,{sessionId,at,startedAt,entries=[]},M){
     const clock=M.cleaningActive(board);
-    if(!clock||clock.id!==sessionId||!Number.isSafeInteger(at)||at<clock.startedAt||at>=M.cleaningDeadline(clock))throw Error('Cleaning session changed or expired. No extra tasks recorded.');
+    const effectiveStart=startedAt??clock?.startedAt;
+    if(!clock||clock.id!==sessionId||!Number.isSafeInteger(at)||at<effectiveStart||at>=M.cleaningDeadline(clock))throw Error('Cleaning session changed or expired. No extra tasks recorded.');
     if(!Array.isArray(entries))throw Error('Choose the rooms you cleaned.');
     const seenRooms=new Set(),batch=[];
     for(const entry of entries){
@@ -415,6 +416,7 @@
     }
     if(batch.length>50)throw Error('Enter at most 50 extra tasks per clock-out.');
     const next=M.clone(board),stamp=new Date(at).toISOString(),ids=[];
+    if(startedAt!==undefined&&startedAt!==clock.startedAt)M.amendCleaningSession(next,sessionId,{startedAt});
     M.cleaningAction(next,'finish',at);
     for(const {roomId,title} of batch){
       const t=M.task({title,room:roomId,oneOff:true,estimate:0});

@@ -12,3 +12,6 @@
 .clock-out-room .check{display:flex;align-items:center;min-height:44px;overflow-wrap:anywhere}
 .clock-out-room .field[hidden]{display:none!important}
 .clock-out-room textarea{width:100%;max-width:100%;box-sizing:border-box;min-height:80px;resize:vertical}
+.clock-out-times{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:8px}
+.data-clock-row{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px}
+.data-clock-row .data-clock-session{flex:1 1 220px}

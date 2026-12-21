@@ -440,6 +440,25 @@ function clockOutFocus(){
  if(!saved||saved.id!==active.id||saved.scope!==clockOutScope())try{saved=JSON.parse(localStorage.getItem(KEY+'-clock-out-focus')||'null');}catch{saved=null;}
  return saved?.id===active.id&&saved.scope===clockOutScope()?saved.focus:null;
 }
+function ukTimeInput(ms){
+ const parts=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(ms);
+ return (parts.find(p=>p.type==='hour')?.value||'00')+':'+(parts.find(p=>p.type==='minute')?.value||'00');
+}
+function parseUkSessionTime(hhmm,sessionStartMs){
+ const m=/^(\d{2}):(\d{2})$/.exec(String(hhmm||'').trim());
+ if(!m)throw Error('Enter a valid time (HH:MM).');
+ const h=Number(m[1]),min=Number(m[2]);
+ if(h>23||min>59)throw Error('Enter a valid time (HH:MM).');
+ const start=M.cleaningWindowStart(sessionStartMs),end=M.cleaningDeadline({startedAt:sessionStartMs});
+ const base=new Date(start);
+ const candidate=Date.UTC(base.getUTCFullYear(),base.getUTCMonth(),base.getUTCDate()+(h<3?1:0),h,min,0,0);
+ // Adjust for Europe/London offset (BST/GMT) by matching formatted UK time
+ for(const offset of [-3600000,0,3600000]){
+  const t=candidate+offset;
+  if(t>=start&&t<end&&ukTimeInput(t)===`${String(h).padStart(2,'0')}:${String(min).padStart(2,'0')}`)return t;
+ }
+ throw Error('Time must be within the same cleaning day (03:00–02:59 UK).');
+}
 function startCleaningClockOut(){
  const row=M.cleaningActive(board),at=Date.now(),TD=window.TidyTaskData;
  if(!row)return;
@@ -447,12 +466,14 @@ function startCleaningClockOut(){
  if(!TD?.finishClockOut){notice('Task Data is unavailable. Reload before clocking out.');return;}
  const signature=JSON.stringify(row),binding=clockOutScope(),ordered=TD.clockOutRoomOrder(board,clockOutFocus());
  const fields=ordered.map((r,i)=>`<div class="clock-out-room"><label class="check"><input type="checkbox" name="clockOutRoom" value="${esc(r.id)}" data-clock-out-room="${i}"> ${esc(r.name)}</label><label class="field" data-clock-out-lines="${i}" hidden>Extra tasks in ${esc(r.name)} (one per line)<textarea name="clockOutTitles${i}" rows="3" maxlength="7500" disabled></textarea></label></div>`).join('');
- dialog('Clock out',`<p><strong>${esc(TIME.format(M.cleaningElapsed(row,at)))}</strong> cleaning time</p><h3>Add extra tasks completed not on the list</h3><p class="small">Optional. Tick the rooms cleaned, then enter one task per line. Each is recorded once, without a measured timer sample.</p><div class="clock-out-rooms">${fields}</div><p class="small">Clock out and save to confirm. Cancel keeps the clock as it was.</p>`,fd=>{
+ dialog('Clock out',`<p><strong>${esc(TIME.format(M.cleaningElapsed(row,at)))}</strong> cleaning time</p><div class="clock-out-times">${field('Clock in','clockInTime',ukTimeInput(row.startedAt),'time')}${field('Clock out','clockOutTime',ukTimeInput(at),'time')}</div><h3>Add extra tasks completed not on the list</h3><p class="small">Optional. Tick the rooms cleaned, then enter one task per line. Each is recorded once, without a measured timer sample.</p><div class="clock-out-rooms">${fields}</div><p class="small">Clock out and save to confirm. Cancel keeps the clock as it was.</p>`,fd=>{
   if(pendingExternal||clockOutScope()!==binding||JSON.stringify(M.cleaningActive(board))!==signature||Date.now()>=M.cleaningDeadline(row))throw Error('Cleaning session or household changed. Reopen Clock out. Nothing saved.');
+  const startedAt=parseUkSessionTime(fd.get('clockInTime'),row.startedAt),clockOutAt=parseUkSessionTime(fd.get('clockOutTime'),row.startedAt);
+  if(clockOutAt<startedAt)throw Error('Clock out time must be after clock in time.');
   const chosen=new Set(fd.getAll('clockOutRoom')),entries=ordered.flatMap((r,i)=>chosen.has(r.id)?[{roomId:r.id,titles:fd.get('clockOutTitles'+i)}]:[]);
   if(chosen.size!==entries.length)throw Error('Room selection changed. Reopen Clock out.');
   let count=0;
-  if(change(b=>{count=TD.finishClockOut(b,{sessionId:row.id,at,entries},M).length;})){
+  if(change(b=>{count=TD.finishClockOut(b,{sessionId:row.id,at:clockOutAt,startedAt,entries},M).length;})){
    cleaningFailedExpiry='';closeDialog(true);reconcileCleaningDisplays();notice(count?'Clocked out · '+count+' extra tasks recorded.':'Clocked out.');
   }
  },{saveLabel:'Clock out and save'});
@@ -1364,7 +1385,19 @@ function dailyClockLabel(s){
 }
 function dailyClockPicker(data){
  if(!data.clockSessions.length)return '';
- return '<label class="field data-clock-session">View time by<select id="data-clock-session" aria-label="View time by cleaning session"><option value="">Whole day</option>'+data.clockSessions.map(s=>'<option value="'+esc(s.id)+'" '+(data.session?.id===s.id?'selected':'')+'>'+esc(dailyClockLabel(s))+'</option>').join('')+'</select></label>';
+ const editTarget=data.session||(data.clockSessions.length===1?data.clockSessions[0]:null);
+ return '<div class="data-clock-row"><label class="field data-clock-session">View time by<select id="data-clock-session" aria-label="View time by cleaning session"><option value="">Whole day</option>'+data.clockSessions.map(s=>'<option value="'+esc(s.id)+'" '+(data.session?.id===s.id?'selected':'')+'>'+esc(dailyClockLabel(s))+'</option>').join('')+'</select></label>'+(editTarget?button('Edit clock in/out','data-edit-clock-session',editTarget.id,'ghost'):'')+'</div>';
+}
+function editClockSession(id){
+ const row=(F().cleaningSessions||[]).find(s=>s.id===id);
+ if(!row){notice('Cleaning session not found.');return;}
+ const outMs=row.finishedAt??Date.now();
+ dialog('Edit clock in / out',field('Clock in','clockInTime',ukTimeInput(row.startedAt),'time')+(row.state==='finished'?field('Clock out','clockOutTime',ukTimeInput(outMs),'time'):'<p class="small">Session is still active; clock out from the top bar or Clock out box.</p>'),fd=>{
+  const startedAt=parseUkSessionTime(fd.get('clockInTime'),row.startedAt);
+  const finishedAt=row.state==='finished'?parseUkSessionTime(fd.get('clockOutTime'),row.startedAt):undefined;
+  if(finishedAt!==undefined&&finishedAt<startedAt)throw Error('Clock out time must be after clock in time.');
+  if(change(b=>M.amendCleaningSession(b,id,{startedAt,finishedAt}))){closeDialog(true);reconcileCleaningDisplays();notice('Clock in/out time updated.');}
+ },{saveLabel:'Save times'});
 }
 function dailyTimeLabel(ms){return ms===null?'Unknown':TIME.format(ms);}
 function dailyTimeColour(i){return ['#9c7ab0','#6faab0','#8999d1','#d38da8','#83b9a1','#b7a3d5'][i%6];}
@@ -2831,6 +2864,7 @@ const actions={
  'data-daily-detail':el=>dailyTimeDetail(el.dataset.id,true),
  'data-daily-menu':el=>dailyTimeDetail(el.dataset.id,true),
  'data-daily-edit-time':el=>editDailyTime(el.dataset.id),
+ 'data-edit-clock-session':el=>editClockSession(el.dataset.id),
  'data-daily-group':()=>openDailyCombinedTime(),
  'data-daily-group-clear':el=>clearDailyCombinedTime(el.dataset.id),
  'data-daily-manual':el=>recordDailyManualTime(el.dataset.id),

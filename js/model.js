@@ -147,6 +147,24 @@
       row.state='finished';row.finishedAt=time;row.finishKind='normal';
     }else throw Error('This cleaning clock action is unavailable.');
   }
+  function amendCleaningSession(b,sessionId,{startedAt,finishedAt}={}){
+    const row=(b.features.cleaningSessions||[]).find(s=>s.id===sessionId);
+    if(!row)throw Error('Cleaning session not found.');
+    const nextStart=startedAt??row.startedAt,nextEnd=finishedAt??row.finishedAt;
+    if(!Number.isSafeInteger(nextStart)||nextStart<0||nextStart<cleaningWindowStart(row.startedAt))throw Error('Clock in time must be within the same cleaning day.');
+    if(nextEnd!==null&&(!Number.isSafeInteger(nextEnd)||nextEnd<nextStart||nextEnd>cleaningDeadline(row)))throw Error('Clock out time must be after clock in and within the cleaning day.');
+    row.startedAt=nextStart;
+    if(row.intervals.length){
+      row.intervals[0].start=nextStart;
+      for(const iv of row.intervals){if(iv.start<nextStart)iv.start=nextStart;if(iv.end!==null&&iv.end<iv.start)iv.end=iv.start;}
+    }else row.intervals=[{start:nextStart,end:nextEnd}];
+    if(nextEnd!==null&&row.state==='finished'){
+      row.finishedAt=nextEnd;
+      const last=row.intervals.at(-1);
+      if(last){last.end=nextEnd;if(last.start>nextEnd)last.start=nextEnd;}
+    }
+    return row;
+  }
   function cleaningDailyMs(b,day){
     if(!parseDay(day))throw Error('Choose a valid cleaning date.');
     const from=cleaningWall(day,0),to=cleaningWall(plus(day,1),0);
@@ -1107,7 +1125,7 @@
   function doing(b){const withheld=new Set(b.features.focusSessions.filter(s=>(s.resetIds||[]).some(id=>b.tasks.some(t=>t.id===id&&!t.done))).flatMap(s=>s.taskIds||[]));return b.doingOrder.map(id=>b.tasks.find(t=>t.id===id&&t.doing&&!t.archived&&!paused(t)&&!withheld.has(id))).filter(Boolean);}
   function move(b,id,to,doingView=false){const list=doingView?b.doingOrder:b.tasks.map(t=>t.id);const from=list.indexOf(id),target=to==='first'?0:to==='last'?list.length-1:list.indexOf(to);if(from<0||target<0)return;list.splice(from,1);list.splice(target,0,id);if(doingView)b.doingOrder=list;else b.tasks=list.map(id=>b.tasks.find(t=>t.id===id));}
   return {id:ID,uid,clone,date,plus,months,board,features,task,child,reconcileChildren,recordTaskEdit,taskEditUndoEntry,undoTaskEdit,normalize,paused,time,forgottenTaskTimer,discardForgottenTaskTimers,repeat,next,
-    cleaningActive,cleaningAction,cleaningExpire,cleaningDeadline,cleaningElapsed,cleaningDailyMs,
+    cleaningActive,cleaningAction,cleaningExpire,cleaningDeadline,cleaningElapsed,cleaningDailyMs,amendCleaningSession,
     taskRemovalScope,taskRemovalPlan,applyTaskRemoval,undoTaskRemoval,taskCompletionTime,taskCompletionExpiresAt,isTaskCompletionVisible,orderTaskList,orderChildList,nextTaskCompletionExpiry,
     validateOrganiser,organiserRows,organiserSave,organiserMark,organiserRemove,organiserMove,organiserOpening,
     add,select,finish,reactivate,completeChild,undoCompletion,refresh,messLeaves,messBreakdown,mess,householdMess,cleanPercent,phrase,calibrate,occurrences,
