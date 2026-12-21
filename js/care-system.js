@@ -59,13 +59,14 @@ const midnight=d=>Date.UTC(d.getFullYear(),d.getMonth(),d.getDate());
 function addMonths(date,months){const d=new Date(date.getFullYear(),date.getMonth(),1),last=new Date(d.getFullYear(),d.getMonth()+months+1,0).getDate();return new Date(d.getFullYear(),d.getMonth()+months,Math.min(date.getDate(),last));}
 function history(board,id=''){
  const known=new Set(rules(board).map(r=>CARE_ID(r.id)));
- return (board?.features?.wins||[]).filter(w=>typeof w.taskId==='string'&&w.taskId.startsWith('tidy-care:')&&(known.has(w.taskId)||w._kind==='care')&&(!id||w.taskId===CARE_ID(id))).slice().sort((a,b)=>(Date.parse(b.at)||0)-(Date.parse(a.at)||0));
+ return (board?.features?.wins||[]).filter(w=>typeof w.taskId==='string'&&w.taskId.startsWith('tidy-care:')&&(known.has(w.taskId)||w._kind==='care')&&(!id||w.taskId===CARE_ID(id))).slice().sort((a,b)=>(Date.parse(effectiveAt(b))||0)-(Date.parse(effectiveAt(a))||0));
 }
-function wins(board,id){return (board?.features?.wins||[]).filter(w=>w.taskId===CARE_ID(id)).reverse().sort((a,b)=>Date.parse(b.at)-Date.parse(a.at));}
+function effectiveAt(w){return /^\d{4}-\d{2}-\d{2}$/.test(w?._effectiveDate)?w._effectiveDate+'T12:00:00.000Z':w?.at;}
+function wins(board,id){return (board?.features?.wins||[]).filter(w=>w.taskId===CARE_ID(id)).reverse().sort((a,b)=>Date.parse(effectiveAt(b))-Date.parse(effectiveAt(a)));}
 function status(board,id,now=new Date()){
  const r=rule(id,board);if(!r)throw Error('Unknown care task');const last=wins(board,id)[0];
  if(!last)return {state:'blue',label:'Not yet recorded',days:null,last:null,warning:r.warning};
- const d=new Date(last.at),days=Math.max(0,Math.floor((midnight(now)-midnight(d))/86400000));
+ const lastAt=effectiveAt(last),d=new Date(lastAt),days=Math.max(0,Math.floor((midnight(now)-midnight(d))/86400000));
  let state='green',escalation=0;
  if(r.type==='daily')state=days>=4?'flashing':days>=3?'red':days>=2?'orange':days>=1?'blue':'green';
  else if(r.type==='plants')state=days>=11?'flashing':days>=9?'red':days>=7?'orange':days>=6?'blue':'green';
@@ -78,7 +79,7 @@ function status(board,id,now=new Date()){
  }
  else {const due=addMonths(d,1),lag=Math.floor((midnight(now)-midnight(due))/86400000);if(r.id==='isopods'){if(lag>=21){state='flashing';escalation=3+Math.floor((lag-21)/7);}else if(lag>=14){state='red';escalation=2;}else if(lag>=7){state='orange';escalation=1;}else if(lag>=0)state='blue';}else if(lag>=21){state='flashing';escalation=3+Math.floor((lag-21)/7);}else if(lag>=14){state='red';escalation=2;}else if(lag>=7){state='orange';escalation=1;}else if(lag>=0)state='blue';}
  const label=escalation?`${colour[state]} · stage ${escalation}`:colour[state];
- return {state,label,days,last:last.at,warning:r.warning,escalation};
+ return {state,label,days,last:lastAt,warning:r.warning,escalation};
 }
 function complete(board,id,makeId,now=new Date()){
  const r=rule(id,board);if(!r||!Array.isArray(board?.features?.wins))throw Error('Care record unavailable.');const record={id:makeId(),taskId:CARE_ID(id),rootId:'',title:r.title,room:id==='cat'?'cats':'',at:now.toISOString(),minutes:0,measured:false,points:1,person:board.features.displayName||'Me',_kind:'care'};
