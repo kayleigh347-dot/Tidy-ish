@@ -1125,7 +1125,7 @@
   function doing(b){const withheld=new Set(b.features.focusSessions.filter(s=>(s.resetIds||[]).some(id=>b.tasks.some(t=>t.id===id&&!t.done))).flatMap(s=>s.taskIds||[]));return b.doingOrder.map(id=>b.tasks.find(t=>t.id===id&&t.doing&&!t.archived&&!paused(t)&&!withheld.has(id))).filter(Boolean);}
   function move(b,id,to,doingView=false){const list=doingView?b.doingOrder:b.tasks.map(t=>t.id);const from=list.indexOf(id),target=to==='first'?0:to==='last'?list.length-1:list.indexOf(to);if(from<0||target<0)return;list.splice(from,1);list.splice(target,0,id);if(doingView)b.doingOrder=list;else b.tasks=list.map(id=>b.tasks.find(t=>t.id===id));}
   return {id:ID,uid,clone,date,plus,months,board,features,task,child,reconcileChildren,recordTaskEdit,taskEditUndoEntry,undoTaskEdit,normalize,paused,time,forgottenTaskTimer,discardForgottenTaskTimers,repeat,next,
-    cleaningActive,cleaningAction,cleaningExpire,cleaningDeadline,cleaningElapsed,cleaningDailyMs,amendCleaningSession,
+    cleaningActive,cleaningAction,cleaningExpire,cleaningDeadline,cleaningElapsed,cleaningDailyMs,cleaningWindowStart,amendCleaningSession,
     taskRemovalScope,taskRemovalPlan,applyTaskRemoval,undoTaskRemoval,taskCompletionTime,taskCompletionExpiresAt,isTaskCompletionVisible,orderTaskList,orderChildList,nextTaskCompletionExpiry,
     validateOrganiser,organiserRows,organiserSave,organiserMark,organiserRemove,organiserMove,organiserOpening,
     add,select,finish,reactivate,completeChild,undoCompletion,refresh,messLeaves,messBreakdown,mess,householdMess,cleanPercent,phrase,calibrate,occurrences,
