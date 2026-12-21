@@ -809,6 +809,26 @@
     if(typeof ms!=='number'||!Number.isSafeInteger(ms)||ms<0||ms>86400000)throw Error('Enter a duration from 0 to 1440 minutes.');
     row.dailyChartMs=ms;
   }
+  function splitDailyTime(board,sourceRecordId,targetRecordId,firstMs,totalMs,signatureA,signatureB,core){
+    if(!sourceRecordId||!targetRecordId||sourceRecordId===targetRecordId)throw Error('Choose two different tasks to split.');
+    if(typeof totalMs!=='number'||!Number.isSafeInteger(totalMs)||totalMs<=1||totalMs>86400000)throw Error('Total time must be between 0 and 1440 minutes.');
+    if(typeof firstMs!=='number'||!Number.isSafeInteger(firstMs)||firstMs<=0||firstMs>=totalMs)throw Error('Enter a time greater than 0 and less than the total time.');
+    const secondMs=totalMs-firstMs;
+    const findRow=rid=>{
+      const parts=String(rid).split(':'),type=parts.shift(),id=parts.join(':');
+      const records=type==='win'?board.features.wins:type==='attempt'?board.features.questTimings:null;
+      const matches=(records||[]).filter(r=>r?.id===id);
+      if(!id||matches.length!==1)throw Error('One of the selected time records is unavailable. Nothing changed.');
+      if(type==='win'&&board.features.wins.some(w=>Array.isArray(w.dailyCombinedTime?.winIds)&&w.dailyCombinedTime.winIds.includes(id)))throw Error('Clear combined time before splitting an individual task.');
+      return matches[0];
+    };
+    const rowA=findRow(sourceRecordId),rowB=findRow(targetRecordId);
+    if(signatureA!==undefined&&dailyTimeEditSnapshot(board,sourceRecordId,core).signature!==signatureA)throw Error('The first task changed. Reopen Split time. Nothing changed.');
+    if(signatureB!==undefined&&dailyTimeEditSnapshot(board,targetRecordId,core).signature!==signatureB)throw Error('The second task changed. Reopen Split time. Nothing changed.');
+    rowA.dailyChartMs=firstMs;
+    rowB.dailyChartMs=secondMs;
+    return {firstMs,secondMs};
+  }
 
 
   // Display-only room progress. Do not derive whole-task completions from
@@ -849,5 +869,5 @@
     return {...latest,days,elapsedMs,progress:Math.min(100,Math.max(0,(elapsedMs===null?days:elapsedMs/86400000)*100/7))};
   }
 
-  return Object.freeze({completionFamilies,taskTimeFamilies,roomLastCleaning,dailyTime,dailySessionView,dailyTimeEditSnapshot,editDailyTime,dailyGroupPlan,assignDailyGroup,clearDailyGroup,dailyGroupAvailable,manualTimePlan,assignManualDailyTime,summarize,summarizeDay,validDay,completionDay,eventDay,todayDay,plusDay,plusMonths,selectCompletionRows,completionArchiveView,selectTimeCredits,creditedPerson,ownerAccount,sameOwner,taskDataCategory,isOlderOneOff,olderOneOffStats,sortTaskDataEntries,editCompletion,clockOutRoomOrder,finishClockOut,addCalendarCompletions,completionUndoPlan,applyCompletionUndo,sharedHistoricalAward,sharedHistoricalReferences,completionTitleSnapshot,editCompletionTitle,completionDateSelection,bulkCompletionDate,perQuest,attemptTitle,planArchive,applyArchive});
+  return Object.freeze({completionFamilies,taskTimeFamilies,roomLastCleaning,dailyTime,dailySessionView,dailyTimeEditSnapshot,editDailyTime,splitDailyTime,dailyGroupPlan,assignDailyGroup,clearDailyGroup,dailyGroupAvailable,manualTimePlan,assignManualDailyTime,summarize,summarizeDay,validDay,completionDay,eventDay,todayDay,plusDay,plusMonths,selectCompletionRows,completionArchiveView,selectTimeCredits,creditedPerson,ownerAccount,sameOwner,taskDataCategory,isOlderOneOff,olderOneOffStats,sortTaskDataEntries,editCompletion,clockOutRoomOrder,finishClockOut,addCalendarCompletions,completionUndoPlan,applyCompletionUndo,sharedHistoricalAward,sharedHistoricalReferences,completionTitleSnapshot,editCompletionTitle,completionDateSelection,bulkCompletionDate,perQuest,attemptTitle,planArchive,applyArchive});
 });

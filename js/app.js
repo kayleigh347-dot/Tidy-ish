@@ -1443,8 +1443,9 @@ function dailyTimeDetail(id,menu=false){
  const r=dailyTimeRecord(id),win=r.winId?F().wins.find(w=>w.id===r.winId):null;
  if(r.groupMembers){dialog(r.title,'<p><strong>'+esc(dailyTimeLabel(r.durationMs))+'</strong> · one combined session</p><ul>'+r.groupMembers.map(m=>'<li>'+esc(m.title)+'</li>').join('')+'</ul>'+button('Clear combined time','data-daily-group-clear',r.groupAnchor,'wide ghost'));return;}
  const canEditTime=!r.groupAnchor&&!(r.kind==='Time saved separately or no time recorded');
+ const canSplit=canEditTime&&r.durationMs>0&&dailyTaskData(window.TidyTaskData).rows.some(x=>x.id!==r.id&&!x.groupAnchor&&x.kind!=='Time saved separately or no time recorded');
  let canManual=false;if(win&&!r.groupAnchor)try{window.TidyTaskData.manualTimePlan(board,win.id,window.TidyDailyLogCore);canManual=true;}catch{}
- const buttons=(r.groupAnchor?button('View combined time','data-daily-detail','group:'+r.groupAnchor,'wide ghost'):'')+(canEditTime?button('Edit time','data-daily-edit-time',r.id,'wide'):'')+(canManual?button('Record actual worked time','data-daily-manual',win.id,'wide ghost'):'')+(menu&&win?button('Edit completion','data-edit-completion',win.id,'wide ghost'):'')+(menu&&win?(taskDataUndoAllowed(win)?button('Undo completion','data-undo-completion',win.id,'wide ghost'):'<p class="small">Undo unavailable: '+esc(window.TidyTaskData.completionUndoPlan(board,win.id).reason)+'</p>'):'');
+ const buttons=(r.groupAnchor?button('View combined time','data-daily-detail','group:'+r.groupAnchor,'wide ghost'):'')+(canEditTime?button('Edit time','data-daily-edit-time',r.id,'wide'):'')+(canSplit?button('Split time with another task','data-daily-split-time',r.id,'wide ghost'):'')+(canManual?button('Record actual worked time','data-daily-manual',win.id,'wide ghost'):'')+(menu&&win?button('Edit completion','data-edit-completion',win.id,'wide ghost'):'')+(menu&&win?(taskDataUndoAllowed(win)?button('Undo completion','data-undo-completion',win.id,'wide ghost'):'<p class="small">Undo unavailable: '+esc(window.TidyTaskData.completionUndoPlan(board,win.id).reason)+'</p>'):'');
  dialog(r.title,`<div class="data-daily-detail"><strong>${esc(dailyTimeLabel(r.durationMs))}</strong><span>${esc(r.kind)}</span><p>${esc(r.person)} · ${esc(taskDataDayLabel(dataDay))}</p></div>${buttons}`);
 }
 function openDailyCombinedTime(){
@@ -1475,6 +1476,40 @@ function recordDailyManualTime(id){
   const value=TIME.durationMinutes('',fd.get('manualMinutes'),1440);
   if(change(b=>TD.assignManualDailyTime(b,id,value===null?null:Math.round(value*60000),plan.signature,core))){closeDialog(true);notice('Actual worked time updated.');}
  },{saveLabel:'Save actual time'});
+}
+function openSplitDailyTime(id){
+ const TD=window.TidyTaskData,core=window.TidyDailyLogCore,r=dailyTimeRecord(id);
+ if(r.groupAnchor||r.kind==='Time saved separately or no time recorded'||!(r.durationMs>0)){notice('Choose a task with recorded time to split.');return;}
+ const data=dailyTaskData(TD),others=data.rows.filter(x=>x.id!==r.id&&!x.groupAnchor&&x.kind!=='Time saved separately or no time recorded');
+ if(!others.length){notice('Add or complete another task on this day to split time with.');return;}
+ const totalMs=r.durationMs,defaultFirstMin=Math.round((totalMs/2)/600)/100,openedDay=dataDay,openedSession=dataClockSession;
+ const sigA=TD.dailyTimeEditSnapshot(board,r.id,core).signature;
+ const sigBMap=new Map();for(const o of others)try{sigBMap.set(o.id,TD.dailyTimeEditSnapshot(board,o.id,core).signature);}catch{}
+ const validOthers=others.filter(o=>sigBMap.has(o.id));
+ if(!validOthers.length){notice('No other editable tasks are available on this day.');return;}
+ const options=validOthers.map(o=>[o.id,`${o.title} (${dailyTimeLabel(o.durationMs)})`]);
+ dialog('Split time',`<p>Total to split: <strong>${esc(dailyTimeLabel(totalMs))}</strong></p><p class="small">Enter how long <strong>${esc(r.title)}</strong> took. The rest goes to the other task. Original timer records are kept.</p>${select('Second task','splitTarget',options,validOthers[0].id)}${field('Time for '+r.title+' (minutes)','splitMinutes',String(defaultFirstMin),'number',`required min="0.01" max="${Math.max(0.01,(totalMs/60000)-0.01).toFixed(2)}" step="0.01"`)}<p class="small" data-split-preview></p>`,fd=>{
+  if(pendingExternal||dataDay!==openedDay||dataClockSession!==openedSession)throw Error('The selected day or session changed. Reopen Split time.');
+  const targetId=String(fd.get('splitTarget')||'');
+  if(!sigBMap.has(targetId))throw Error('Choose a valid second task.');
+  const firstMin=TIME.durationMinutes('',fd.get('splitMinutes'),1440);
+  if(firstMin===null)throw Error('Enter minutes for the first task.');
+  const firstMs=Math.round(firstMin*60000);
+  let res=null;
+  if(change(b=>{res=TD.splitDailyTime(b,r.id,targetId,firstMs,totalMs,sigA,sigBMap.get(targetId),core);})){
+   closeDialog(true);notice(`Split saved: ${TIME.format(res.firstMs)} + ${TIME.format(res.secondMs)}.`);
+  }
+ },{saveLabel:'Split time'});
+ const updatePreview=()=>{
+  const box=editor.querySelector('[data-split-preview]'),inp=editor.querySelector('[name="splitMinutes"]'),sel=editor.querySelector('[name="splitTarget"]');
+  if(!box||!inp||!sel)return;
+  const val=Number(inp.value),firstMs=Number.isFinite(val)?Math.round(val*60000):NaN,remMs=totalMs-firstMs;
+  const otherName=validOthers.find(o=>o.id===sel.value)?.title||'Second task';
+  box.textContent=firstMs>0&&remMs>0?`${r.title}: ${TIME.format(firstMs)} · ${otherName}: ${TIME.format(remMs)}`:'Enter a time between 0 and '+TIME.format(totalMs)+'.';
+ };
+ editor.querySelector('[name="splitMinutes"]')?.addEventListener('input',updatePreview);
+ editor.querySelector('[name="splitTarget"]')?.addEventListener('change',updatePreview);
+ updatePreview();
 }
 function editDailyTime(id){
  const TD=window.TidyTaskData,core=window.TidyDailyLogCore,r=dailyTimeRecord(id),raw=r.durationMs===null?'':String(Math.round(r.durationMs/600)/100);
@@ -2887,6 +2922,7 @@ const actions={
  'data-daily-detail':el=>dailyTimeDetail(el.dataset.id,true),
  'data-daily-menu':el=>dailyTimeDetail(el.dataset.id,true),
  'data-daily-edit-time':el=>editDailyTime(el.dataset.id),
+ 'data-daily-split-time':el=>openSplitDailyTime(el.dataset.id),
  'data-edit-clock-session':el=>editClockSession(el.dataset.id),
  'doing-add-room-task':el=>taskEditor(null,false,'task',null,el.dataset.id),
  'doing-add-cat-tray':()=>{if(change(b=>CARE.prepareCatTask(b,M,{select:true,reopen:true}))){closeDialog(true);notice('Cat Tray added to Doing Now.');}},
