@@ -61,7 +61,7 @@ function history(board,id=''){
  const known=new Set(rules(board).map(r=>CARE_ID(r.id)));
  return (board?.features?.wins||[]).filter(w=>typeof w.taskId==='string'&&w.taskId.startsWith('tidy-care:')&&(known.has(w.taskId)||w._kind==='care')&&(!id||w.taskId===CARE_ID(id))).slice().sort((a,b)=>(Date.parse(effectiveAt(b))||0)-(Date.parse(effectiveAt(a))||0));
 }
-function effectiveAt(w){return /^\d{4}-\d{2}-\d{2}$/.test(w?._effectiveDate)?w._effectiveDate+'T12:00:00.000Z':w?.at;}
+function effectiveAt(w){const day=/^\d{4}-\d{2}-\d{2}$/.test(w?._dailyLogCorrectedDate)?w._dailyLogCorrectedDate:/^\d{4}-\d{2}-\d{2}$/.test(w?._effectiveDate)?w._effectiveDate:'';return day?day+'T12:00:00.000Z':w?.at;}
 function wins(board,id){return (board?.features?.wins||[]).filter(w=>w.taskId===CARE_ID(id)).reverse().sort((a,b)=>Date.parse(effectiveAt(b))-Date.parse(effectiveAt(a)));}
 function status(board,id,now=new Date()){
  const r=rule(id,board);if(!r)throw Error('Unknown care task');const last=wins(board,id)[0];

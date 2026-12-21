@@ -648,7 +648,7 @@
   // completion timestamps, points or the samples used by personal estimates.
   function dailyTime(board,{day,owner='',now=Date.now()}={}){
     if(!validDay(day))throw Error('Choose a valid Task Data date.');
-    const f=board.features||{},wins=f.wins||[],timings=f.questTimings||[],byId=new Map(wins.map(w=>[w.id,w]));
+    const f=board.features||{},wins=f.wins||[],timings=f.questTimings||[],byId=new Map(wins.map(w=>[w.id,w])),taskById=new Map((board.tasks||[]).flatMap(task=>[[task.id,task],...(task.children||[]).map(child=>[child.id,child])]));
     const rows=[],byWin=new Map(),linked=new Set(),windows=[];
     const validMs=x=>typeof x==='number'&&Number.isSafeInteger(x)&&x>=0&&x<=86400000;
     const ownWin=w=>isOwnerWin(w,owner)||!!(owner&&ownerAccount(owner)!=='local'&&!w._actor&&w.person===String(owner).split('|member:')[1]&&!(f.browserSync?.base?.wins||[]).some(v=>v.id===w.id));
@@ -710,20 +710,14 @@
     // check-off or timer anchor. Original check-offs still delimit the real
     // day's gaps, even if that completion is now displayed on another day.
     const eligible=wins.filter(w=>w?.id&&!w.calendarAdded&&ownWin(w)&&eventDay(actualAt(w))===day&&Number(w.points)!==0&&Number.isFinite(Date.parse(actualAt(w)))).map(w=>({id:w.id,at:actualAt(w),record:w,row:byWin.get(w.id)})).sort((a,b)=>Date.parse(a.at)-Date.parse(b.at)||a.id.localeCompare(b.id));
-    // With no recorded clock session, a gap between real check-offs can
-    // still be an estimate; the first group has no reliable start anchor.
-    const hasClockSession=(f.cleaningSessions||[]).some(s=>{
-      const a=Number(s.startedAt),z=Number(s.finishedAt)||now;
-      return Number.isFinite(a)&&a<end&&z>start;
-    });
-    let previous=start,hasPrevious=false;
+    let previous=start;
     for(let i=0;i<eligible.length;){
       let j=i+1;
       const session=sessionAt(Date.parse(eligible[i].at));
       while(j<eligible.length&&sessionAt(Date.parse(eligible[j].at))===session&&Date.parse(eligible[j].at)-Date.parse(eligible[j-1].at)<60000)j++;
       const group=eligible.slice(i,j),last=Date.parse(group.at(-1).at);
       const untimed=group.filter(r=>!linked.has(r.id)&&!(r.record.measured===true&&Number(r.record.minutes)>0));
-      if(untimed.length&&(session||!hasClockSession&&hasPrevious)){
+      if(untimed.length&&session){
         // Calculate original inferred shares, then apply manual overrides below.
         // Correcting one record must not silently redistribute other records.
         const available=Math.max(0,Math.floor(session?free(Math.max(previous,session.start),last):last-previous-occupied.reduce((n,[a,b])=>n+overlap(previous,last,a,b),0)));
@@ -731,14 +725,15 @@
           untimed.forEach((r,k)=>{if(r.row&&r.row.durationMs===null&&!r.record._dailyLogCorrectedDate){r.row.durationMs=each+(k<extra?1:0);r.row.kind=session?'Estimated from cleaning clock':'Estimated between check-offs';}});
         }
       }
-      previous=last;hasPrevious=true;i=j;
+      previous=last;i=j;
     }
     for(const r of rows){
       if(r.winId&&validMs(r.record.dailyChartMs)){r.durationMs=r.record.dailyChartMs;r.kind='Corrected';}
       else if(r.winId&&!linked.has(r.winId)&&validDailyMs(r.record.dailyManualTime?.durationMs)&&r.record.dailyManualTime.durationMs>0){r.durationMs=r.record.dailyManualTime.durationMs;r.kind='Manually recorded work';}
       else if(r.winId&&r.durationMs===null&&!linked.has(r.winId)&&Number(r.record.points)!==0){
-        const ms=Math.round(Number(r.record.minutes)*60000);
-        if(Number.isSafeInteger(ms)&&ms>0){r.durationMs=ms;r.kind='Recorded estimate';}
+        const savedEstimate=Number(r.record.minutes),currentEstimate=Number(taskById.get(r.taskId)?.estimate);
+        const minutes=savedEstimate>0?savedEstimate:currentEstimate,ms=Math.round(minutes*60000);
+        if(Number.isSafeInteger(ms)&&ms>0&&ms<=86400000){r.durationMs=ms;r.kind='Task estimate';}
       }
       if(r.winId&&r.durationMs===null&&linked.has(r.winId))r.kind='Time saved separately or no time recorded';
     }
