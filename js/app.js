@@ -459,6 +459,14 @@ function parseUkSessionTime(hhmm,sessionStartMs){
  }
  throw Error('Time must be within the same cleaning day (03:00–02:59 UK).');
 }
+function ukTimeSelects(prefix,label,ms){
+ const [hh,mm]=ukTimeInput(ms).split(':');
+ const opts=(max,sel)=>Array.from({length:max},(_,i)=>{const v=String(i).padStart(2,'0');return `<option value="${v}"${v===sel?' selected':''}>${v}</option>`;}).join('');
+ return `<fieldset class="clock-time-group"><legend>${esc(label)}</legend><div class="clock-time-selects"><select name="${prefix}Hour" aria-label="${esc(label)} hour">${opts(24,hh)}</select><span aria-hidden="true">:</span><select name="${prefix}Min" aria-label="${esc(label)} minute">${opts(60,mm)}</select></div></fieldset>`;
+}
+function readUkTimeSelects(fd,prefix,sessionStartMs){
+ return parseUkSessionTime(`${fd.get(prefix+'Hour')}:${fd.get(prefix+'Min')}`,sessionStartMs);
+}
 function startCleaningClockOut(){
  const row=M.cleaningActive(board),at=Date.now(),TD=window.TidyTaskData;
  if(!row)return;
@@ -466,9 +474,9 @@ function startCleaningClockOut(){
  if(!TD?.finishClockOut){notice('Task Data is unavailable. Reload before clocking out.');return;}
  const signature=JSON.stringify(row),binding=clockOutScope(),ordered=TD.clockOutRoomOrder(board,clockOutFocus());
  const fields=ordered.map((r,i)=>`<div class="clock-out-room"><label class="check"><input type="checkbox" name="clockOutRoom" value="${esc(r.id)}" data-clock-out-room="${i}"> ${esc(r.name)}</label><label class="field" data-clock-out-lines="${i}" hidden>Extra tasks in ${esc(r.name)} (one per line)<textarea name="clockOutTitles${i}" rows="3" maxlength="7500" disabled></textarea></label></div>`).join('');
- dialog('Clock out',`<p><strong>${esc(TIME.format(M.cleaningElapsed(row,at)))}</strong> cleaning time</p><div class="clock-out-times">${field('Clock in','clockInTime',ukTimeInput(row.startedAt),'time')}${field('Clock out','clockOutTime',ukTimeInput(at),'time')}</div><h3>Add extra tasks completed not on the list</h3><p class="small">Optional. Tick the rooms cleaned, then enter one task per line. Each is recorded once, without a measured timer sample.</p><div class="clock-out-rooms">${fields}</div><p class="small">Clock out and save to confirm. Cancel keeps the clock as it was.</p>`,fd=>{
+ dialog('Clock out',`<p><strong>${esc(TIME.format(M.cleaningElapsed(row,at)))}</strong> cleaning time</p><div class="clock-out-times">${ukTimeSelects('clockIn','Clock in',row.startedAt)}${ukTimeSelects('clockOut','Clock out',at)}</div><h3>Add extra tasks completed not on the list</h3><p class="small">Optional. Tick the rooms cleaned, then enter one task per line. Each is recorded once, without a measured timer sample.</p><div class="clock-out-rooms">${fields}</div><p class="small">Clock out and save to confirm. Cancel keeps the clock as it was.</p>`,fd=>{
   if(pendingExternal||clockOutScope()!==binding||JSON.stringify(M.cleaningActive(board))!==signature||Date.now()>=M.cleaningDeadline(row))throw Error('Cleaning session or household changed. Reopen Clock out. Nothing saved.');
-  const startedAt=parseUkSessionTime(fd.get('clockInTime'),row.startedAt),clockOutAt=parseUkSessionTime(fd.get('clockOutTime'),row.startedAt);
+  const startedAt=readUkTimeSelects(fd,'clockIn',row.startedAt),clockOutAt=readUkTimeSelects(fd,'clockOut',row.startedAt);
   if(clockOutAt<startedAt)throw Error('Clock out time must be after clock in time.');
   const chosen=new Set(fd.getAll('clockOutRoom')),entries=ordered.flatMap((r,i)=>chosen.has(r.id)?[{roomId:r.id,titles:fd.get('clockOutTitles'+i)}]:[]);
   if(chosen.size!==entries.length)throw Error('Room selection changed. Reopen Clock out.');
@@ -1392,9 +1400,9 @@ function editClockSession(id){
  const row=(F().cleaningSessions||[]).find(s=>s.id===id);
  if(!row){notice('Cleaning session not found.');return;}
  const outMs=row.finishedAt??Date.now();
- dialog('Edit clock in / out',field('Clock in','clockInTime',ukTimeInput(row.startedAt),'time')+(row.state==='finished'?field('Clock out','clockOutTime',ukTimeInput(outMs),'time'):'<p class="small">Session is still active; clock out from the top bar or Clock out box.</p>'),fd=>{
-  const startedAt=parseUkSessionTime(fd.get('clockInTime'),row.startedAt);
-  const finishedAt=row.state==='finished'?parseUkSessionTime(fd.get('clockOutTime'),row.startedAt):undefined;
+ dialog('Edit clock in / out',`<div class="clock-out-times">${ukTimeSelects('clockIn','Clock in',row.startedAt)}${row.state==='finished'?ukTimeSelects('clockOut','Clock out',outMs):''}</div>`+(row.state==='finished'?'':'<p class="small">Session is still active; clock out from the top bar or Clock out box.</p>'),fd=>{
+  const startedAt=readUkTimeSelects(fd,'clockIn',row.startedAt);
+  const finishedAt=row.state==='finished'?readUkTimeSelects(fd,'clockOut',row.startedAt):undefined;
   if(finishedAt!==undefined&&finishedAt<startedAt)throw Error('Clock out time must be after clock in time.');
   if(change(b=>M.amendCleaningSession(b,id,{startedAt,finishedAt}))){closeDialog(true);reconcileCleaningDisplays();notice('Clock in/out time updated.');}
  },{saveLabel:'Save times'});
