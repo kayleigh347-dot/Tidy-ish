@@ -477,6 +477,40 @@
     if(count){board.features.dailyLogRecords=state.records;board.features.dailyLogRewashes=state.rewashes;}
     return count;
   }
+  // Resolve one family occurrence by stable record IDs. Current leaf links can
+  // span days; historical records without cycle links require same-day review.
+  function familyCompletionDatePlan(board,anchorId,core){
+    const wins=board.features.wins||[],match=wins.filter(w=>w.id===anchorId);
+    if(match.length!==1||!match[0].rootId)throw Error('Completion family is unavailable or ambiguous.');
+    const anchor=match[0],rootId=anchor.rootId,room=anchor.room||'';
+    const family=wins.filter(w=>w.rootId===rootId&&(w.room||'')===room);
+    const roots=(board.tasks||[]).filter(t=>t.id===rootId||t._sharedId===rootId);
+    if(roots.length>1)throw Error('Parent identity is ambiguous. Use Change multiple dates to review exact records.');
+    const root=roots[0],current=new Set(),missing=[];
+    if(root&&(root.room||'')===room){
+      const children=root.children||[],leaves=children.filter(c=>!children.some(k=>k.parentId===c.id));
+      for(const c of leaves.filter(c=>c.done)){
+        const ids=c._winId?[c._winId]:(root._completionIds||[]).filter(id=>family.some(w=>w.id===id&&(w.taskId===c.id||w.taskId===c._sharedId)));
+        if(ids.length!==1||family.filter(w=>w.id===ids[0]&&(w.taskId===c.id||w.taskId===c._sharedId)).length!==1)missing.push(c.id);
+        else current.add(ids[0]);
+      }
+      for(const id of root._completionIds||[])if(family.some(w=>w.id===id&&w.taskId===rootId))current.add(id);
+    }
+    const originalDay=eventDay(anchor.at);
+    if(!originalDay)throw Error('The original completion date is unavailable.');
+    const linked=current.has(anchorId);
+    if(linked&&missing.length)throw Error('Some current subtask records cannot be identified safely. Use Change multiple dates.');
+    const selected=linked?family.filter(w=>current.has(w.id)):family.filter(w=>!current.has(w.id)&&eventDay(w.at)===originalDay);
+    if(!selected.some(w=>w.id===anchorId)||!selected.some(w=>w.taskId!==rootId))throw Error('No linked subtask completion records are available.');
+    if(new Set(selected.map(w=>w.taskId)).size!==selected.length)throw Error('Multiple completions of the same task share this day. Use Change multiple dates to select the correct records.');
+    const plan=completionDateSelection(board,selected.map(w=>w.id),core);
+    return {...plan,ids:plan.rows.map(r=>r.id),linked,title:root?.title||family.find(w=>w.taskId===rootId)?.title||'Parent task'};
+  }
+  function correctFamilyCompletionDate(board,anchorId,date,signature,core){
+    const plan=familyCompletionDatePlan(board,anchorId,core);
+    if(plan.signature!==signature)throw Error('The completion family changed. Reopen the date review.');
+    return bulkCompletionDate(board,plan.ids,date,signature,core);
+  }
   // Classify only by established identity, never by similar names.
   function taskDataCategory(root,item,linkedDefinition){
     if(item.id!==root.id&&item.oneOff)return 'oneoff';
@@ -864,5 +898,5 @@
     return {...latest,days,elapsedMs,progress:Math.min(100,Math.max(0,(elapsedMs===null?days:elapsedMs/86400000)*100/7))};
   }
 
-  return Object.freeze({completionFamilies,taskTimeFamilies,roomLastCleaning,dailyTime,dailySessionView,dailyTimeEditSnapshot,editDailyTime,splitDailyTime,dailyGroupPlan,assignDailyGroup,clearDailyGroup,dailyGroupAvailable,manualTimePlan,assignManualDailyTime,summarize,summarizeDay,validDay,completionDay,eventDay,todayDay,plusDay,plusMonths,selectCompletionRows,completionArchiveView,selectTimeCredits,creditedPerson,ownerAccount,sameOwner,taskDataCategory,isOlderOneOff,olderOneOffStats,sortTaskDataEntries,editCompletion,clockOutRoomOrder,finishClockOut,addCalendarCompletions,completionUndoPlan,applyCompletionUndo,sharedHistoricalAward,sharedHistoricalReferences,completionTitleSnapshot,editCompletionTitle,completionDateSelection,bulkCompletionDate,perQuest,attemptTitle,planArchive,applyArchive});
+  return Object.freeze({completionFamilies,taskTimeFamilies,roomLastCleaning,dailyTime,dailySessionView,dailyTimeEditSnapshot,editDailyTime,splitDailyTime,dailyGroupPlan,assignDailyGroup,clearDailyGroup,dailyGroupAvailable,manualTimePlan,assignManualDailyTime,summarize,summarizeDay,validDay,completionDay,eventDay,todayDay,plusDay,plusMonths,selectCompletionRows,completionArchiveView,selectTimeCredits,creditedPerson,ownerAccount,sameOwner,taskDataCategory,isOlderOneOff,olderOneOffStats,sortTaskDataEntries,editCompletion,clockOutRoomOrder,finishClockOut,addCalendarCompletions,completionUndoPlan,applyCompletionUndo,sharedHistoricalAward,sharedHistoricalReferences,completionTitleSnapshot,editCompletionTitle,completionDateSelection,bulkCompletionDate,familyCompletionDatePlan,correctFamilyCompletionDate,perQuest,attemptTitle,planArchive,applyArchive});
 });

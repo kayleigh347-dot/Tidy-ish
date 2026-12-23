@@ -1371,11 +1371,13 @@ function dataCompletionRowRebuild(win,withPoints=true){
  const undo=taskDataUndoAllowed(win)?button('Undo','data-undo-completion',win.id,'ghost data-completion-undo',`aria-label="Undo only this completion: ${esc(title)}"`):button('Undo info','data-undo-completion',win.id,'ghost',`aria-label="Why Undo is unavailable: ${esc(title)}"`);
  return `<article class="data-completion data-completion-record"><div class="data-completion-line"><strong>${esc(title)}</strong><span class="data-completion-meta">${esc(details)}</span></div><div class="data-record-actions">${button('Edit','data-edit-completion',win.id,'ghost data-completion-edit',`aria-label="Edit completion: ${esc(title)}"`)}${undo}</div></article>`;
 }
-function renderDataFamilies(groups,renderRow){
+function renderDataFamilies(groups,renderRow,recordIdOf=null){
  return groups.map(g=>{
   if(!g.hasChildren)return g.rows.map(x=>renderRow(x.row,x.index)).join('');
   const parents=g.rows.filter(x=>!x.child),children=g.rows.filter(x=>x.child);
-  return '<section class="data-task-family"><header class="data-family-heading"><strong>'+esc(g.title)+'</strong><span>'+esc(room(g.room)?.name||g.room||'General')+' · '+children.length+' subtask record'+(children.length===1?'':'s')+'</span></header>'+parents.map(x=>renderRow(x.row,x.index)).join('')+'<div class="data-task-children">'+children.map(x=>renderRow(x.row,x.index)).join('')+'</div></section>';
+  const ids=recordIdOf?[...new Set(g.rows.map(x=>recordIdOf(x.row)).filter(Boolean))]:[];
+  const dateAction=ids.length?button('Change family date','data-family-date','','ghost','data-family-ids="'+esc(JSON.stringify(ids))+'" aria-label="Change completion date for '+esc(g.title)+' and subtasks"'):'';
+  return '<section class="data-task-family"><header class="data-family-heading"><strong>'+esc(g.title)+'</strong><span>'+esc(room(g.room)?.name||g.room||'General')+' · '+children.length+' subtask record'+(children.length===1?'':'s')+'</span>'+dateAction+'</header>'+parents.map(x=>renderRow(x.row,x.index)).join('')+'<div class="data-task-children">'+children.map(x=>renderRow(x.row,x.index)).join('')+'</div></section>';
  }).join('');
 }
 function manualTaskMerge(keepId){
@@ -1401,7 +1403,7 @@ function taskDataTaskDetail(){
  if(!root||!item)return `<section class="task-data-page task-data-rebuild">${button('‹ Task Times','data-task-back','','ghost')}<p>Task unavailable.</p></section>`;
  const historyBoard=dailyLogHistoryBoard(),owner=TIME.ownerOf(board),d=TD.perQuest(historyBoard,item.id,owner),attempts=(d.visibleAttempts||[]).slice().sort((a,b)=>(Date.parse(a.at||'')||0)-(Date.parse(b.at||'')||0)),maxDuration=Math.max(1,...attempts.map(row=>Number(row.durationMs)||0));
  const timeChart=attempts.length?`<div class="data-time-chart" role="img" aria-label="Your recorded timer attempts for ${esc(item.title)}">${attempts.slice(-8).map(row=>`<div><span>${esc(TIME.format(Number(row.durationMs)||0))}</span><i style="height:${Math.max(8,Math.round(Number(row.durationMs)/maxDuration*100))}%"></i><small>${esc(taskDataDayLabel(TD.eventDay(row.at)||''))}</small></div>`).join('')}</div>`:'<p class="small">No personal timed attempts are recorded for this Task.</p>';
- const completionRows=renderDataFamilies(TD.completionFamilies(historyBoard,TD.selectCompletionRows(historyBoard,{taskId:item.id})),win=>dataCompletionRowRebuild(win,true))||'<p>No recorded completions.</p>';
+ const completionRows=renderDataFamilies(TD.completionFamilies(historyBoard,TD.selectCompletionRows(historyBoard,{taskId:item.id})),win=>dataCompletionRowRebuild(win,true),win=>win.id)||'<p>No recorded completions.</p>';
  const attemptRows=attempts.slice().reverse().map(row=>`<article class="data-completion"><strong>${esc(TIME.format(Number(row.durationMs)||0))} · ${esc(row.kind||'Recorded')}</strong><span>${esc(taskDataDayLabel(TD.eventDay(row.at)||''))} · ${row.measured===false?'Recorded estimate':'Measured timer'}${row.excludedFromLearning?' · Excluded from estimate':''}</span>${row.note?`<p>${esc(row.note)}</p>`:''}${TIME.valid(row)?button('Exclude from estimate','data-exclude-time',row.id,'ghost'):''}</article>`).join('')||'<p>No personal timer detail to show.</p>';
  const estimate=Number(item.estimate)>0?TIME.format(Number(item.estimate)*60000):'Unknown';
  const learned=TIME.learnedFor(board,item),reusable=TIME.learningTemplateId(board,item);
@@ -1450,7 +1452,7 @@ function dailyTimePie(data){
  return `<div class="data-donut-layout data-daily-pie"><svg class="data-donut" viewBox="0 0 120 120" role="group" aria-label="Daily task time chart"><g transform="rotate(-90 60 60)">${rings}</g><text x="60" y="58" text-anchor="middle">${esc(dailyTimeLabel(total))}</text><text x="60" y="71" text-anchor="middle">task time</text></svg><div class="data-chart-legend">${slices.map(r=>`<button type="button" data-action="data-daily-detail" data-id="${esc(r.id)}"><span class="data-legend-dot" style="--legend:${dailyTimeColour(r.i)}"></span><span>${esc(r.title)}</span><strong>${esc(dailyTimeLabel(r.durationMs))}</strong></button>`).join('')}</div></div>`;
 }
 function dailyTimeView(nav,TD){
- const data=dailyTaskData(TD),cleaning=data.session?data.session.activeMs:M.cleaningDailyMs(board,dataDay),rows=renderDataFamilies(TD.completionFamilies(board,data.rows,row=>row.record),dailyTimeCard);
+ const data=dailyTaskData(TD),cleaning=data.session?data.session.activeMs:M.cleaningDailyMs(board,dataDay),rows=renderDataFamilies(TD.completionFamilies(board,data.rows,row=>row.record),dailyTimeCard,row=>row.winId);
  return `<section class="task-data-page task-data-rebuild task-data-daily-view">${nav}<header class="task-data-daily-heading"><h2>Daily Task Data</h2></header><div class="data-daily-nav">${button('‹','data-day-prev','','ghost','aria-label="Previous day"')}<label class="field" aria-label="Select day"><input id="data-day-picker" type="date" value="${esc(dataDay)}" aria-label="Select day"></label>${button('›','data-day-next','','ghost','aria-label="Next day"')}${button('Today','data-day-today','','ghost')}</div>${dailyClockPicker(data)}<div class="data-metrics">${card(`<strong>${data.rows.some(r=>r.durationMs!==null)?esc(dailyTimeLabel(data.totalMs)):'Unknown'}</strong><span>Task time</span>`)}${card(`<strong>${cleaning?esc(dailyTimeLabel(cleaning)):'Not recorded'}</strong><span>${data.session?'Session active time':'Clocked cleaning'} · separate</span>`)}</div>${card(`<h3>${data.session?'Session task time':'Time by task'}</h3>${dailyTimePie(data)}${data.rows.some(r=>r.kind==='Task estimate')?'<p class="small">Task estimate is used when no timer or cleaning clock time was recorded. Tap a task to edit it.</p>':''}${data.unknown?`<p class="small">${data.unknown} records have unknown or separately saved time.</p>`:''}`,'data-visual-card')}${card(`<h3>Tasks and saved time</h3>${data.rows.some(r=>r.winId)?button('Change multiple dates','data-bulk-date','','wide ghost'):''}${data.rows.filter(r=>r.winId&&TD.dailyGroupAvailable(board,r.winId)).length>=2?button('Assign combined time','data-daily-group','','wide ghost'):''}${(data.groupWarnings||[]).map(g=>'<div class="card"><p class="small">Combined time needs review: '+esc(g.title)+'. Original individual time is shown.</p>'+button('Clear combined time','data-daily-group-clear',g.anchorId,'ghost')+'</div>').join('')}${rows||'<p>No records for this date.</p>'}`)}</section>`;
 }
 function dailyTimeRecord(id){const r=dailyTaskData(window.TidyTaskData).rows.find(x=>x.id===id);if(!r)throw Error('Time record unavailable.');return r;}
@@ -1571,7 +1573,7 @@ function dataPage(){
  else chart=taskDataActivityChart(chartRows,range,TD);
  const archiveView=TD.completionArchiveView(historyBoard,base),archiveSection=taskDataArchiveSection(archiveView),priorArchive=TD.completionArchiveView(historyBoard,priorBase),currentCount=chartRows.length+archiveView.totals.count,currentPoints=chartRows.reduce((n,row)=>n+(Number(row.points)||0),0)+archiveView.totals.points,priorCount=priorRows.length+priorArchive.totals.count,priorPoints=priorRows.reduce((n,row)=>n+(Number(row.points)||0),0)+priorArchive.totals.points,periodLabel='previous '+priorRange.days+' day'+(priorRange.days===1?'':'s'),delta=(value,old)=>((value-old)>0?'+':'')+(value-old);
  const summary=`<div class="data-metrics">${card(`<strong>${currentCount}</strong><span>Completions in range</span>`)}${card(`<strong>${currentPoints}</strong><span>Points in range</span>`)}</div><p class="small data-period-comparison">Compared with ${periodLabel}: completions ${delta(currentCount,priorCount)} · points ${delta(currentPoints,priorPoints)}.</p>`;
- const selection=dataChartSelection||{},historyFilter={...base,...selection},historyRows=TD.selectCompletionRows(historyBoard,historyFilter),history=renderDataFamilies(TD.completionFamilies(historyBoard,historyRows.slice(0,dataVisible)),win=>dataCompletionRowRebuild(win,true))||'<p>No completion records match these filters.</p>',selectionText=Object.keys(selection).length?`<div class="data-selection-note"><strong>Showing chart records</strong>${button('Clear chart selection','data-clear-chart-selection','','ghost')}</div>`:'';
+ const selection=dataChartSelection||{},historyFilter={...base,...selection},historyRows=TD.selectCompletionRows(historyBoard,historyFilter),history=renderDataFamilies(TD.completionFamilies(historyBoard,historyRows.slice(0,dataVisible)),win=>dataCompletionRowRebuild(win,true),win=>win.id)||'<p>No completion records match these filters.</p>',selectionText=Object.keys(selection).length?`<div class="data-selection-note"><strong>Showing chart records</strong>${button('Clear chart selection','data-clear-chart-selection','','ghost')}</div>`:'';
  const undated=allWins.filter(win=>!TD.completionDay(win)).length;
  if(dataView==='task-times'){
   const owner=TIME.ownerOf(board),credits=TD.selectTimeCredits(historyBoard,{...base,owner}),timeTotal=credits.reduce((n,row)=>n+row.durationMs,0),cutoff=TD.plusMonths(TD.todayDay(),-6),entries=board.tasks.filter(root=>!root.mergedInto).flatMap(root=>[root,...root.children.map(child=>({...child,room:root.room,_parentTitle:root.title,_rootId:root.id}))]).map(item=>{const root=board.tasks.find(row=>row.id===item._rootId)||item,completionRows=TD.selectCompletionRows(historyBoard,{...base,taskId:item.id}),oldDetail=TD.perQuest(historyBoard,item.id,owner),attempts=(oldDetail?.attempts||[]).filter(row=>{const day=TD.eventDay(row.at);return (!range.fromDay||day>=range.fromDay)&&(!range.toDayExclusive||day<range.toDayExclusive)&&(dataRoom==='all'||(row.room||root.room||'general')===dataRoom);}),valid=attempts.filter(row=>TIME.valid(row)),averageMs=TIME.weightedAverageMs(valid),detail={count:completionRows.length,points:completionRows.reduce((total,row)=>total+(Number(row.points)||0),0),averageMs},category=TD.taskDataCategory(root,item,L.linkedTemplate(board,root)),older=TD.isOlderOneOff(historyBoard,item,category,cutoff),lastCompletedDay=completionRows.map(TD.completionDay).filter(Boolean).sort().at(-1)||'',timeMs=credits.filter(row=>row.taskId===item.id||(item.mergedTaskIds||[]).includes(row.taskId)).reduce((n,row)=>n+row.durationMs,0);return {item,root,detail,category,older,lastCompletedDay,timeMs};}).filter(entry=>entry.detail&&(dataRoom==='all'||(entry.root.room||'general')===dataRoom||entry.detail.count>0||entry.timeMs>0)&&(dataTaskFilter==='all'||entry.item.id===dataTaskFilter||entry.root.id===dataTaskFilter||entry.item._rootId===dataTaskFilter)&&(!dataTaskSearch||entry.item.title.toLocaleLowerCase().includes(dataTaskSearch.toLocaleLowerCase())||entry.root.title.toLocaleLowerCase().includes(dataTaskSearch.toLocaleLowerCase())));
@@ -3078,6 +3080,7 @@ const actions={
  'data-open-task':el=>{dataReturnScroll=window.scrollY;dataTaskId=el.dataset.child||el.dataset.id;dataView='task-times';if(editor.open)closeDialog(true);if(route==='data')render();else navigate('data');},
  'data-one-off-toggle':el=>{const id=el.dataset.id,existing=board.tasks.find(t=>t.id===id||t.children.some(c=>c.id===id)),current=existing?.id===id?existing:existing?.children.find(c=>c.id===id);if(!current)throw Error('Task no longer exists.');const nextStatus=!current.oneOff;if(change(b=>{const parent=b.tasks.find(t=>t.id===id||t.children.some(c=>c.id===id)),target=parent?.id===id?parent:parent?.children.find(c=>c.id===id);if(!target)throw Error('Task no longer exists.');target.oneOff=nextStatus;}))notice(nextStatus?'Marked one-off. Existing records are kept.':'One-off status removed.');},
  'data-task-back':()=>{dataTaskId='';render();requestAnimationFrame(()=>window.scrollTo(0,dataReturnScroll));},
+ 'data-family-date':el=>openFamilyCompletionDate(el),
  'data-bulk-date':()=>openBulkDateCorrection(),
  'data-edit-completion':el=>editDataCompletion(el.dataset.id),
  'data-rename-completion':el=>renameDataCompletion(el.dataset.id),
@@ -3633,6 +3636,30 @@ if(Q)Q.init({board:()=>board,room:()=>roomId,date:()=>M.date(),notice,render,sto
   if(t.children.some(x=>x.parentId===childId))confirmDialog('Done em all',`Complete all subtasks in ${c.title}?`,done,'Done em all');else confirmDialog('Complete subtask?',`Mark ${c.title} complete?`,done,'Complete');
  }
 });
+// Family date correction reviews the entire occurrence before writing anything.
+function openFamilyCompletionDate(el){
+ const TD=window.TidyTaskData,core=window.TidyDailyLogCore;
+ let ids;try{ids=JSON.parse(el.dataset.familyIds||'[]');}catch{return notice('Completion family unavailable.');}
+ const plans=new Map();let blocked='';
+ for(const id of ids)try{const plan=TD.familyCompletionDatePlan(board,id,core);if(!plans.has(plan.signature))plans.set(plan.signature,{anchor:id,plan});}catch(e){blocked=e.message;}
+ if(!plans.size){notice(blocked||'No linked completion family available.');return;}
+ const candidates=[...plans.values()];
+ if(candidates.length===1)return reviewFamilyCompletionDate(candidates[0].anchor);
+ dialog('Choose completion family','<p class="small">Choose the recorded completion to correct. Other dates will stay unchanged.</p>'+select('Completion','familyAnchor',candidates.map(({anchor,plan})=>[anchor,taskDataDayLabel(plan.rows.find(r=>r.id===anchor).date)+' · '+plan.rows.length+' records'])),fd=>reviewFamilyCompletionDate(String(fd.get('familyAnchor')||'')),{saveLabel:'Review'});
+}
+function reviewFamilyCompletionDate(anchor){
+ const TD=window.TidyTaskData,core=window.TidyDailyLogCore;
+ let plan;try{plan=TD.familyCompletionDatePlan(board,anchor,core);}catch(e){notice(e.message);return;}
+ const current=plan.rows.find(r=>r.id===anchor)?.date||TD.todayDay();
+ dialog('Change family date · '+plan.title,'<p class="small">'+(plan.linked?'All linked completion records below will move together.':'These historical records share the same original completion day. Check that they belong together before saving.')+' Timer attempts and points are kept.</p><ul>'+plan.rows.map(r=>'<li>'+esc(r.win.title)+' · '+esc(taskDataDayLabel(r.date))+' · '+esc(TD.creditedPerson(r.win))+'</li>').join('')+'</ul>'+field('Completion date','familyDate',current,'date','required max="'+esc(TD.todayDay())+'"'),fd=>{
+  const date=String(fd.get('familyDate')||'');
+  if(!TD.validDay(date)||date>TD.todayDay())throw Error('Choose a valid completion date, not in the future.');
+  if(pendingExternal)throw Error('Data changed on another device. Reopen the review.');
+  const count=plan.rows.filter(r=>r.date!==date).length;
+  if(!count){closeDialog(true);notice('These completions already have that date.');return;}
+  if(change(b=>TD.correctFamilyCompletionDate(b,anchor,date,plan.signature,core),{redraw:false})){closeDialog(true);if(dataView==='day')dataDay=date;render();notice(count+' completion'+(count===1?'':'s')+' corrected. Original records kept.');}
+ },{saveLabel:'Move family completions'});
+}
 // All Active Tasks is a projection of existing task and library identities.
 function allActiveRows(b,side=false,today=M.date()){
  const available=new Set(b.rooms.filter(r=>!r.archived).map(r=>r.id));
