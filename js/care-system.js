@@ -24,7 +24,7 @@ function saveRule(board,id,values,makeId){
  const def={id:old?.id||'custom:'+makeId(),group,title,warning,type,...(type==='interval'?{intervalDays,escalationDays}:{})};
  const saved=board.features.careDefinitions,existing=saved.findIndex(x=>x.id===def.id);if(existing>=0)saved[existing]=def;else saved.push(def);if(def.id==='cat'&&catTask(board))catTask(board).title=def.title;return def;
 }
-function removeRule(board,id){if(RULES.some(r=>r.id===id))throw Error('Built-in care tasks cannot be removed.');if(!board.features.careDefinitions.some(r=>r.id===id))throw Error('Care task no longer exists.');board.features.careDefinitions=board.features.careDefinitions.filter(r=>r.id!==id);}
+function removeRule(board,id){if(RULES.some(r=>r.id===id))throw Error('Built-in care tasks cannot be removed.');if(!board.features.careDefinitions.some(r=>r.id===id))throw Error('Care task no longer exists.');selectDoing(board,id,false);board.features.careDefinitions=board.features.careDefinitions.filter(r=>r.id!==id);}
 const QUICK_COLOURS=Object.freeze([['purple','Deep purple','#431149'],['teal','Teal','#06474C'],['indigo','Indigo','#2F2563'],['berry','Burgundy','#4F1236'],['navy','Navy','#031A42'],['green','Forest','#28533b']]);
 function quickColour(t,index=0){return (QUICK_COLOURS.find(([id])=>id===t.quickColour)||QUICK_COLOURS[index%QUICK_COLOURS.length])[2];}
 function archiveQuick(board,id){const t=board.tasks.find(t=>t.id===id&&t.littleOften&&!t.side&&!t.archived);if(!t)throw Error('Quick task no longer available.');t.archived=true;t.doing=false;t.needsDone=false;board.doingOrder=board.doingOrder.filter(x=>x!==id);}
@@ -86,11 +86,23 @@ function complete(board,id,makeId,now=new Date()){
  board.features.wins.push(record);return record;
 }
 function undo(board,id,completionId){const records=wins(board,id),target=completionId===undefined?records[0]:records.find(w=>w.id===completionId);if(!target)return false;board.features.wins=board.features.wins.filter(w=>w.id!==target.id);return true;}
+// Care definitions are browser-local, as is their Doing Now selection.
+ // The real shared completion record remains the single source of points/history.
+function doingScope(board){const f=board.features;return JSON.stringify([f.browserSync?.account||'',f.browserSync?.house||f.connectedHouse||'']);}
+function doingSelections(board){const state=board.features.careDoingNow;return state?.scope===doingScope(board)&&Array.isArray(state.rows)?state.rows:[];}
+function doingWin(board,id){const row=doingSelections(board).find(x=>x.id===id);if(!row)return null;return wins(board,id).filter(w=>Date.parse(w.at)>=row.at&&!row.existing.includes(w.id)).sort((a,b)=>Date.parse(a.at)-Date.parse(b.at))[0]||null;}
+function doingSelected(board,id){return doingSelections(board).some(x=>x.id===id)&&!doingWin(board,id);}
+function selectDoing(board,id,on,now=Date.now()){
+ if(id==='cat'||!rule(id,board))throw Error('Care task no longer available.');
+ const rows=doingSelections(board).filter(x=>x.id!==id);
+ if(on){if(doingSelected(board,id))return;rows.push({id,at:now,existing:wins(board,id).filter(w=>Date.parse(w.at)>=now).map(w=>w.id)});}
+ board.features.careDoingNow={scope:doingScope(board),rows};
+}
 function littleOften(board,id,makeId,now=new Date()){
  const t=board.tasks.find(t=>t.id===id&&t.littleOften&&!t.side&&!t.archived);if(!t)throw Error('Quick task not found.');
  const record={id:makeId(),taskId:t.id,rootId:t.id,title:t.title,room:t.room||'',at:now.toISOString(),minutes:0,measured:false,points:1,person:board.features.displayName||'Me',_kind:'little-often'};board.features.wins.push(record);return record;
 }
 function littleWins(board,id){return (board.features.wins||[]).filter(w=>w.taskId===id&&w._kind==='little-often').reverse().sort((a,b)=>Date.parse(b.at)-Date.parse(a.at));}
 function littleUndo(board,id,completionId){const records=littleWins(board,id),target=completionId===undefined?records[0]:records.find(w=>w.id===completionId);if(!target)return false;board.features.wins=board.features.wins.filter(w=>w.id!==target.id);return true;}
-return Object.freeze({RULES,GROUPS,rules,inGroup,rule,saveRule,removeRule,QUICK_COLOURS,quickColour,archiveQuick,wins,history,status,complete,undo,littleOften,littleWins,littleUndo,colour,addMonths,CAT_TASK_ID,catTask,legacyCatPending,prepareCatTask,assertCatTaskTransition});
+return Object.freeze({RULES,GROUPS,rules,inGroup,rule,saveRule,removeRule,QUICK_COLOURS,quickColour,archiveQuick,wins,history,status,complete,undo,littleOften,littleWins,littleUndo,colour,addMonths,CAT_TASK_ID,catTask,legacyCatPending,prepareCatTask,assertCatTaskTransition,doingSelections,doingWin,doingSelected,selectDoing});
 });
